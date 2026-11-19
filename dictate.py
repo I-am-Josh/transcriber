@@ -39,6 +39,9 @@ FN_KEYCODE = 63  # the fn / Globe key
 FN_FLAG = AppKit.NSEventModifierFlagFunction
 SAMPLE_RATE = 16_000
 MIN_SECONDS = 0.3  # ignore accidental taps
+MIC_CHECK_EVERY = 1  # seconds between checks that the mic is still sending audio
+MIC_SILENT_FOR = 2  # no audio for this long means the mic stream died
+MIC_BLOCK = SAMPLE_RATE // 100  # 10 ms chunks; left to itself PortAudio picks 1 ms ones after a reopen
 LIVE_EVERY = 0.25  # seconds between live updates
 # The live preview re-reads only about this many seconds, so it doesn't slow
 # down as you keep talking. The final pass still reads the whole recording.
@@ -441,6 +444,67 @@ class MenuBar:
         self.status.setTarget_(self.actions if opens_settings else None)
 
 
+class Microphone:
+    """Keeps a mic stream open on the current default input, reopening it when it dies.
+
+    Sleep, waking up, or a headset coming or going can quietly kill the
+    stream (PortAudio just logs an AUHAL error), so we notice when audio stops
+    arriving and open it again. Main thread only.
+    """
+
+    def __init__(self, on_audio):
+        self.on_audio = on_audio
+        self.stream = None
+        self.last_heard = time.monotonic()
+        self.failing = False
+
+    def callback(self, indata, frames, t, status):
+        self.last_heard = time.monotonic()
+        self.on_audio(indata, frames, t, status)
+
+    def open(self):
+        self.close()
+        try:
+            # PortAudio only looks for devices when it starts up, so restart
+            # it to pick up whichever mic macOS is using now.
+            sd._terminate()
+            sd._initialize()
+            self.stream = sd.InputStream(
+                samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=MIC_BLOCK,
+                callback=self.callback,
+            )
+            self.stream.start()
+            self.last_heard = time.monotonic()
+            print(f"Microphone: {sd.query_devices(kind='input')['name']}", flush=True)
+            self.failing = False
+        except Exception as error:
+            self.stream = None
+            if not self.failing:
+                print(f"Couldn't open the microphone ({error}); will keep trying.", flush=True)
+            self.failing = True
+
+    def close(self):
+        if self.stream is not None:
+            try:
+                self.stream.close(ignore_errors=True)
+            except Exception:
+                pass
+            self.stream = None
+
+    def watch(self):
+        """Reopen whenever no audio has arrived for a while, and after every wake."""
+        AppKit.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(
+            MIC_CHECK_EVERY, True, lambda timer: self.check()
+        )
+        AppKit.NSWorkspace.sharedWorkspace().notificationCenter().addObserverForName_object_queue_usingBlock_(
+            AppKit.NSWorkspaceDidWakeNotification, None, None, lambda note: self.open()
+        )
+
+    def check(self):
+        if self.stream is None or time.monotonic() - self.last_heard > MIC_SILENT_FOR:
+            self.open()
+
+
 class Dictation:
     """All MLX work happens on one worker thread; the main thread runs the UI."""
 
@@ -655,12 +719,13 @@ def main():
     app.setMainMenu_(build_main_menu(menu_bar.actions))
     threading.Thread(target=dictation.run, daemon=True).start()
 
-    mic = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", callback=dictation.on_audio)
-    mic.start()
+    mic = Microphone(dictation.on_audio)
+    mic.open()
+    mic.watch()
     try:
         AppHelper.runEventLoop()
     finally:
-        mic.stop()
+        mic.close()
 
 
 if __name__ == "__main__":
