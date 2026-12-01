@@ -221,13 +221,14 @@ def wake_accessibility():
 
 
 def text_field_focused():
-    """True if the cursor is in something you can type into."""
+    """True if the cursor is in something you can type into, False if not,
+    None if the app won't say (Chrome often hides its pages from Accessibility)."""
     app = front_app()
     if app is None:
-        return False
+        return None
     err, el = HIServices.AXUIElementCopyAttributeValue(app, "AXFocusedUIElement", None)
     if err or el is None:
-        return False
+        return None
     err, role = HIServices.AXUIElementCopyAttributeValue(el, "AXRole", None)
     if role in TEXT_ROLES:
         return True
@@ -333,6 +334,7 @@ class Overlay:
         self.shown = 0
         self.timer = None
         self.live = False  # True from listen() until hide() or notice(): steady live width
+        self.top = False  # a notice() shown under the menu bar
 
     @staticmethod
     def styled(text, draft=""):
@@ -373,7 +375,8 @@ class Overlay:
             text = "…" + " ".join(text.split()[max(1, len(text.split()) // 10):])
         height = max(self.HEIGHT, text_height + 2 * self.PAD)
         x = screen.origin.x + (screen.size.width - width) / 2
-        self.panel.setFrame_display_(((x, screen.origin.y + 60), (width, height)), True)
+        y = screen.origin.y + (screen.size.height - height - 12 if self.top else 60)
+        self.panel.setFrame_display_(((x, y), (width, height)), True)
         self.label.setFrame_(((left, (height - text_height) / 2), (text_width, text_height)))
         self.wave.setFrameOrigin_((self.PAD, height - (self.HEIGHT + 32) / 2))  # level with the first line
         if not self.panel.isVisible():
@@ -384,6 +387,7 @@ class Overlay:
         self.wave.clear()
         self.wave.setHidden_(False)
         self.live = True  # the box opens at its steady width and keeps it
+        self.top = False
         self.show("Listening…")
         if self.timer is None:
             self.timer = AppKit.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(
@@ -396,10 +400,12 @@ class Overlay:
             self.timer = None
         self.wave.clear()
 
-    def notice(self, text, seconds=3):
-        """Show a message, then hide it unless something newer replaced it."""
+    def notice(self, text, seconds=3, top=False):
+        """Show a message, then hide it unless something newer replaced it.
+        top puts it just under the menu bar instead of the bottom."""
         self.stop_waves()
         self.live = False
+        self.top = top
         self.wave.setHidden_(True)
         self.show(text)
         token = self.shown
@@ -408,6 +414,7 @@ class Overlay:
     def hide(self):
         self.stop_waves()
         self.live = False
+        self.top = False
         self.panel.orderOut_(None)
 
 
@@ -731,15 +738,19 @@ class Dictation:
             if not text:
                 self.ui(self.overlay.hide)
                 continue
-            # No text field focused: paste anyway (in case we guessed wrong) but
-            # leave the text on the clipboard so it isn't lost, and say so.
+            # Unless we know it's going into a text field, paste anyway (in case
+            # we guessed wrong) but leave the text on the clipboard so it isn't
+            # lost, and say so up top, out of the way.
             landed = text_field_focused()
             if landed:
                 self.ui(self.overlay.hide)
+            elif landed is None:
+                self.ui(self.overlay.notice, "Also copied to clipboard", 2, True)
             else:
-                self.ui(self.overlay.notice, "No text field selected — copied to clipboard", 3)
+                self.ui(self.overlay.notice, "No text field selected — copied to clipboard", 3, True)
             type_text(text + " ", keep_on_clipboard=not landed)
-            print(f"[{time.time() - start:.2f}s] {'' if landed else '(copied) '}{text}", flush=True)
+            tag = {True: "", None: "(unsure, copied) ", False: "(copied) "}[landed]
+            print(f"[{time.time() - start:.2f}s] {tag}{text}", flush=True)
 
 
     def prepare(self, key):
