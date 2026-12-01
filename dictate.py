@@ -5,6 +5,7 @@ words as you say them. Let go and the text is typed wherever your cursor is.
 Run with:  uv run dictate.py   (or open Transcriber.app, see build_app.sh)
 """
 
+import collections
 import gc
 import pathlib
 import queue
@@ -52,22 +53,37 @@ WAVE_EVERY = 1 / 24  # seconds per bar; the bars cover the last ~0.8 s
 # 0 frees it straight away; it reloads in under a second next time you hold fn,
 # while the mic already records, so nothing you say is lost.
 KEEP_MODEL_LOADED = 0
-# Speech starts when two 50 ms frames in a row are louder than this. Silence and
-# the key's click make the model guess words like "yeah", so they're skipped.
-# Raise it if room noise still sneaks in; lower it if quiet speech is missed.
-SPEECH_LEVEL = 0.01
+# Speech starts when three 50 ms frames in a row are louder than the room's
+# background noise by SPEECH_ABOVE_NOISE (a whisper clears it, so you can start
+# quietly). Silence and the key's click make the model guess words like "yeah",
+# so they're skipped. The background is measured from the mic while fn is up.
+# Raise SPEECH_ABOVE_NOISE if room noise still sneaks in; lower it if quiet
+# speech is missed.
+SPEECH_ABOVE_NOISE = 10  # dB
+SPEECH_LEVEL_MIN = 0.001  # -60 dBFS: never trigger on a mic that's nearly silent
+SPEECH_LEVEL_MAX = 0.01  # -40 dBFS: never stricter than this, even in a loud room
+SPEECH_FRAMES = 3
+NOISE_SECONDS = 3  # how much of the mic, while fn is up, the background is taken from
 FRAME = SAMPLE_RATE // 20
 PRE_ROLL = int(0.15 * SAMPLE_RATE)  # keep the soft start of the first word
 
 
-def speech_start(audio):
+def speech_level(noise):
+    """Loudness that counts as speech, given the room's background loudness (or None)."""
+    if noise is None:
+        return SPEECH_LEVEL_MAX
+    return float(np.clip(noise * 10 ** (SPEECH_ABOVE_NOISE / 20), SPEECH_LEVEL_MIN, SPEECH_LEVEL_MAX))
+
+
+def speech_start(audio, level):
     """Sample index where speech begins, or None if it's all quiet so far."""
     n = len(audio) // FRAME
-    if n < 2:
+    if n < SPEECH_FRAMES:
         return None
     rms = np.sqrt(np.mean(audio[: n * FRAME].reshape(n, FRAME) ** 2, axis=1))
-    loud = rms > SPEECH_LEVEL
-    hits = np.flatnonzero(loud[:-1] & loud[1:])
+    loud = rms > level
+    run = np.convolve(loud, np.ones(SPEECH_FRAMES, dtype=int), mode="valid")
+    hits = np.flatnonzero(run == SPEECH_FRAMES)
     return max(0, hits[0] * FRAME - PRE_ROLL) if len(hits) else None
 
 
@@ -516,13 +532,26 @@ class Dictation:
         self.events = queue.Queue()  # "start" / "stop"
         self.audio = queue.Queue()  # chunks from the microphone
         self.level = 0.0  # loudest chunk since the waves last looked
+        # Loudness of the mic's recent chunks while fn is up: the room's background.
+        self.idle_levels = collections.deque(maxlen=NOISE_SECONDS * SAMPLE_RATE // MIC_BLOCK)
 
     # Microphone thread
     def on_audio(self, indata, frames, t, status):
+        chunk = indata[:, 0]
+        rms = float(np.sqrt(np.mean(chunk**2)))
         if self.recording:
-            chunk = indata[:, 0].copy()
-            self.audio.put(chunk)
-            self.level = max(self.level, float(np.sqrt(np.mean(chunk**2))))
+            self.audio.put(chunk.copy())
+            self.level = max(self.level, rms)
+        else:
+            self.idle_levels.append(rms)
+
+    # Worker thread
+    def noise(self):
+        """The room's background loudness, or None if the mic hasn't been heard yet.
+        The quiet end of the recent chunks, so typing or talking between takes
+        doesn't count as background."""
+        levels = list(self.idle_levels)
+        return float(np.percentile(levels, 20)) if len(levels) >= 50 else None
 
     # Main thread
     def take_level(self):
@@ -616,6 +645,7 @@ class Dictation:
             fixes = load_words()
             heard = np.zeros(0, dtype=np.float32)
             onset = None  # where speech starts in `heard`
+            level = speech_level(self.noise())
             preview = LivePreview()
             stopping = False
             seen_fn = False  # only trust fn_held() once it has said yes
@@ -635,7 +665,7 @@ class Dictation:
                     continue
                 heard = np.concatenate([heard, *chunks])
                 if onset is None:
-                    onset = speech_start(heard)
+                    onset = speech_start(heard, level)
                     if onset is None:
                         continue
                 if stopping or len(heard) - onset < MIN_SECONDS * SAMPLE_RATE:
