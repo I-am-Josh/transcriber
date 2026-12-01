@@ -204,16 +204,53 @@ class LivePreview:
         return self.locked, [w[0] for w in new[k:]]
 
 
-def type_text(text):
-    """Paste text at the cursor, then put the old clipboard back."""
+TEXT_ROLES = {"AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"}
+
+
+def front_app():
+    app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
+    return HIServices.AXUIElementCreateApplication(app.processIdentifier()) if app else None
+
+
+def wake_accessibility():
+    """Electron/Chrome apps only report their text fields once asked to; ask
+    when fn goes down so the answer is ready by the time we paste."""
+    app = front_app()
+    if app is not None:
+        HIServices.AXUIElementSetAttributeValue(app, "AXManualAccessibility", True)
+
+
+def text_field_focused():
+    """True if the cursor is in something you can type into."""
+    app = front_app()
+    if app is None:
+        return False
+    err, el = HIServices.AXUIElementCopyAttributeValue(app, "AXFocusedUIElement", None)
+    if err or el is None:
+        return False
+    err, role = HIServices.AXUIElementCopyAttributeValue(el, "AXRole", None)
+    if role in TEXT_ROLES:
+        return True
+    err, settable = HIServices.AXUIElementIsAttributeSettable(el, "AXValue", None)
+    if not err and settable:
+        return True
+    # Inside a rich-text editor on a web page (contenteditable)
+    err, ancestor = HIServices.AXUIElementCopyAttributeValue(el, "AXEditableAncestor", None)
+    return not err and ancestor is not None
+
+
+def type_text(text, keep_on_clipboard=False):
+    """Paste text at the cursor, then put the old clipboard back unless
+    keep_on_clipboard (the text may not have landed anywhere)."""
     old = subprocess.run(["pbpaste"], capture_output=True).stdout
     subprocess.run(["pbcopy"], input=text.encode())
     subprocess.run(
         ["osascript", "-e", 'tell application "System Events" to keystroke "v" using command down'],
         check=False,
     )
-    time.sleep(0.3)
-    subprocess.run(["pbcopy"], input=old)
+    if not keep_on_clipboard:
+        time.sleep(0.3)
+        subprocess.run(["pbcopy"], input=old)
 
 
 def loudness(rms):
@@ -571,6 +608,7 @@ class Dictation:
     def press(self):
         if not self.recording:
             self.recording = True
+            wake_accessibility()
             self.menu.set_listening(True)
             self.overlay.listen(self.take_level)  # right away, even while the model loads
             self.events.put("start")
@@ -690,10 +728,18 @@ class Dictation:
             # than the live preview.
             start = time.time()
             text = fix_words(transcribe(model, audio), fixes)
-            self.ui(self.overlay.hide)
-            if text:
-                type_text(text + " ")
-                print(f"[{time.time() - start:.2f}s] {text}", flush=True)
+            if not text:
+                self.ui(self.overlay.hide)
+                continue
+            # No text field focused: paste anyway (in case we guessed wrong) but
+            # leave the text on the clipboard so it isn't lost, and say so.
+            landed = text_field_focused()
+            if landed:
+                self.ui(self.overlay.hide)
+            else:
+                self.ui(self.overlay.notice, "No text field selected — copied to clipboard", 3)
+            type_text(text + " ", keep_on_clipboard=not landed)
+            print(f"[{time.time() - start:.2f}s] {'' if landed else '(copied) '}{text}", flush=True)
 
 
     def prepare(self, key):
