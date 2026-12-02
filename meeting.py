@@ -10,6 +10,9 @@ import numpy as np
 # words can show up on both sides. These decide when we call that an echo.
 ECHO_MATCH = 0.6  # share of Me's words that must also be in Them's
 ECHO_SLACK = 1.5  # seconds of wiggle room on either side when comparing times
+# Shorter Me lines are never called an echo: on headphones "Okay." is a reply,
+# even when Them's line happens to say "okay" too.
+ECHO_MIN_WORDS = 3
 # Without System Audio Recording permission the helper still runs but hears
 # exact zeros. Real call audio is almost never exact zeros for this long.
 SILENCE_WARN_SECONDS = 60
@@ -26,14 +29,18 @@ def _words(text: str) -> list[str]:
     return re.findall(r"[\w']+", text.lower())
 
 
-def is_echo(me: Line, them: Line) -> bool:
-    """True if Me's line looks like Them's voice picked up by the mic."""
-    if me.start - ECHO_SLACK > them.end or them.start - ECHO_SLACK > me.end:
-        return False
+def overlaps(me: Line, them: Line) -> bool:
+    return not (me.start - ECHO_SLACK > them.end or them.start - ECHO_SLACK > me.end)
+
+
+def is_echo(me: Line, *them: Line) -> bool:
+    """True if Me's line looks like Them's voice picked up by the mic. Every
+    Them line that overlaps it counts together: on speakers the room's echo
+    can join two Them lines into one Me line."""
     mine = _words(me.text)
-    if not mine:
+    if len(mine) < ECHO_MIN_WORDS:
         return False
-    theirs = set(_words(them.text))
+    theirs = {w for t in them if overlaps(me, t) for w in _words(t.text)}
     return sum(w in theirs for w in mine) / len(mine) >= ECHO_MATCH
 
 
@@ -62,19 +69,21 @@ class Transcript:
 
     def add(self, line: Line) -> None:
         if line.speaker == "Them":
-            self._held = [m for m in self._held if not is_echo(m, line)]
             self._show(line)
-        elif not any(l.speaker == "Them" and is_echo(line, l) for l in self.lines):
+        else:
             self._held.append(line)
 
     def release(self, them_open_since: float | None) -> None:
-        """Show held Me lines that no future Them line could still match."""
+        """Show held Me lines that no future Them line could still match,
+        unless they echo the Them lines around them. Only judged now, when
+        every Them line that overlaps them is written down."""
+        them = [l for l in self.lines if l.speaker == "Them"]
         keep = []
         for m in self._held:
-            if them_open_since is None or m.end + ECHO_SLACK < them_open_since:
-                self._show(m)
-            else:
+            if them_open_since is not None and m.end + ECHO_SLACK >= them_open_since:
                 keep.append(m)
+            elif not is_echo(m, *them):
+                self._show(m)
         self._held = keep
 
     def release_all(self) -> None:

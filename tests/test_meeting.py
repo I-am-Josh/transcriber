@@ -133,3 +133,41 @@ def test_silence_watch_warns_when_nothing_arrives():
     assert not watch.stale(T0 + 59)
     assert watch.stale(T0 + 61)
     assert not watch.stale(T0 + 62)
+
+
+def test_echo_spanning_two_them_lines_dropped():
+    # On speakers, the room's echo fills Them's short pause, so the mic hears
+    # two Them lines as one Me line: half its words match each.
+    t = Transcript()
+    a = them("we should ship the release on monday morning", 0, 4)
+    b = them("and then send the notes to the whole team", 4.8, 9)
+    t.add(a)
+    t.add(b)
+    t.add(me("we should ship the release on monday morning and then send the notes to the whole team", 0.1, 9.1))
+    t.release(None)
+    assert t.lines == [a, b]
+
+
+def test_echo_spanning_two_them_lines_arriving_after_me():
+    t = Transcript()
+    a = them("we should ship the release on monday morning", 0, 4)
+    t.add(a)
+    t.add(me("we should ship the release on monday morning and then send the notes to the whole team", 0.1, 9.1))
+    t.release(them_open_since=4.8)  # Them's second line is still being spoken
+    b = them("and then send the notes to the whole team", 4.8, 9)
+    t.add(b)
+    t.release(None)
+    assert t.lines == [a, b]
+
+
+def test_short_reply_is_not_echo():
+    # On headphones, "Okay." over a Them line that also says "okay" is a reply.
+    t = Transcript()
+    a = them("right so I think we can ship it on Monday okay", 0, 8)
+    m = me("Okay.", 5, 6)
+    t.add(a)
+    t.add(m)
+    t.release(None)
+    assert t.lines == [a, m]
+    assert not is_echo(me("Monday okay", 5, 6), a)
+    assert is_echo(me("Monday okay ship", 5, 6), a)
