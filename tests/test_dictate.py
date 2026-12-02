@@ -1,0 +1,103 @@
+"""The meeting's plumbing in dictate.py, without the window, the model or the helper."""
+import queue
+import threading
+import time
+
+import numpy as np
+
+import dictate
+from dictate import FLUSH, FLUSHED, Meeting
+from speech import SAMPLE_RATE
+
+T0 = 1_700_000_000.0
+
+
+class FakeDictation:
+    def __init__(self):
+        self.events = queue.Queue()
+        self.calls = []  # (method name, args) the meeting asked the main thread to run
+
+    def ui(self, method, *args):
+        self.calls.append((method.__name__, args))
+
+
+def talk(seconds):
+    t = np.arange(int(seconds * SAMPLE_RATE)) / SAMPLE_RATE
+    return (0.1 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
+
+
+def quiet(seconds):
+    rng = np.random.default_rng(0)
+    return (rng.standard_normal(int(seconds * SAMPLE_RATE)) * 1e-4).astype(np.float32)
+
+
+def feed(meeting, speaker, audio, start):
+    step = SAMPLE_RATE // 10
+    for i in range(0, len(audio), step):
+        meeting.feed(speaker, audio[i : i + step], start + (i + step) / SAMPLE_RATE)
+
+
+def take(meeting, seconds=3):
+    """Everything the segmenting thread sends the worker, until FLUSHED."""
+    got = []
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            item = meeting.utterances.get(timeout=0.1)
+        except queue.Empty:
+            continue
+        got.append(item)
+        if item == FLUSHED:
+            break
+    return got
+
+
+def meeting_with_thread():
+    meeting = Meeting(FakeDictation(), window=None)
+    meeting.thread.start()
+    return meeting
+
+
+def stop(meeting):
+    meeting.raw.put(None)
+    meeting.thread.join(timeout=2)
+    assert not meeting.thread.is_alive()
+
+
+def test_segmenting_survives_an_error():
+    meeting = meeting_with_thread()
+    real_feed = meeting.me.feed
+    broken = [True]
+
+    def feed_once_broken(chunk, now):
+        if broken[0]:
+            broken[0] = False
+            raise ValueError("boom")
+        return real_feed(chunk, now)
+
+    meeting.me.feed = feed_once_broken
+    try:
+        feed(meeting, "Them", np.concatenate([quiet(1), talk(1), quiet(1)]), T0)
+        feed(meeting, "Me", np.concatenate([quiet(1), talk(1), quiet(1)]), T0)
+        meeting.raw.put(FLUSH)
+        got = take(meeting)
+    finally:
+        stop(meeting)
+    assert got[-1] == FLUSHED
+    assert sorted(u.speaker for u in got[:-1]) == ["Me", "Them"]
+
+
+def test_close_is_answered_even_if_ending_lines_fails():
+    meeting = meeting_with_thread()
+
+    def broken_flush(now):
+        raise ValueError("boom")
+
+    meeting.them.flush = broken_flush
+    try:
+        meeting.raw.put(FLUSH)
+        got = take(meeting)
+    finally:
+        stop(meeting)
+    assert got == [FLUSHED]
+    assert "meeting" in list(meeting.dictation.events.queue)

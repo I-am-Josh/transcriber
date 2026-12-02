@@ -645,27 +645,35 @@ class Meeting:
                 return
             found = False
             warn = False
-            with self.lock:
-                if item == FLUSH:
-                    for segmenter in (self.them, self.me):
-                        for utterance in segmenter.flush(time.time()):
+            # One bad chunk must not end this thread: lines would stop, and
+            # closing would wait forever for FLUSHED. Log it and carry on.
+            try:
+                with self.lock:
+                    if item == FLUSH:
+                        try:
+                            for segmenter in (self.them, self.me):
+                                for utterance in segmenter.flush(time.time()):
+                                    self.utterances.put(utterance)
+                                    self.pending += 1
+                        finally:
+                            self.utterances.put(FLUSHED)
+                            found = True
+                    elif item:
+                        speaker, chunk, now = item
+                        segmenter = self.me if speaker == "Me" else self.them
+                        them_talking = self.them.talking
+                        for utterance in segmenter.feed(chunk, now):
                             self.utterances.put(utterance)
                             self.pending += 1
-                    self.utterances.put(FLUSHED)
-                    found = True
-                elif item:
-                    speaker, chunk, now = item
-                    segmenter = self.me if speaker == "Me" else self.them
-                    them_talking = self.them.talking
-                    for utterance in segmenter.feed(chunk, now):
-                        self.utterances.put(utterance)
-                        self.pending += 1
-                        found = True
-                    # Held Me lines may be shown once Them stops, even if
-                    # what Them said was too short to become a line.
-                    found = found or (them_talking and not self.them.talking)
-                    if speaker == "Them":
-                        warn = self.silence.feed(chunk, now)
+                            found = True
+                        # Held Me lines may be shown once Them stops, even if
+                        # what Them said was too short to become a line.
+                        found = found or (them_talking and not self.them.talking)
+                        if speaker == "Them":
+                            warn = self.silence.feed(chunk, now)
+            except Exception:
+                traceback.print_exc()
+                sys.stderr.flush()
             # Also when no Them audio arrives at all (the helper isn't running).
             if time.time() - checked >= 1:
                 checked = time.time()
