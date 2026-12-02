@@ -19,6 +19,32 @@ will also open emoji, Apple Dictation or switch input source when you press fn.
 
 Run only one of them at a time, or everything is typed twice.
 
+## Meeting notes
+
+Click the menu bar icon → **Start meeting notes** to write down both sides of a
+call: **Me** from the microphone, **Them** from whatever the Mac plays (Zoom,
+Meet, Teams, a browser tab…). A window shows each line a second or two after the
+speaker pauses, like `[14:32] Them: …`, with the newest at the bottom. Select
+text and copy it with Cmd+C at any time; scroll up and the window stays put
+while new lines arrive. The icon turns into a waveform while a meeting runs;
+**Show meeting notes** brings the window back.
+
+Works with headphones or speakers: on speakers, the microphone hears the other
+side too, and those repeats are left out. Holding fn still types as usual during
+a meeting, and what you say also goes into the notes. The word list applies here
+too. The speech model stays loaded for the whole meeting.
+
+Close the window (or quit) to end the meeting. It finishes the last lines, then
+asks: **Save…** writes a plain text file (`Meeting 2026-12-02 14.30.txt`,
+starting on the Desktop), **Delete** throws the notes away, **Cancel** keeps
+recording. Nothing is written to disk unless you choose Save…. If nothing was
+said, the window just closes.
+
+The other side is recorded by a small helper, `build/system-audio-tap`, which
+`./build_app.sh` builds (needs Xcode's command line tools for `swiftc`). If it
+can't hear anything for the first minute, the window says so: usually the
+permission below is off.
+
 ## Word list
 
 `words.txt` fixes words it gets wrong, one `what it writes -> what you want` per
@@ -26,8 +52,14 @@ line (for example `Epen -> Eapen`). Changes apply to the next thing you say.
 
 ## Permissions (first run)
 
-macOS asks for **Accessibility** (to see the key and paste) and **Microphone**.
-The app waits until Accessibility is on, so there's no need to reopen it.
-Rebuilding the app makes macOS ask again.
+macOS asks for **Accessibility** (to see the key and paste) and **Microphone**,
+and, the first time you start meeting notes, **System Audio Recording** (to hear
+the other side of a call; it's under System Settings → Privacy & Security →
+Screen & System Audio Recording). The app waits until Accessibility is on, so
+there's no need to reopen it. Rebuilding the app makes macOS ask again.
+
+**After updating to the version with meeting notes, run `./build_app.sh` once.**
+It builds the meeting notes helper. macOS will then ask again for
+Accessibility, Microphone and System Audio Recording.
 
 The app logs to `~/Library/Logs/Transcriber.log`.
