@@ -15,6 +15,11 @@ UV="$(command -v uv)"
 PYHOME="$("$HERE/.venv/bin/python" -c 'import sys; print(sys.base_prefix)')"
 PYVER="$("$HERE/.venv/bin/python" -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")')"
 
+# The system audio helper for meeting notes lives in this folder, not in the
+# app, so changing it needs no app rebuild (macOS credits its recording to the app).
+mkdir -p "$HERE/build"
+swiftc -O -o "$HERE/build/system-audio-tap" "$HERE/SystemAudioTap.swift"
+
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
@@ -33,6 +38,8 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundleVersion</key><string>1</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Transcriber listens while you hold fn and turns your speech into text on this Mac.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Transcriber writes down the other side of your calls for meeting notes, on this Mac.</string>
 </dict>
 </plist>
 EOF
