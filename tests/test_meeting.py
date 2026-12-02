@@ -77,6 +77,14 @@ def test_lines_in_start_order_and_indices():
     assert t.take_new() == []
 
 
+def test_empty_counts_held_lines():
+    t = Transcript()
+    assert t.empty()
+    t.add(me("Hello", 0, 1))
+    t.release(0.5)  # Them still talking: the Me line is held back, not shown
+    assert t.lines == [] and not t.empty()
+
+
 def test_save_text():
     t = Transcript()
     t.add(them("Hi.", T0, T0 + 1))

@@ -80,6 +80,10 @@ class Transcript:
     def release_all(self) -> None:
         self.release(None)
 
+    def empty(self) -> bool:
+        """No lines at all, shown or held back."""
+        return not self.lines and not self._held
+
     def take_new(self) -> list[tuple[int, Line]]:
         new, self._new = self._new, []
         return new

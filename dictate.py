@@ -2,6 +2,7 @@
 
 Hold fn and speak: a small box at the bottom of the screen shows the
 words as you say them. Let go and the text is typed wherever your cursor is.
+Meeting notes (menu bar icon) write down both sides of a call in a window.
 Run with:  uv run dictate.py   (or open Transcriber.app, see build_app.sh)
 """
 
@@ -16,6 +17,7 @@ import subprocess
 import threading
 import traceback
 import time
+from datetime import datetime
 
 import AppKit
 import HIServices
@@ -29,7 +31,10 @@ from parakeet_mlx import from_pretrained
 from parakeet_mlx.audio import get_logmel
 from PyObjCTools import AppHelper
 
-from speech import MIN_SECONDS, SAMPLE_RATE, speech_level, speech_start
+from meeting import Line, SilenceWatch, Transcript, default_file_name
+from meeting_window import MeetingWindow
+from speech import MIN_SECONDS, SAMPLE_RATE, Segmenter, speech_level, speech_start
+from system_audio import SystemAudio
 
 WORDS_FILE = pathlib.Path(__file__).with_name("words.txt")
 # Pick one in the menu bar icon → Model; the choice is remembered.
@@ -54,6 +59,14 @@ WAVE_EVERY = 1 / 24  # seconds per bar; the bars cover the last ~0.8 s
 # while the mic already records, so nothing you say is lost.
 KEEP_MODEL_LOADED = 0
 NOISE_SECONDS = 3  # how much of the mic, while fn is up, the background is taken from
+SILENT_OTHER_SIDE = (
+    "Not hearing the other side of the call. If they're talking, turn on Transcriber "
+    "in System Settings → Privacy & Security → Screen & System Audio Recording."
+)
+LOADING_MODEL = "Loading the model…"
+FINISHING = "Finishing…"
+FLUSH = "flush"  # in Meeting.raw: end both sides' lines now, the window is closing
+FLUSHED = "flushed"  # in Meeting.utterances: every line from before the close is ahead of this
 
 
 def chosen_model():
@@ -391,6 +404,9 @@ ACCESSIBILITY_SETTINGS = "x-apple.systempreferences:com.apple.preference.securit
 
 
 class MenuActions(AppKit.NSObject):
+    def meetingNotes_(self, sender):
+        self.dictation.meeting_notes()
+
     def editWords_(self, sender):
         subprocess.run(["open", "-t", str(WORDS_FILE)])
 
@@ -408,6 +424,9 @@ class AppDelegate(AppKit.NSObject):
         # Opening the app again (Dock, Spotlight) while it runs: say it's on.
         self.dictation.announce()
         return False
+
+    def applicationShouldTerminate_(self, app):
+        return self.dictation.should_quit()
 
 
 def build_main_menu(actions):
@@ -438,20 +457,24 @@ def build_main_menu(actions):
 
 
 class MenuBar:
-    """Microphone icon in the menu bar: status, word list, quit."""
+    """Microphone icon in the menu bar: status, meeting notes, word list, quit."""
 
     def __init__(self):
         self.actions = MenuActions.alloc().init()
         self.item = AppKit.NSStatusBar.systemStatusBar().statusItemWithLength_(
             AppKit.NSVariableStatusItemLength
         )
-        self.set_listening(False)
+        self.listening = False
+        self.in_meeting = False
+        self.show_icon()
 
         menu = AppKit.NSMenu.alloc().init()
         menu.setAutoenablesItems_(False)
         self.status = menu.addItemWithTitle_action_keyEquivalent_("Loading…", None, "")
         self.status.setEnabled_(False)
         menu.addItem_(AppKit.NSMenuItem.separatorItem())
+        self.meeting_item = menu.addItemWithTitle_action_keyEquivalent_("Start meeting notes", "meetingNotes:", "")
+        self.meeting_item.setTarget_(self.actions)
         words = menu.addItemWithTitle_action_keyEquivalent_("Edit word list…", "editWords:", "")
         words.setTarget_(self.actions)
 
@@ -475,7 +498,17 @@ class MenuBar:
             item.setState_(AppKit.NSControlStateValueOn if key == chosen_model() else AppKit.NSControlStateValueOff)
 
     def set_listening(self, listening):
-        name = "mic.fill" if listening else "mic"
+        self.listening = listening
+        self.show_icon()
+
+    def set_meeting(self, running):
+        self.in_meeting = running
+        self.meeting_item.setTitle_("Show meeting notes" if running else "Start meeting notes")
+        self.show_icon()
+
+    def show_icon(self):
+        # A meeting records all along, so its icon shows whenever fn isn't held.
+        name = "mic.fill" if self.listening else "waveform" if self.in_meeting else "mic"
         image = AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_(name, "Transcriber")
         image.setTemplate_(True)
         self.item.button().setImage_(image)
@@ -548,6 +581,230 @@ class Microphone:
             self.open()
 
 
+class Meeting:
+    """One meeting: both sides of the call, cut into lines and written down.
+
+    Audio arrives on the mic's and the helper's threads, which only queue it:
+    they must never wait (and the helper's must never raise). A thread of the
+    meeting's own cuts it into lines; the worker transcribes those between
+    dictations; the window changes only on the main thread. `lock` keeps the
+    two sides' cutting, the lines waiting for the worker and the transcript in
+    step, so a Me line is never shown while the Them line it might echo is
+    still on its way.
+    """
+
+    def __init__(self, dictation, window, command=None):
+        self.dictation = dictation
+        self.window = window
+        self.started = datetime.now()
+        self.me = Segmenter("Me")
+        self.them = Segmenter("Them")
+        self.raw = queue.Queue()  # (speaker, chunk, now), FLUSH from finish(), None from end()
+        self.utterances = queue.Queue()  # Utterance, or FLUSHED
+        self.transcript = Transcript()
+        self.silence = SilenceWatch(self.started.timestamp())
+        # Single use: a new one for every meeting.
+        self.system_audio = SystemAudio(lambda chunk, now: self.feed("Them", chunk, now), self.on_problem, command)
+        self.thread = threading.Thread(target=self.segment, daemon=True)
+        self.lock = threading.Lock()
+        self.pending = 0  # lines cut but not yet written down (or dropped)
+        # Worker thread only, under the lock:
+        self.waiting = []  # (number, Utterance) taken off `utterances`, not yet transcribed
+        self.numbered = 0
+        self.finish_before = None  # from FLUSHED: lines numbered below this come before the question
+        # Main thread only:
+        self.finishing = False  # from closing until the answer; Cancel goes back to recording
+        self.asking = False
+        self.ended = False
+        self.status = None
+        self.problem = None  # the last problem shown, shown again after Cancel
+
+    # Main thread
+    def start(self):
+        self.window.open(self.started)
+        self.thread.start()
+        self.system_audio.start()
+
+    # Mic and helper threads
+    def feed(self, speaker, chunk, now):
+        self.raw.put((speaker, chunk, now))
+
+    # Helper's thread
+    def on_problem(self, text):
+        self.dictation.ui(self.show_problem, text)
+
+    # Segmenting thread
+    def segment(self):
+        checked = time.time()
+        while True:
+            try:
+                item = self.raw.get(timeout=1)
+            except queue.Empty:
+                item = ()
+            if item is None:
+                return
+            found = False
+            warn = False
+            with self.lock:
+                if item == FLUSH:
+                    for segmenter in (self.them, self.me):
+                        for utterance in segmenter.flush(time.time()):
+                            self.utterances.put(utterance)
+                            self.pending += 1
+                    self.utterances.put(FLUSHED)
+                    found = True
+                elif item:
+                    speaker, chunk, now = item
+                    segmenter = self.me if speaker == "Me" else self.them
+                    them_talking = self.them.talking
+                    for utterance in segmenter.feed(chunk, now):
+                        self.utterances.put(utterance)
+                        self.pending += 1
+                        found = True
+                    # Held Me lines may be shown once Them stops, even if
+                    # what Them said was too short to become a line.
+                    found = found or (them_talking and not self.them.talking)
+                    if speaker == "Them":
+                        warn = self.silence.feed(chunk, now)
+            # Also when no Them audio arrives at all (the helper isn't running).
+            if time.time() - checked >= 1:
+                checked = time.time()
+                warn = self.silence.stale(checked) or warn
+            if warn:
+                self.dictation.ui(self.show_problem, SILENT_OTHER_SIDE)
+            if found:
+                self.dictation.events.put("meeting")
+
+    # Worker thread, holding the lock
+    def take_waiting(self):
+        while True:
+            try:
+                item = self.utterances.get_nowait()
+            except queue.Empty:
+                return
+            if isinstance(item, str):  # FLUSHED
+                self.finish_before = self.numbered
+            else:
+                self.waiting.append((self.numbered, item))
+                self.numbered += 1
+
+    # Worker thread
+    def has_work(self):
+        with self.lock:
+            self.take_waiting()
+            return bool(self.waiting) or self.finish_before is not None
+
+    # Worker thread
+    def next_utterance(self):
+        """The next line to transcribe: those the close is waiting for first,
+        then Them before Me, so the Them line a Me line might echo is always
+        written down first; then oldest first."""
+        with self.lock:
+            self.take_waiting()
+            if not self.waiting:
+                return None
+
+            def order(i):
+                number, utterance = self.waiting[i]
+                later = self.finish_before is not None and number >= self.finish_before
+                return later, utterance.speaker != "Them", number
+
+            return self.waiting.pop(min(range(len(self.waiting)), key=order))[1]
+
+    # Worker thread
+    def write_down(self, utterance, text):
+        """Add a transcribed line (if any); returns the lines to show now."""
+        with self.lock:
+            if utterance is not None:
+                if text:
+                    self.transcript.add(Line(utterance.speaker, utterance.start, utterance.end, text))
+                self.pending -= 1
+            self.take_waiting()
+            # Held Me lines wait for Them lines still being spoken, and for
+            # those spoken but not yet transcribed.
+            since = [u.start for _, u in self.waiting if u.speaker == "Them"]
+            if self.them.open_since is not None:
+                since.append(self.them.open_since)
+            self.transcript.release(min(since, default=None))
+            return self.transcript.take_new()
+
+    # Worker thread
+    def wrap_up(self):
+        """Once every line from before the close is written down: (lines to
+        show, text to save or None if nothing was said). Else None."""
+        with self.lock:
+            self.take_waiting()
+            if self.finish_before is None or any(n < self.finish_before for n, _ in self.waiting):
+                return None
+            self.finish_before = None
+            return self.last_lines()
+
+    # Any thread, holding the lock
+    def last_lines(self):
+        self.transcript.release_all()
+        new = self.transcript.take_new()
+        text = self.transcript.save_text(self.started, datetime.now()) if self.transcript.lines else None
+        return new, text
+
+    # Main thread
+    def is_empty(self):
+        """Nothing written down, and nothing on its way to be."""
+        with self.lock:
+            return (
+                self.pending == 0
+                and self.transcript.empty()
+                and self.me.open_since is None
+                and self.them.open_since is None
+            )
+
+    # Main thread
+    def finish(self):
+        """End both sides' lines now; the worker says when they're all in."""
+        self.finishing = True
+        self.set_status(FINISHING)
+        self.raw.put(FLUSH)
+
+    # Main thread
+    def end(self):
+        """Stop recording. Lines still on their way are dropped."""
+        self.ended = True
+        self.system_audio.stop()
+        self.raw.put(None)
+        self.thread.join()
+
+    # Main thread. The worker may still send things for a meeting that has
+    # ended; the window may already show the next one.
+    def show_lines(self, new):
+        if not self.ended:
+            for index, line in new:
+                self.window.insert(index, line)
+
+    # Main thread
+    def set_status(self, text):
+        if not self.ended:
+            self.status = text
+            self.window.set_status(text)
+
+    # Main thread
+    def clear_status(self, text):
+        """Hide `text` if it's still showing, bringing back a problem if there is one."""
+        if self.status == text:
+            self.set_status(self.problem)
+
+    # Main thread
+    def show_problem(self, text):
+        if self.ended:
+            return
+        # Without the helper, the other side is silent too; the reason the
+        # helper gave is the more useful one, so keep it.
+        if text == SILENT_OTHER_SIDE and self.problem is not None:
+            return
+        self.problem = text
+        self.dictation.menu.set_status(text)
+        if not self.finishing:
+            self.set_status(text)
+
+
 class Dictation:
     """All MLX work happens on one worker thread; the main thread runs the UI."""
 
@@ -556,11 +813,18 @@ class Dictation:
         self.menu = menu
         self.recording = False
         self.status = "Starting Transcriber…"
-        self.events = queue.Queue()  # "start" / "stop"
+        # "start" / "stop" (fn), "switch" (model), "meeting_start" / "meeting" (lines to write down)
+        self.events = queue.Queue()
         self.audio = queue.Queue()  # chunks from the microphone
         self.level = 0.0  # loudest chunk since the waves last looked
         # Loudness of the mic's recent chunks while fn is up: the room's background.
         self.idle_levels = collections.deque(maxlen=NOISE_SECONDS * SAMPLE_RATE // MIC_BLOCK)
+        self.meeting = None  # set and cleared on the main thread; others take a copy once
+        self.notes_window = None  # made the first time it's needed, then reused
+        # The worker can't write anything down: waiting for Accessibility, or stopped by an error.
+        self.stuck = False
+        self.quitting = False  # Quit is waiting for the meeting notes question
+        self.ready = False  # the model has loaded once, so lines can be written down
 
     # Microphone thread
     def on_audio(self, indata, frames, t, status):
@@ -571,6 +835,10 @@ class Dictation:
             self.level = max(self.level, rms)
         else:
             self.idle_levels.append(rms)
+        # Even while fn is held: whether the call has you muted can't be known.
+        meeting = self.meeting
+        if meeting is not None:
+            meeting.feed("Me", chunk.copy(), time.time())
 
     # Worker thread
     def noise(self):
@@ -640,28 +908,44 @@ class Dictation:
         except Exception:
             traceback.print_exc()
             sys.stderr.flush()
+            self.stuck = True
             self.set_status("Transcriber stopped because of an error. Quit and open it again.")
+            self.ui(self.worker_stopped)
 
     def work(self):
         self.wait_for_accessibility()
         self.set_status("Starting Transcriber…")
         model, loaded = self.prepare(chosen_model())
+        self.ready = True
 
         while True:
             # Hand back MLX's spare scratch memory (~0.8 GB) while idle.
             mx.clear_cache()
-            try:
+            meeting = self.meeting
+            if meeting is not None:
+                # The model stays loaded for the whole meeting. While lines are
+                # waiting, don't wait for events: write one down, then look
+                # again, so holding fn waits for one line at most.
+                timeout = 0 if meeting.has_work() else None
+            else:
                 timeout = KEEP_MODEL_LOADED if model is not None else None
+            try:
                 event = self.events.get(timeout=timeout)
             except queue.Empty:
-                model = None  # free the model until the next time you talk
-                gc.collect()
-                continue
+                if meeting is not None:
+                    event = "meeting"
+                else:
+                    model = None  # free the model until the next time you talk
+                    gc.collect()
+                    continue
             if event == "switch":
                 model = None
                 gc.collect()
                 mx.clear_cache()
                 model, loaded = self.prepare(chosen_model())
+                continue
+            if event in ("meeting", "meeting_start"):
+                model, loaded = self.meeting_step(model, loaded, event == "meeting_start")
                 continue
             if event != "start":
                 continue
@@ -735,6 +1019,34 @@ class Dictation:
             tag = {True: "", None: "(unsure, copied) ", False: "(copied) "}[landed]
             print(f"[{time.time() - start:.2f}s] {tag}{text}", flush=True)
 
+    # Worker thread
+    def meeting_step(self, model, loaded, starting):
+        """Write down one waiting meeting line, if there is one. Returns the model."""
+        meeting = self.meeting
+        if meeting is None:
+            return model, loaded
+        if starting or meeting.has_work():
+            loading = model is None or loaded != chosen_model()
+            if loading:
+                self.ui(meeting.set_status, LOADING_MODEL)
+                model = None
+                gc.collect()
+                loaded = chosen_model()
+                model = load_model(loaded)
+            if loading or starting:  # starting: the main thread shows it if the model wasn't ready yet
+                self.ui(meeting.clear_status, LOADING_MODEL)
+        utterance = meeting.next_utterance()
+        text = ""
+        if utterance is not None:
+            text = fix_words(transcribe(model, utterance.audio), load_words())
+            mx.clear_cache()  # each line has its own length; see the live preview
+        new = meeting.write_down(utterance, text)
+        if new:
+            self.ui(meeting.show_lines, new)
+        done = meeting.wrap_up()
+        if done is not None:
+            self.ui(self.meeting_done, meeting, *done)
+        return model, loaded
 
     def prepare(self, key):
         """Load (downloading if needed) and check a model, saying what's happening."""
@@ -757,6 +1069,8 @@ class Dictation:
         """
         prompt = {HIServices.kAXTrustedCheckOptionPrompt: True}
         if not HIServices.AXIsProcessTrustedWithOptions(prompt):
+            self.stuck = True
+            self.ui(self.worker_stopped)  # in case a meeting was closed just before
             self.set_status("Turn on Transcriber in System Settings → Accessibility.", True)
             print(
                 "Needs Accessibility permission: System Settings → Privacy & Security →\n"
@@ -765,6 +1079,7 @@ class Dictation:
             )
             while not HIServices.AXIsProcessTrusted():
                 time.sleep(1)
+            self.stuck = False
         self.ui(self.listen_for_hotkey)
 
     # Main thread
@@ -772,6 +1087,101 @@ class Dictation:
         self.monitor = AppKit.NSEvent.addGlobalMonitorForEventsMatchingMask_handler_(
             AppKit.NSEventMaskFlagsChanged, self.on_flags_changed
         )
+
+    # Main thread
+    def meeting_notes(self):
+        """The menu item: start meeting notes, or bring their window back."""
+        if self.meeting is not None:
+            self.meeting.window.front()
+            return
+        if self.notes_window is None:
+            self.notes_window = MeetingWindow(self.close_meeting)
+        meeting = Meeting(self, self.notes_window)
+        self.meeting = meeting
+        meeting.start()
+        if not self.ready:
+            # It records meanwhile; the worker clears this once it can write lines down.
+            meeting.set_status(LOADING_MODEL)
+        self.menu.set_meeting(True)
+        self.events.put("meeting_start")
+
+    # Main thread: the window's red button or Cmd+W, or Quit
+    def close_meeting(self):
+        meeting = self.meeting
+        if meeting is None or meeting.finishing:
+            return  # already finishing: the question is on its way
+        if meeting.is_empty():
+            self.end_meeting()  # nothing to save, so nothing to ask
+            return
+        meeting.finish()
+        if self.stuck:
+            self.worker_stopped()
+
+    # Main thread
+    def worker_stopped(self):
+        """The worker can't write the last lines down: ask about what's there."""
+        meeting = self.meeting
+        if meeting is not None and meeting.finishing and not meeting.asking:
+            with meeting.lock:
+                new, text = meeting.last_lines()
+            self.meeting_done(meeting, new, text)
+
+    # Main thread
+    def meeting_done(self, meeting, new, text):
+        """Every line from before the close is written down: ask what to do with them."""
+        if meeting is not self.meeting or not meeting.finishing or meeting.asking:
+            return
+        meeting.show_lines(new)
+        if text is None:  # nothing was said after all
+            self.end_meeting()
+            self.reply_to_quit(True)
+            return
+        meeting.asking = True
+        # Only one question is ever asked at a time (`asking`), so it always shows.
+        meeting.window.ask_save(
+            text, default_file_name(meeting.started), lambda result: self.answered(meeting, result)
+        )
+
+    # Main thread
+    def answered(self, meeting, result):
+        meeting.asking = False
+        if result == "cancelled":
+            # Back to recording; it never stopped.
+            meeting.finishing = False
+            meeting.set_status(meeting.problem)
+            self.reply_to_quit(False)
+            return
+        self.end_meeting()
+        if result == "saved" and not self.recording:
+            self.overlay.notice("Meeting notes saved")
+        self.reply_to_quit(True)
+
+    # Main thread
+    def end_meeting(self):
+        meeting, self.meeting = self.meeting, None
+        meeting.end()
+        meeting.window.close()
+        self.menu.set_meeting(False)
+        if meeting.problem is not None:
+            self.menu.set_status(self.status)
+        self.events.put("meeting")  # wakes the worker, which can now free the model
+
+    # Main thread
+    def should_quit(self):
+        """Quitting during a meeting asks about its notes first."""
+        if self.meeting is None:
+            return AppKit.NSTerminateNow
+        self.close_meeting()
+        if self.meeting is None:  # closed straight away: nothing to save
+            return AppKit.NSTerminateNow
+        self.quitting = True
+        return AppKit.NSTerminateLater
+
+    # Main thread
+    def reply_to_quit(self, quit):
+        if self.quitting:
+            self.quitting = False
+            AppKit.NSApplication.sharedApplication().replyToApplicationShouldTerminate_(quit)
 
 
 def main():
