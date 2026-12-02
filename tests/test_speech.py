@@ -86,3 +86,31 @@ def test_flush_late_keeps_fed_times():
     assert len(out) == 1
     assert abs(out[0].start - (T0 + 2)) < 0.2
     assert abs(out[0].end - (T0 + 3)) < 0.2
+
+
+def noise(seconds, rms, seed=1):
+    rng = np.random.default_rng(seed)
+    return (rng.standard_normal(int(seconds * SAMPLE_RATE)) * rms).astype(np.float32)
+
+
+def talk_and_pauses(pairs, floor):
+    """`pairs` times: 2 s of talk over a noise floor, then a 1.2 s pause at that floor."""
+    parts = []
+    for i in range(pairs):
+        parts += [talk(2) + noise(2, floor, seed=2 * i), noise(1.2, floor, seed=2 * i + 1)]
+    return parts
+
+
+def test_noise_floor_after_digital_silence():
+    # Notes started before joining the call: the other side is exact zeros,
+    # then call audio arrives with its own noise floor. Every pause must
+    # still end a line, not just the 30-second limit.
+    _, out = run(silence(3), *talk_and_pauses(5, 0.0015))
+    assert len(out) == 5
+    assert all(len(u.audio) / SAMPLE_RATE < 3 for u in out)
+
+
+def test_room_gets_louder_mid_line():
+    # The room's noise rises well above what it was when the line started.
+    _, out = run(quiet(2), *talk_and_pauses(5, 0.005))
+    assert len(out) == 5

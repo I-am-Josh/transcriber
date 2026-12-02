@@ -25,6 +25,13 @@ CUT_SEARCH_SECONDS = 5  # when cutting a long line, look for the quietest spot i
 TRAILING_QUIET = int(0.2 * SAMPLE_RATE)  # quiet kept after the last word
 BACKGROUND_FRAMES = 3 * SAMPLE_RATE // FRAME  # the background is the last 3 s
 BACKGROUND_MIN_FRAMES = 10  # fewer than this and we don't trust the background yet
+# The background is measured between lines, so it can go stale: call audio
+# arriving after the exact zeros of a call not yet joined, or the room getting
+# noisier mid-line. The gaps between words still sit at the noise floor, so
+# the quietest few frames of the last 3 s, talk included, are a floor the
+# background is never taken to be below. Without it no pause would count and
+# lines would run to the 30 s limit.
+FLOOR_PERCENTILE = 5
 
 
 def speech_level(noise):
@@ -63,6 +70,7 @@ class Segmenter:
         self.now = 0.0  # Unix time of the last sample fed
         self.frames_done = 0
         self.background = []  # RMS of the last few frames, for the room's noise level
+        self.everything = []  # RMS of the last few frames, talk included, for the floor inside a line
         self.recent = []  # the last few frames, to give a line its soft start
         self.reset_line()
 
@@ -71,7 +79,7 @@ class Segmenter:
         self.frames = []  # the line so far, one array per frame
         self.rms = []
         self.start_index = 0  # sample index of the line's first sample
-        self.level = 0.0  # fixed when the line starts
+        self.level = 0.0  # set when the line starts; only rises while it's open (see FLOOR_PERCENTILE)
         self.loud_run = 0
         self.quiet_run = 0
 
@@ -106,10 +114,17 @@ class Segmenter:
     def frame(self, audio, out):
         rms = float(np.sqrt(np.mean(audio**2)))
         self.frames_done += 1
+        self.everything.append(rms)
+        del self.everything[:-BACKGROUND_FRAMES]
         if self.talking:
             self.frames.append(audio)
             self.rms.append(rms)
-            self.quiet_run = self.quiet_run + 1 if rms <= self.level else 0
+            level = self.speech_level_now()
+            if level > self.level:
+                self.level = level
+                self.count_quiet_tail()  # frames already in the line may count as quiet now
+            else:
+                self.quiet_run = self.quiet_run + 1 if rms <= self.level else 0
             if self.quiet_run * FRAME >= PAUSE_SECONDS * SAMPLE_RATE:
                 self.finish(out)
                 self.reset_line()
@@ -117,10 +132,7 @@ class Segmenter:
             elif len(self.frames) * FRAME >= MAX_UTTERANCE_SECONDS * SAMPLE_RATE:
                 self.cut(out)
         else:
-            if len(self.background) >= BACKGROUND_MIN_FRAMES:
-                level = speech_level(float(np.percentile(self.background, 20)))
-            else:
-                level = speech_level(None)
+            level = self.speech_level_now()
             self.recent.append(audio)
             del self.recent[: -(SPEECH_FRAMES + -(-PRE_ROLL // FRAME))]
             self.loud_run = self.loud_run + 1 if rms > level else 0
@@ -136,6 +148,16 @@ class Segmenter:
             else:
                 self.background.append(rms)  # only quiet, idle frames: speech would raise the noise level
                 del self.background[:-BACKGROUND_FRAMES]
+
+    def speech_level_now(self):
+        """Loudness that counts as speech, from the background: the quiet end
+        of the idle frames, or the floor under the talk if that's louder (an
+        idle background measured before the call audio arrived is too low)."""
+        if len(self.background) < BACKGROUND_MIN_FRAMES:
+            return speech_level(None)
+        idle = float(np.percentile(self.background, 20))
+        floor = float(np.percentile(self.everything, FLOOR_PERCENTILE))
+        return speech_level(max(idle, floor))
 
     def emit(self, audio, start_index, out):
         """Add a line to `out`, unless it's too short to be speech."""
@@ -159,6 +181,10 @@ class Segmenter:
         self.frames = self.frames[quietest + 1 :]
         self.rms = self.rms[quietest + 1 :]
         self.start_index += len(head)
+        self.count_quiet_tail()
+
+    def count_quiet_tail(self):
+        """How many frames at the end of the line are quiet."""
         self.quiet_run = 0
         for r in reversed(self.rms):
             if r > self.level:
