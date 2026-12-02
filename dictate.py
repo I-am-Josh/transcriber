@@ -847,6 +847,7 @@ class Dictation:
         self.stuck = False
         self.quitting = False  # Quit is waiting for the meeting notes question
         self.ready = False  # the model has loaded once, so lines can be written down
+        self.error = None  # main thread: why the worker stopped for good, if it did
 
     # Microphone thread
     def on_audio(self, indata, frames, t, status):
@@ -931,8 +932,9 @@ class Dictation:
             traceback.print_exc()
             sys.stderr.flush()
             self.stuck = True
-            self.set_status("Transcriber stopped because of an error. Quit and open it again.")
-            self.ui(self.worker_stopped)
+            error = "Transcriber stopped because of an error. Quit and open it again."
+            self.set_status(error)
+            self.ui(self.worker_stopped, error)
 
     def work(self):
         self.wait_for_accessibility()
@@ -1139,7 +1141,9 @@ class Dictation:
         meeting = Meeting(self, self.notes_window)
         self.meeting = meeting
         meeting.start()
-        if not self.ready:
+        if self.error is not None:
+            meeting.show_problem(self.error)  # it records, but nothing will be written down
+        elif not self.ready:
             # It records meanwhile; the worker clears this once it can write lines down.
             meeting.set_status(LOADING_MODEL)
         self.menu.set_meeting(True)
@@ -1158,9 +1162,15 @@ class Dictation:
             self.worker_stopped()
 
     # Main thread
-    def worker_stopped(self):
-        """The worker can't write the last lines down: ask about what's there."""
+    def worker_stopped(self, error=None):
+        """The worker can't write the last lines down: ask about what's there.
+        An `error` means it never will, so the meeting window says so too
+        (instead of, say, "Loading the model…" forever)."""
         meeting = self.meeting
+        if error is not None:
+            self.error = error
+            if meeting is not None:
+                meeting.show_problem(error)
         if meeting is not None and meeting.finishing and not meeting.asking:
             with meeting.lock:
                 new, text = meeting.last_lines()

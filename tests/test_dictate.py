@@ -209,3 +209,36 @@ def test_segmenting_clears_the_silence_warning_on_first_sound():
     assert ("clear_problem", (dictate.SILENT_OTHER_SIDE,)) in calls
     assert calls.index(("show_problem", (dictate.SILENT_OTHER_SIDE,))) < calls.index(
         ("clear_problem", (dictate.SILENT_OTHER_SIDE,)))
+
+
+def test_worker_error_replaces_loading_in_the_window():
+    dictation, meeting = controller(FakeWindow())
+    meeting.set_status(dictate.LOADING_MODEL)
+    error = "Transcriber stopped because of an error. Quit and open it again."
+    dictation.worker_stopped(error)
+    assert meeting.window.status == error
+    # Cancel after closing brings the error back, not "Loading the model…".
+    meeting.finish()
+    dictation.answered(meeting, "cancelled")
+    assert meeting.window.status == error
+
+
+def test_waiting_for_accessibility_leaves_the_window_alone():
+    dictation, meeting = controller(FakeWindow())
+    meeting.set_status(dictate.LOADING_MODEL)
+    dictation.worker_stopped()
+    assert meeting.window.status == dictate.LOADING_MODEL
+
+
+def test_meeting_started_after_a_worker_error_says_so(monkeypatch):
+    monkeypatch.setattr(dictate, "MeetingWindow", lambda on_close: FakeWindow())
+    monkeypatch.setattr(dictate.SystemAudio, "start", lambda self: None)
+    dictation = dictate.Dictation(overlay=None, menu=FakeMenu())
+    error = "Transcriber stopped because of an error. Quit and open it again."
+    dictation.worker_stopped(error)  # before any meeting
+    dictation.meeting_notes()
+    try:
+        assert dictation.meeting.window.status == error
+    finally:
+        dictation.meeting.raw.put(None)
+        dictation.meeting.thread.join(timeout=2)
