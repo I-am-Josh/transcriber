@@ -4,10 +4,15 @@ from bisect import bisect_right
 from datetime import datetime
 from typing import NamedTuple
 
+import numpy as np
+
 # Speakers pick up each other (Me's mic hears Them's speaker), so the same
 # words can show up on both sides. These decide when we call that an echo.
 ECHO_MATCH = 0.6  # share of Me's words that must also be in Them's
 ECHO_SLACK = 1.5  # seconds of wiggle room on either side when comparing times
+# Without System Audio Recording permission the helper still runs but hears
+# exact zeros. Real call audio is almost never exact zeros for this long.
+SILENCE_WARN_SECONDS = 60
 
 
 class Line(NamedTuple):
@@ -84,3 +89,25 @@ class Transcript:
         head = f"Meeting — {started:%A} {started.day} {started:%B %Y}, {started:%H:%M}"
         body = "\n".join(format_line(l) for l in self.lines)
         return f"{head}\n\n{body}\n\nEnded {ended:%H:%M} ({minutes} min)\n"
+
+
+class SilenceWatch:
+    """Says once if the other side has been nothing but exact zeros (or
+    nothing at all) for the meeting's first SILENCE_WARN_SECONDS."""
+
+    def __init__(self, started: float) -> None:
+        self.started = started  # Unix time
+        self.heard = False  # any sample that wasn't exactly 0.0
+        self.warned = False
+
+    def feed(self, chunk: np.ndarray, now: float) -> bool:
+        if not self.heard and np.any(chunk):
+            self.heard = True
+        return self.stale(now)
+
+    def stale(self, now: float) -> bool:
+        """True the first time it's time to warn; never again after that."""
+        if self.warned or self.heard or now - self.started < SILENCE_WARN_SECONDS:
+            return False
+        self.warned = True
+        return True

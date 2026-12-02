@@ -1,6 +1,9 @@
 from datetime import datetime
 
-from meeting import Line, Transcript, default_file_name, format_line, is_echo
+import numpy as np
+
+from meeting import (SILENCE_WARN_SECONDS, Line, SilenceWatch, Transcript, default_file_name,
+                     format_line, is_echo)
 
 START = datetime(2026, 12, 2, 14, 30)
 T0 = START.timestamp()
@@ -92,3 +95,33 @@ def test_save_text():
 
 def test_default_file_name():
     assert default_file_name(START) == "Meeting 2026-12-02 14.30.txt"
+
+
+def second_of(value=0.0):
+    """One second of 16 kHz audio, all `value`."""
+    return np.full(16_000, value, dtype=np.float32)
+
+
+def test_silence_watch_warns_on_zeros():
+    watch = SilenceWatch(T0)
+    warnings = [watch.feed(second_of(0.0), T0 + s) for s in range(1, 62)]
+    assert warnings.count(True) == 1
+    assert warnings.index(True) == SILENCE_WARN_SECONDS - 1  # the feed at T0 + 60
+    assert not watch.stale(T0 + 120)
+
+
+def test_silence_watch_quiet_on_sound():
+    watch = SilenceWatch(T0)
+    for s in range(1, 121):
+        chunk = second_of(0.0)
+        if s == 10:
+            chunk[100] = 1e-6  # a single sample is enough: real audio is never exact zeros
+        assert not watch.feed(chunk, T0 + s)
+        assert not watch.stale(T0 + s)
+
+
+def test_silence_watch_warns_when_nothing_arrives():
+    watch = SilenceWatch(T0)
+    assert not watch.stale(T0 + 59)
+    assert watch.stale(T0 + 61)
+    assert not watch.stale(T0 + 62)
