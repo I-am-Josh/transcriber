@@ -20,8 +20,8 @@ STATUS_GAP = 10  # between the transcript and the status line, and below it
 
 
 class MeetingNotesWindow(AppKit.NSWindow):
-    """The app's menu bar has no Edit or File menu, so Cmd+C, Cmd+A and Cmd+W
-    would do nothing in this window unless it handles them itself."""
+    """The app's menu bar has no File menu, so Cmd+W would do nothing in this
+    window unless it handles it itself. (Cmd+C and Cmd+A come from the Edit menu.)"""
 
     def performKeyEquivalent_(self, event):
         held = event.modifierFlags() & (
@@ -35,9 +35,6 @@ class MeetingNotesWindow(AppKit.NSWindow):
             if key == "w":
                 # Not performClose:, which plays the error sound when refused.
                 self.delegate().owner.request_close()
-                return True
-            action = {"c": "copy:", "a": "selectAll:"}.get(key)
-            if action and self.firstResponder().tryToPerform_with_(action, self):
                 return True
         return objc.super(MeetingNotesWindow, self).performKeyEquivalent_(event)
 

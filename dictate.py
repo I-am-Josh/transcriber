@@ -411,7 +411,7 @@ class AppDelegate(AppKit.NSObject):
 
 
 def build_main_menu(actions):
-    """The Transcriber menu at the top left, with Quit (Cmd+Q)."""
+    """The Transcriber menu at the top left, with Quit (Cmd+Q), and an Edit menu."""
     main = AppKit.NSMenu.alloc().init()
     app_item = main.addItemWithTitle_action_keyEquivalent_("Transcriber", None, "")
     menu = AppKit.NSMenu.alloc().initWithTitle_("Transcriber")
@@ -420,6 +420,20 @@ def build_main_menu(actions):
     menu.addItem_(AppKit.NSMenuItem.separatorItem())
     menu.addItemWithTitle_action_keyEquivalent_("Quit Transcriber", "terminate:", "q")
     app_item.setSubmenu_(menu)
+
+    # Copy and Select All in the meeting notes, and typing in the save panel,
+    # only work through these: AppKit finds Cmd+C and the rest in the menus,
+    # by what the key types on any keyboard layout. No target, so each goes
+    # to whatever has the focus.
+    edit_item = main.addItemWithTitle_action_keyEquivalent_("Edit", None, "")
+    edit = AppKit.NSMenu.alloc().initWithTitle_("Edit")
+    edit.addItemWithTitle_action_keyEquivalent_("Undo", "undo:", "z")
+    edit.addItem_(AppKit.NSMenuItem.separatorItem())
+    edit.addItemWithTitle_action_keyEquivalent_("Cut", "cut:", "x")
+    edit.addItemWithTitle_action_keyEquivalent_("Copy", "copy:", "c")
+    edit.addItemWithTitle_action_keyEquivalent_("Paste", "paste:", "v")
+    edit.addItemWithTitle_action_keyEquivalent_("Select All", "selectAll:", "a")
+    edit_item.setSubmenu_(edit)
     return main
 
 
