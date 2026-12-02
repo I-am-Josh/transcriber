@@ -1,0 +1,86 @@
+"""Meeting transcript: ordered lines, with speaker echo removed."""
+import re
+from bisect import bisect_right
+from datetime import datetime
+from typing import NamedTuple
+
+# Speakers pick up each other (Me's mic hears Them's speaker), so the same
+# words can show up on both sides. These decide when we call that an echo.
+ECHO_MATCH = 0.6  # share of Me's words that must also be in Them's
+ECHO_SLACK = 1.5  # seconds of wiggle room on either side when comparing times
+
+
+class Line(NamedTuple):
+    speaker: str  # "Me" or "Them"
+    start: float  # Unix time
+    end: float
+    text: str
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[\w']+", text.lower())
+
+
+def is_echo(me: Line, them: Line) -> bool:
+    """True if Me's line looks like Them's voice picked up by the mic."""
+    if me.start - ECHO_SLACK > them.end or them.start - ECHO_SLACK > me.end:
+        return False
+    mine = _words(me.text)
+    if not mine:
+        return False
+    theirs = set(_words(them.text))
+    return sum(w in theirs for w in mine) / len(mine) >= ECHO_MATCH
+
+
+def format_line(line: Line) -> str:
+    time = datetime.fromtimestamp(line.start).strftime("%H:%M")
+    return f"[{time}] {line.speaker + ':':<5} {line.text}"
+
+
+def default_file_name(started: datetime) -> str:
+    return started.strftime("Meeting %Y-%m-%d %H.%M.txt")
+
+
+class Transcript:
+    """Collects lines. Me lines wait briefly in case Them turns out to be their source."""
+
+    def __init__(self) -> None:
+        self.lines: list[Line] = []
+        self._held: list[Line] = []  # Me lines not yet safe to show
+        self._new: list[tuple[int, Line]] = []
+
+    def _show(self, line: Line) -> None:
+        # Insert after equal starts so earlier arrivals stay first.
+        i = bisect_right([l.start for l in self.lines], line.start)
+        self.lines.insert(i, line)
+        self._new.append((i, line))
+
+    def add(self, line: Line) -> None:
+        if line.speaker == "Them":
+            self._held = [m for m in self._held if not is_echo(m, line)]
+            self._show(line)
+        elif not any(l.speaker == "Them" and is_echo(line, l) for l in self.lines):
+            self._held.append(line)
+
+    def release(self, them_open_since: float | None) -> None:
+        """Show held Me lines that no future Them line could still match."""
+        keep = []
+        for m in self._held:
+            if them_open_since is None or m.end + ECHO_SLACK < them_open_since:
+                self._show(m)
+            else:
+                keep.append(m)
+        self._held = keep
+
+    def release_all(self) -> None:
+        self.release(None)
+
+    def take_new(self) -> list[tuple[int, Line]]:
+        new, self._new = self._new, []
+        return new
+
+    def save_text(self, started: datetime, ended: datetime) -> str:
+        minutes = round((ended - started).total_seconds() / 60)
+        head = f"Meeting — {started:%A} {started.day} {started:%B %Y}, {started:%H:%M}"
+        body = "\n".join(format_line(l) for l in self.lines)
+        return f"{head}\n\n{body}\n\nEnded {ended:%H:%M} ({minutes} min)\n"
