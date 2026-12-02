@@ -111,15 +111,21 @@ class MeetingWindow:
         view.addSubview_(self.scroll)
         self.window.setInitialFirstResponder_(self.text)
 
-        font = AppKit.NSFont.systemFontOfSize_(15)
+        # The system font, with digits of equal width so every time is too.
+        font = AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(15, AppKit.NSFontWeightRegular)
         paragraph = AppKit.NSMutableParagraphStyle.alloc().init()
-        # Wrapped lines start under the words, not under the time.
-        paragraph.setHeadIndent_(
+        # The words start at the same place after "Me:" and "Them:" (each is
+        # followed by a tab), and wrapped lines start under them too.
+        indent = (
             AppKit.NSAttributedString.alloc()
             .initWithString_attributes_("[00:00] Them: ", {AppKit.NSFontAttributeName: font})
             .size()
             .width
         )
+        paragraph.setTabStops_(
+            [AppKit.NSTextTab.alloc().initWithTextAlignment_location_options_(AppKit.NSTextAlignmentLeft, indent, {})]
+        )
+        paragraph.setHeadIndent_(indent)
         paragraph.setParagraphSpacing_(PARAGRAPH_GAP)
         self.attributes = {
             AppKit.NSFontAttributeName: font,
@@ -178,7 +184,7 @@ class MeetingWindow:
         height = self.text.frame().size.height
 
         paragraph = AppKit.NSAttributedString.alloc().initWithString_attributes_(
-            format_line(line) + "\n", self.attributes
+            format_line(line, tab=True) + "\n", self.attributes
         )
         offset = sum(self.lengths[:index])
         # NSTextView moves the selection along by itself when text goes in before it.

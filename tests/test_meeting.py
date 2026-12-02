@@ -37,6 +37,12 @@ def test_format_line():
     assert format_line(them("Great.", T0 + 60, T0 + 62)) == "[14:31] Them: Great."
 
 
+def test_format_line_for_the_window():
+    # Spaces can't line the words up in a proportional font; a tab stop can.
+    assert format_line(me("Yeah", T0 + 60, T0 + 62), tab=True) == "[14:31] Me:\tYeah"
+    assert format_line(them("Great.", T0 + 60, T0 + 62), tab=True) == "[14:31] Them:\tGreat."
+
+
 def test_them_then_echo_me_dropped():
     t = Transcript()
     a = them("So about the release next week", 0, 3)

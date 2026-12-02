@@ -44,8 +44,13 @@ def is_echo(me: Line, *them: Line) -> bool:
     return sum(w in theirs for w in mine) / len(mine) >= ECHO_MATCH
 
 
-def format_line(line: Line) -> str:
+def format_line(line: Line, tab: bool = False) -> str:
+    """`[14:32] Them: …`, padded with spaces so a plain text file lines up.
+    With `tab`, a tab instead, for the window: its font isn't monospaced, so
+    spaces can't line the words up there, but a tab stop can."""
     time = datetime.fromtimestamp(line.start).strftime("%H:%M")
+    if tab:
+        return f"[{time}] {line.speaker}:\t{line.text}"
     return f"[{time}] {line.speaker + ':':<5} {line.text}"
 
 
