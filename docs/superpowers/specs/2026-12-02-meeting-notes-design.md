@@ -6,19 +6,18 @@ Transcriber today is hold-fn-to-dictate: mic only, offline, Parakeet on MLX.
 The user wants it to also take **meeting notes**: during a call (Google Meet,
 Discord, whatever) it writes down both sides — their own voice from the mic and the
 other person's voice from the Mac's audio output — labelled **Me** and
-**Them**, saved inside the app so past meetings can be reopened from the menu
-bar. During calls the Mac is otherwise idle, so memory use is not a concern.
+**Them**, shown live in a big meeting window so they can copy from it during
+the call, and save or discard it when they close the window. During calls the
+Mac is otherwise idle, so memory use is not a concern.
 
 ## Goals
 
-- Start and stop meeting notes from the menu bar icon.
+- Start meeting notes from the menu bar icon; it opens a live meeting window.
 - Capture the other side of the call from system audio with **no extra
   installs** and stay fully offline.
-- A plain-text transcript, written line by line as the meeting goes, with
-  timestamps and Me/Them labels. Stopping or quitting finishes every pending
-  line; a crash loses at most the lines not yet written (up to one utterance,
-  ~30 s, per side — accepted, *builder's call after review*; no audio spooling).
-- A **Meetings** submenu listing recent meetings; clicking one opens it.
+- The transcript appears line by line in the window as the meeting goes, with
+  timestamps and Me/Them labels, and can be selected and copied at any time.
+- Closing the window ends the meeting and offers Save… / Delete / Cancel.
 - Dictation (hold fn) keeps working during a meeting.
 
 ## Non-goals
@@ -29,6 +28,10 @@ bar. During calls the Mac is otherwise idle, so memory use is not a concern.
   during calls, so stray sounds are accepted).
 - Detecting whether the user is muted in the call app; auto-starting on calls;
   editing transcripts inside the app.
+- Keeping past meetings in the app, a Meetings menu, or auto-saving. Nothing
+  is written to disk unless the user picks Save….
+- Crash recovery / hidden backup (the user chose to skip it: too much of a
+  corner case). A crash loses the meeting's transcript.
 
 ## Anti-goals (failure even if it "works")
 
@@ -68,15 +71,18 @@ The user picked (1).
 
 ## Decisions (made with the user)
 
-- **Storage & opening:** transcripts are kept "in the app": a **Meetings**
-  submenu in the menu bar lists recent meetings (last 10, newest first) plus
-  **Show all in Finder**; clicking one opens it in TextEdit.
-  Files live in `~/Library/Application Support/Transcriber/Meetings/` —
-  literally inside the app, and unlike Documents or Desktop it triggers no
-  Files & Folders permission prompt (which every rebuild would reset).
-  *Builder's call after review, replacing `~/Documents`.*
-- **Format:** plain `.txt` (Markdown would show stray `**` in TextEdit). Lines
-  look like `[14:32] Them: …` / `[14:32] Me: …`. Word list fixes
+- **Live window, not saved files** (the user's revision of an earlier
+  saved-files + Meetings-menu design): the transcript lives in a meeting
+  window styled like the existing dictation box (dark, rounded, same type)
+  but much bigger, and an **ordinary window** — not floating, can go behind
+  other windows, resizable.
+- **Copying:** transcript text is selectable; Cmd+A / Cmd+C work.
+- **Closing the window** ends the meeting and asks **Save… / Delete /
+  Cancel**. Save… opens the standard save panel (starting on the Desktop) and
+  writes a plain `.txt`; the panel grants access, so no Files & Folders
+  permission prompt. Delete discards. Cancel keeps the meeting going.
+- **No backup / crash recovery.**
+- **Line format:** `[14:32] Them: …` / `[14:32] Me: …`. Word list fixes
   (`words.txt`) apply.
 - **Dictating during a meeting:** works as normal (typed at the cursor). The
   mic audio **always** goes into the meeting notes as Me too, including while
@@ -95,23 +101,46 @@ The user picked (1).
 🎙 (icon changes while a meeting is recording)
   Transcriber is on…
   ─────────────
-  Start meeting notes        ← "Stop meeting notes (12:34)" while running
-  Meetings                 ▸ Today 14:30 (42 min)
-                             Yesterday 09:00 (15 min)
-                             …last 10
-                             ─────────────
-                             Show all in Finder
+  Start meeting notes        ← while running: "Show meeting notes" (brings
+                               the window to the front)
   Edit word list…
   Model                    ▸
   ─────────────
   Quit Transcriber
 ```
 
-- Starting/stopping shows a brief notice in the existing overlay
-  ("Meeting notes on" / "Meeting saved").
-- The submenu is refreshed whenever it opens (or after a meeting stops).
+### Meeting window
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ ● ● ●            Meeting notes — 14:30 · 12:34           │
+├──────────────────────────────────────────────────────────┤
+│ [14:30] Them: Hey, thanks for jumping on. So about the   │
+│         release next week…                               │
+│ [14:31] Me:   Yeah, I've got the artwork ready, just     │
+│         waiting on the master.                           │
+│ [14:31] Them: Great.                                     │
+└──────────────────────────────────────────────────────────┘
+```
+
+- Normal window level, resizable, remembers its size/position between
+  meetings, appears in the Dock's window list. Dark background and text
+  styling matching `Overlay`; a read-only, selectable text view inside a
+  scroll view.
+- Title shows the start time and elapsed time.
+- New lines appear a second or two after each speaker pauses (whole lines,
+  not word-by-word, so meetings don't compete with fn dictation for the
+  model). The view follows new lines only while scrolled to the bottom; if
+  the user has scrolled up (e.g. to copy), it stays put.
+- Status messages (warming up, can't hear the other side) show inside the
+  window, e.g. as a dim line at the top or bottom, not only in the overlay.
+- Closing (red button or Cmd+W) → Save… / Delete / Cancel as above. Before
+  asking, pending utterances are finished so the saved text is complete.
+  If nothing was transcribed, close without asking.
+- Quitting the app (Cmd+Q or Dock) while a meeting runs asks the same
+  question first.
 - If Transcriber isn't ready yet (Accessibility not granted, model loading),
-  Start can still be clicked; the meeting records audio and transcribes once
+  Start can still be clicked; the meeting records audio and lines appear once
   the model is ready.
 
 ### System audio helper (`systemaudio.swift`)
@@ -153,20 +182,17 @@ The user picked (1).
 - **Echo de-duplication:** a Me utterance that overlaps in time with a Them
   utterance and whose text largely matches it (e.g. most of its words appear
   in the Them text) is dropped. Me lines may need to wait for overlapping Them
-  utterances to be transcribed before being written.
-- **File:** created at start, named `YYYY-MM-DD HH.MM.txt` (no colons in Finder
-  names). First line e.g. `Meeting — Wednesday 2 December 2026, 14:30`. Lines
-  appended in start-time order and flushed as they're ready. On stop, pending
-  utterances are finished, then `Ended 15:12 (42 min)` is appended. A meeting
-  in which nothing was transcribed is deleted rather than listed.
-- Quitting during a meeting stops it the same way (best effort, without
-  hanging the quit for long).
+  utterances to be transcribed before being shown.
+- **Order:** lines are shown in start-time order.
+- **Saved file:** default name `Meeting YYYY-MM-DD HH.MM.txt` (no colons in
+  Finder names). First line e.g. `Meeting — Wednesday 2 December 2026, 14:30`,
+  then the lines, then `Ended 15:12 (42 min)`.
 
 ### Errors the user must see
 
 - System audio permission missing/denied (helper error, **or** the Them
   stream has been exact digital zeros for the first ~60 s of a meeting) →
-  overlay + menu status, once per meeting: "Not hearing the other side of the
+  in the meeting window (and menu status), once per meeting: "Not hearing the other side of the
   call. If they're talking, turn on Transcriber in System Settings → Privacy &
   Security → Screen & System Audio Recording." Meeting keeps recording Me.
   Real call audio is almost never exact zeros for a minute, so false alarms
@@ -178,9 +204,8 @@ The user picked (1).
 
 - Exact thresholds (pause length, max utterance length, de-dup similarity),
   tuned on a real call.
-- Menu bar icon symbol for "meeting recording" and the duration display.
-- How meeting titles/durations are derived for the submenu (parse the file or
-  keep a small index).
+- Menu bar icon symbol for "meeting recording"; exact window size, font size
+  and colours (as long as it reads as the same family as the dictation box).
 - Whether to split `dictate.py` into modules; tests for pure logic
-  (segmenting, de-dup, file naming) are encouraged.
-- README updates (new permission, Meetings menu, rebuild needed).
+  (segmenting, de-dup, transcript text) are encouraged.
+- README updates (new permission, meeting notes, rebuild needed).
