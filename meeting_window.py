@@ -1,0 +1,330 @@
+"""Meeting notes window: the live transcript of a call, to read and copy from.
+
+Main thread only. The controller (dictate.py) decides when the window really
+closes: the red button and Cmd+W only ask it to, through on_close_requested.
+"""
+from datetime import datetime
+from pathlib import Path
+from typing import Callable
+
+import AppKit
+import objc
+import Quartz
+
+from meeting import Line, default_file_name, format_line
+
+PAD = 18  # around the transcript, like the dictation box
+FOLLOW_SLACK = 20  # pt from the end that still counts as "at the bottom"
+STATUS_GAP = 10  # between the transcript and the status line, and below it
+
+
+class MeetingNotesWindow(AppKit.NSWindow):
+    """The app's menu bar has no Edit or File menu, so Cmd+C, Cmd+A and Cmd+W
+    would do nothing in this window unless it handles them itself."""
+
+    def performKeyEquivalent_(self, event):
+        held = event.modifierFlags() & (
+            AppKit.NSEventModifierFlagCommand
+            | AppKit.NSEventModifierFlagShift
+            | AppKit.NSEventModifierFlagOption
+            | AppKit.NSEventModifierFlagControl
+        )
+        if held == AppKit.NSEventModifierFlagCommand:
+            key = (event.charactersIgnoringModifiers() or "").lower()
+            if key == "w":
+                # Not performClose:, which plays the error sound when refused.
+                self.delegate().owner.request_close()
+                return True
+            action = {"c": "copy:", "a": "selectAll:"}.get(key)
+            if action and self.firstResponder().tryToPerform_with_(action, self):
+                return True
+        return objc.super(MeetingNotesWindow, self).performKeyEquivalent_(event)
+
+
+class MeetingNotesDelegate(AppKit.NSObject):
+    def windowShouldClose_(self, window):
+        self.owner.request_close()
+        return False  # the controller calls close() once it's decided
+
+    def windowDidResize_(self, notification):
+        self.owner.layout()
+
+
+class MeetingWindow:
+    """An ordinary window (not floating) showing the meeting line by line."""
+
+    def __init__(self, on_close_requested: Callable[[], None]):
+        self.on_close_requested = on_close_requested
+        self.started = None
+        self.timer = None
+        self.lengths = []  # length of each paragraph, to find where paragraph i starts
+
+        style = (
+            AppKit.NSWindowStyleMaskTitled
+            | AppKit.NSWindowStyleMaskClosable
+            | AppKit.NSWindowStyleMaskMiniaturizable
+            | AppKit.NSWindowStyleMaskResizable
+        )
+        self.window = MeetingNotesWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+            ((0, 0), (720, 520)), style, AppKit.NSBackingStoreBuffered, False
+        )
+        self.window.setReleasedWhenClosed_(False)
+        self.window.setContentMinSize_((360, 200))
+        self.window.setAppearance_(AppKit.NSAppearance.appearanceNamed_(AppKit.NSAppearanceNameDarkAqua))
+        self.window.center()
+        self.window.setFrameAutosaveName_("MeetingNotes")  # brings back the last size and place
+        self.delegate = MeetingNotesDelegate.alloc().init()
+        self.delegate.owner = self
+        self.window.setDelegate_(self.delegate)
+
+        view = self.window.contentView()
+        view.setWantsLayer_(True)
+        view.layer().setBackgroundColor_(Quartz.CGColorCreateGenericGray(0.08, 0.97))
+
+        # TextKit 1, built by hand: its layout is exact and immediate, which
+        # keeping the view still while lines arrive above it depends on.
+        storage = AppKit.NSTextStorage.alloc().init()
+        layout = AppKit.NSLayoutManager.alloc().init()
+        storage.addLayoutManager_(layout)
+        container = AppKit.NSTextContainer.alloc().initWithSize_((0, 1e7))
+        container.setWidthTracksTextView_(True)
+        layout.addTextContainer_(container)
+
+        # Sized by layout(), not by autoresizing: see there.
+        self.scroll = AppKit.NSScrollView.alloc().initWithFrame_(view.bounds())
+        self.scroll.setHasVerticalScroller_(True)
+        self.scroll.setDrawsBackground_(False)
+        # It never sits under the title bar; left on, a resize briefly thinks it
+        # does and scrolls by the title bar's height.
+        self.scroll.setAutomaticallyAdjustsContentInsets_(False)
+        self.text = AppKit.NSTextView.alloc().initWithFrame_textContainer_(
+            ((0, 0), self.scroll.contentSize()), container
+        )
+        self.text.setEditable_(False)
+        self.text.setSelectable_(True)
+        self.text.setDrawsBackground_(False)
+        self.text.setTextContainerInset_((PAD, PAD))
+        self.text.setMinSize_((0, self.scroll.contentSize().height))
+        self.text.setMaxSize_((1e7, 1e7))
+        self.text.setVerticallyResizable_(True)
+        self.text.setHorizontallyResizable_(False)
+        self.text.setAutoresizingMask_(AppKit.NSViewWidthSizable)
+        self.scroll.setDocumentView_(self.text)
+        view.addSubview_(self.scroll)
+        self.window.setInitialFirstResponder_(self.text)
+
+        font = AppKit.NSFont.systemFontOfSize_(15)
+        paragraph = AppKit.NSMutableParagraphStyle.alloc().init()
+        # Wrapped lines start under the words, not under the time.
+        paragraph.setHeadIndent_(
+            AppKit.NSAttributedString.alloc()
+            .initWithString_attributes_("[00:00] Them: ", {AppKit.NSFontAttributeName: font})
+            .size()
+            .width
+        )
+        paragraph.setParagraphSpacing_(6)
+        self.attributes = {
+            AppKit.NSFontAttributeName: font,
+            AppKit.NSForegroundColorAttributeName: AppKit.NSColor.whiteColor(),
+            AppKit.NSParagraphStyleAttributeName: paragraph,
+        }
+
+        self.status = AppKit.NSTextField.wrappingLabelWithString_("")
+        self.status.setFont_(AppKit.NSFont.systemFontOfSize_(13))
+        self.status.setTextColor_(AppKit.NSColor.whiteColor().colorWithAlphaComponent_(0.45))
+        self.status.setSelectable_(False)
+        self.status.setHidden_(True)
+        view.addSubview_(self.status)
+        self.layout()
+
+    def open(self, started: datetime) -> None:
+        """Start showing a new meeting, empty, and bring it to the front."""
+        self.started = started
+        self.lengths = []
+        self.text.textStorage().setAttributedString_(AppKit.NSAttributedString.alloc().init())
+        self.set_status(None)
+        self.show_elapsed()
+        if self.timer is None:
+            self.timer = AppKit.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(
+                1.0, True, lambda timer: self.show_elapsed()
+            )
+            # Keep counting while a scroller is dragged or the window resized.
+            AppKit.NSRunLoop.currentRunLoop().addTimer_forMode_(self.timer, AppKit.NSRunLoopCommonModes)
+        self.front()
+
+    def show_elapsed(self) -> None:
+        seconds = max(0, int((datetime.now(self.started.tzinfo) - self.started).total_seconds()))
+        hours, rest = divmod(seconds, 3600)
+        minutes, seconds = divmod(rest, 60)
+        elapsed = f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
+        self.window.setTitle_(f"Meeting notes — {self.started:%H:%M} · {elapsed}")
+
+    def insert(self, index: int, line: Line) -> None:
+        """Show `line` as paragraph `index`. The view follows new lines only
+        while it's scrolled to the bottom; otherwise what you're reading,
+        and anything you've selected, stays where it is."""
+        following = self.at_bottom()  # also lays out the text, so these are exact:
+        clip = self.scroll.contentView()
+        visible = clip.documentVisibleRect()
+        first_visible = self.text.characterIndexForInsertionAtPoint_(visible.origin)
+        height = self.text.frame().size.height
+
+        paragraph = AppKit.NSAttributedString.alloc().initWithString_attributes_(
+            format_line(line) + "\n", self.attributes
+        )
+        offset = sum(self.lengths[:index])
+        # NSTextView moves the selection along by itself when text goes in before it.
+        self.text.textStorage().insertAttributedString_atIndex_(paragraph, offset)
+        self.lengths.insert(index, paragraph.length())  # UTF-16 length, as NSString counts
+
+        if following:
+            self.scroll_to_end()
+        elif offset < first_visible:
+            # A line went in above what's on screen: scroll down by its height
+            # so the text you're reading doesn't jump.
+            self.lay_out_text()
+            grew = self.text.frame().size.height - height
+            clip.scrollToPoint_((visible.origin.x, visible.origin.y + grew))
+            self.scroll.reflectScrolledClipView_(clip)
+
+    def lay_out_text(self) -> None:
+        """Lay out all the text now, not lazily, so the text view's height
+        is the real one before we measure or scroll by it."""
+        self.text.layoutManager().ensureLayoutForTextContainer_(self.text.textContainer())
+        self.text.sizeToFit()
+
+    def at_bottom(self) -> bool:
+        self.lay_out_text()
+        visible = self.scroll.contentView().documentVisibleRect()
+        return AppKit.NSMaxY(visible) >= self.text.frame().size.height - FOLLOW_SLACK
+
+    def scroll_to_end(self) -> None:
+        self.lay_out_text()
+        self.text.scrollRangeToVisible_((self.text.textStorage().length(), 0))
+
+    def set_status(self, text: str | None) -> None:
+        """A dim line under the transcript; None hides it."""
+        self.status.setStringValue_(text or "")
+        self.status.setHidden_(text is None)
+        self.layout()
+
+    def layout(self) -> None:
+        """Make room under the transcript for the status line when it's shown.
+        Done by hand, after the window has resized but before the transcript
+        has, so it can tell whether the view was following the end and keep
+        it there: a shorter view would otherwise lose the last lines."""
+        following = self.at_bottom()
+        width, height = self.window.contentView().bounds().size
+        bottom = 0
+        if not self.status.isHidden():
+            left = PAD + self.text.textContainer().lineFragmentPadding()  # in line with the text
+            size = self.status.cell().cellSizeForBounds_(((0, 0), (width - 2 * left, 1e5)))
+            self.status.setFrame_(((left, STATUS_GAP), (width - 2 * left, size.height)))
+            bottom = size.height + STATUS_GAP
+        self.scroll.setFrame_(((0, bottom), (width, height - bottom)))
+        if following:
+            self.scroll_to_end()
+
+    def ask_save(self, text: str, file_name: str, on_done: Callable[[str], None]) -> None:
+        """Ask Save… / Delete / Cancel. on_done gets "saved", "deleted" or "cancelled"."""
+        self.front()  # the question is no use if the window is hidden
+        alert = AppKit.NSAlert.alloc().init()
+        alert.setMessageText_("Save these meeting notes?")
+        alert.setInformativeText_("If you delete them, they can't be brought back.")
+        alert.addButtonWithTitle_("Save…")
+        alert.addButtonWithTitle_("Delete").setHasDestructiveAction_(True)
+        alert.addButtonWithTitle_("Cancel")  # this title also gets the Esc key
+
+        def answered(response):
+            if response == AppKit.NSAlertFirstButtonReturn:
+                alert.window().orderOut_(None)  # one sheet at a time
+                self.choose_file(text, file_name, on_done)
+            elif response == AppKit.NSAlertSecondButtonReturn:
+                on_done("deleted")
+            else:
+                on_done("cancelled")
+
+        alert.beginSheetModalForWindow_completionHandler_(self.window, answered)
+
+    def choose_file(self, text: str, file_name: str, on_done: Callable[[str], None]) -> None:
+        panel = AppKit.NSSavePanel.savePanel()
+        panel.setDirectoryURL_(AppKit.NSURL.fileURLWithPath_(str(Path.home() / "Desktop")))
+        panel.setNameFieldStringValue_(file_name)
+        # UTType comes with AppKit; looked up by name to avoid one more PyObjC package.
+        panel.setAllowedContentTypes_([objc.lookUpClass("UTType").typeWithIdentifier_("public.plain-text")])
+
+        def chosen(response):
+            if response != AppKit.NSModalResponseOK:
+                on_done("cancelled")
+                return
+            panel.orderOut_(None)
+            self.write(panel.URL().path(), text, on_done)
+
+        panel.beginSheetModalForWindow_completionHandler_(self.window, chosen)
+
+    def write(self, path: str, text: str, on_done: Callable[[str], None]) -> None:
+        try:
+            Path(path).write_text(text, encoding="utf-8")
+        except OSError as error:
+            alert = AppKit.NSAlert.alloc().init()
+            alert.setMessageText_("Couldn't save the meeting notes")
+            alert.setInformativeText_(error.strerror or str(error))
+            alert.beginSheetModalForWindow_completionHandler_(self.window, lambda response: on_done("cancelled"))
+            return
+        on_done("saved")
+
+    def request_close(self) -> None:
+        if self.window.attachedSheet() is None:  # a sheet means it's already asking
+            self.on_close_requested()
+
+    def close(self) -> None:
+        """Really close it (the red button only asks)."""
+        if self.timer is not None:
+            self.timer.invalidate()
+            self.timer = None
+        self.window.close()
+
+    def front(self) -> None:
+        self.window.makeKeyAndOrderFront_(None)
+        AppKit.NSApplication.sharedApplication().activate()
+
+
+if __name__ == "__main__":
+    # Demo: uv run meeting_window.py, then close the window to try Save… / Delete / Cancel.
+    import signal
+    from PyObjCTools import AppHelper
+
+    signal.signal(signal.SIGINT, signal.SIG_DFL)  # Ctrl+C quits at once
+    app = AppKit.NSApplication.sharedApplication()
+    app.setActivationPolicy_(AppKit.NSApplicationActivationPolicyRegular)
+    started = datetime.now()
+    shown = []  # the demo's own copy of the lines, for the saved text
+    words = "so the plan for next week is to finish the release notes and then check the numbers again before Friday".split()
+
+    def add_line():
+        n = len(shown)
+        now = datetime.now().timestamp()
+        if n % 7 == 6:  # an older line turning up late goes in at the top
+            line, index = Line("Me", started.timestamp() - 60, started.timestamp() - 58, f"(late) line {n}"), 0
+        else:
+            text = f"line {n}: " + " ".join(words[: 4 + n * 3 % len(words)])
+            line, index = Line(("Me", "Them")[n % 2], now, now + 2, text), n
+        shown.insert(index, line)
+        notes.insert(index, line)
+
+    def done(result):
+        print(result, flush=True)
+        if result != "cancelled":
+            notes.close()
+            AppHelper.stopEventLoop()
+
+    def close_requested():
+        text = "\n".join(format_line(l) for l in shown) + "\n"
+        notes.ask_save(text, default_file_name(started), done)
+
+    notes = MeetingWindow(close_requested)
+    notes.open(started)
+    notes.set_status("Loading the model…")
+    AppHelper.callLater(3, lambda: notes.set_status(None))
+    timer = AppKit.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(0.5, True, lambda t: add_line())
+    AppHelper.runEventLoop()
