@@ -1025,7 +1025,8 @@ class Dictation:
         meeting = self.meeting
         if meeting is None:
             return model, loaded
-        if starting or meeting.has_work():
+        utterance = meeting.next_utterance()
+        if starting or utterance is not None:
             loading = model is None or loaded != chosen_model()
             if loading:
                 self.ui(meeting.set_status, LOADING_MODEL)
@@ -1035,7 +1036,6 @@ class Dictation:
                 model = load_model(loaded)
             if loading or starting:  # starting: the main thread shows it if the model wasn't ready yet
                 self.ui(meeting.clear_status, LOADING_MODEL)
-        utterance = meeting.next_utterance()
         text = ""
         if utterance is not None:
             text = fix_words(transcribe(model, utterance.audio), load_words())
