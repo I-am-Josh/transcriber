@@ -9,8 +9,10 @@
 //
 // How it works: a Core Audio "process tap" copies the mix of all apps' audio.
 // A tap can't be read directly, so we wrap it in a private aggregate device
-// (together with the current output device, which supplies the clock) and
-// read that device's input like a microphone.
+// and read that device's input like a microphone. The aggregate holds the tap
+// and nothing else: with the output device in it too, a headset's or AirPods'
+// own mic would join the input (in an order Core Audio doesn't promise), and
+// running it could switch AirPods to their low-quality call mode.
 //
 // Threads: setup, listeners, SIGTERM and cleanup all run on the main queue.
 // The audio callback runs on Core Audio's real-time thread and never waits;
@@ -108,21 +110,7 @@ guard let tapFormat = AVAudioFormat(streamDescription: &tapASBD) else {
     fail("AVAudioFormat(tap format)", -1)
 }
 
-// MARK: 3. The current output device; the aggregate device runs on its clock.
-
-let outputID = readProperty(AudioObjectID(kAudioObjectSystemObject),
-                            kAudioHardwarePropertyDefaultOutputDevice,
-                            AudioObjectID(kAudioObjectUnknown), step: "reading default output device")
-let outputUID: String = {
-    var addr = address(kAudioDevicePropertyDeviceUID)
-    var uid: Unmanaged<CFString>?
-    var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-    let status = AudioObjectGetPropertyData(outputID, &addr, 0, nil, &size, &uid)
-    guard status == noErr, let uid else { fail("reading output device UID", status) }
-    return uid.takeRetainedValue() as String
-}()
-
-// MARK: 4. A private aggregate device made of the output device plus the tap.
+// MARK: 3. A private aggregate device made of the tap alone.
 
 let aggregateDescription: [String: Any] = [
     kAudioAggregateDeviceNameKey: "Transcriber System Audio",
@@ -130,11 +118,7 @@ let aggregateDescription: [String: Any] = [
     kAudioAggregateDeviceIsPrivateKey: true,
     kAudioAggregateDeviceIsStackedKey: false,
     kAudioAggregateDeviceTapAutoStartKey: true,
-    kAudioAggregateDeviceMainSubDeviceKey: outputUID,
-    kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: outputUID]],
-    kAudioAggregateDeviceTapListKey: [
-        [kAudioSubTapUIDKey: description.uuid.uuidString, kAudioSubTapDriftCompensationKey: true]
-    ],
+    kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: description.uuid.uuidString]],
 ]
 status = AudioHardwareCreateAggregateDevice(aggregateDescription as CFDictionary, &aggregateID)
 if status != noErr { fail("AudioHardwareCreateAggregateDevice", status) }
@@ -142,7 +126,7 @@ if status != noErr { fail("AudioHardwareCreateAggregateDevice", status) }
 let aggregateRate = readProperty(aggregateID, kAudioDevicePropertyNominalSampleRate, Float64(0),
                                  step: "reading aggregate sample rate")
 
-// MARK: 5a. Hand-off from the audio thread to stdout.
+// MARK: 4a. Hand-off from the audio thread to stdout.
 // The audio callback must never wait, so it only appends samples here; the
 // writer thread does the blocking writes. If the reader falls behind by more
 // than 5 seconds, the oldest audio is dropped.
@@ -186,7 +170,7 @@ let writer = Thread {
     }
 }
 
-// MARK: 5b. Read the device's input and convert it to 16 kHz mono.
+// MARK: 4b. Read the device's input and convert it to 16 kHz mono.
 
 let outFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000,
                               channels: 1, interleaved: false)!
@@ -232,15 +216,14 @@ func convertAndQueue(_ tapAudio: UnsafePointer<AudioBufferList>) {
 let ioQueue = DispatchQueue(label: "system-audio-tap.io")
 status = AudioDeviceCreateIOProcIDWithBlock(&ioProcID, aggregateID, ioQueue) {
     _, inputData, _, _, _ in
-    // If the output device has its own mic (a USB headset, say), the aggregate
-    // device's input holds that mic's audio first and the tap's last.
+    // The aggregate holds only the tap, so its input is the tap's one buffer.
     let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inputData))
-    guard let last = buffers.last, last.mNumberChannels == tapFormat.channelCount else { return }
-    withUnsafePointer(to: AudioBufferList(mNumberBuffers: 1, mBuffers: last)) { convertAndQueue($0) }
+    guard buffers.count == 1, buffers[0].mNumberChannels == tapFormat.channelCount else { return }
+    convertAndQueue(inputData)
 }
 if status != noErr { fail("AudioDeviceCreateIOProcIDWithBlock", status) }
 
-// MARK: 6. Stop cleanly when told to, or restart when the audio setup changes.
+// MARK: 5. Stop cleanly when told to, or restart when the audio setup changes.
 // All of this is in place before the device starts, because starting can wait
 // until some app plays sound.
 
@@ -251,8 +234,8 @@ func listen(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, st
     if status != noErr { fail(step, status) }
 }
 
-// The aggregate device is tied to the old output device, so the caller should
-// start a fresh helper on the new one.
+// The tap's format was read from the old output device, so the caller should
+// start a fresh helper for the new one.
 listen(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice,
        step: "listening for output device changes") { finish(3) }
 
@@ -281,7 +264,7 @@ let termSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
 termSource.setEventHandler { finish(0) }
 termSource.resume()
 
-// MARK: 7. Start. Off the main queue, because with tap auto-start this call can
+// MARK: 6. Start. Off the main queue, because with tap auto-start this call can
 // wait until some app plays sound, and SIGTERM must still be handled meanwhile.
 
 writer.start()
