@@ -15,6 +15,7 @@ from meeting import Line, default_file_name, format_line
 
 PAD = 18  # around the transcript, like the dictation box
 FOLLOW_SLACK = 20  # pt from the end that still counts as "at the bottom"
+PARAGRAPH_GAP = 6  # pt between lines of the transcript
 STATUS_GAP = 10  # between the transcript and the status line, and below it
 
 
@@ -122,7 +123,7 @@ class MeetingWindow:
             .size()
             .width
         )
-        paragraph.setParagraphSpacing_(6)
+        paragraph.setParagraphSpacing_(PARAGRAPH_GAP)
         self.attributes = {
             AppKit.NSFontAttributeName: font,
             AppKit.NSForegroundColorAttributeName: AppKit.NSColor.whiteColor(),
@@ -166,7 +167,17 @@ class MeetingWindow:
         following = self.at_bottom()  # also lays out the text, so these are exact:
         clip = self.scroll.contentView()
         visible = clip.documentVisibleRect()
-        first_visible = self.text.characterIndexForInsertionAtPoint_(visible.origin)
+        # The paragraph at the top of the view. Look a gap's height inside the
+        # top edge: the gap under a paragraph belongs to it, so an edge in that
+        # gap would otherwise pick the paragraph above the first text shown.
+        top = self.text.characterIndexForInsertionAtPoint_(
+            (visible.origin.x + PAD, visible.origin.y + PARAGRAPH_GAP + 1)
+        )
+        anchor = 0  # where that paragraph starts
+        for length in self.lengths:
+            if anchor + length > top:
+                break
+            anchor += length
         height = self.text.frame().size.height
 
         paragraph = AppKit.NSAttributedString.alloc().initWithString_attributes_(
@@ -179,9 +190,9 @@ class MeetingWindow:
 
         if following:
             self.scroll_to_end()
-        elif offset < first_visible:
-            # A line went in above what's on screen: scroll down by its height
-            # so the text you're reading doesn't jump.
+        elif offset <= anchor:
+            # A line went in above what's on screen, or right before it: scroll
+            # down by its height so the text you're reading doesn't jump.
             self.lay_out_text()
             grew = self.text.frame().size.height - height
             clip.scrollToPoint_((visible.origin.x, visible.origin.y + grew))
@@ -225,8 +236,12 @@ class MeetingWindow:
         if following:
             self.scroll_to_end()
 
-    def ask_save(self, text: str, file_name: str, on_done: Callable[[str], None]) -> None:
-        """Ask Save… / Delete / Cancel. on_done gets "saved", "deleted" or "cancelled"."""
+    def ask_save(self, text: str, file_name: str, on_done: Callable[[str], None]) -> bool:
+        """Ask Save… / Delete / Cancel; on_done later gets "saved", "deleted"
+        or "cancelled", once. Returns False and does nothing if a question is
+        already showing (its on_done is still to come), True if it asks."""
+        if self.window.attachedSheet() is not None:
+            return False  # AppKit would queue a second sheet and answer twice
         self.front()  # the question is no use if the window is hidden
         alert = AppKit.NSAlert.alloc().init()
         alert.setMessageText_("Save these meeting notes?")
@@ -245,6 +260,7 @@ class MeetingWindow:
                 on_done("cancelled")
 
         alert.beginSheetModalForWindow_completionHandler_(self.window, answered)
+        return True
 
     def choose_file(self, text: str, file_name: str, on_done: Callable[[str], None]) -> None:
         panel = AppKit.NSSavePanel.savePanel()
@@ -265,10 +281,10 @@ class MeetingWindow:
     def write(self, path: str, text: str, on_done: Callable[[str], None]) -> None:
         try:
             Path(path).write_text(text, encoding="utf-8")
-        except OSError as error:
+        except Exception as error:  # any failure: on_done must still be called
             alert = AppKit.NSAlert.alloc().init()
             alert.setMessageText_("Couldn't save the meeting notes")
-            alert.setInformativeText_(error.strerror or str(error))
+            alert.setInformativeText_(getattr(error, "strerror", None) or str(error))
             alert.beginSheetModalForWindow_completionHandler_(self.window, lambda response: on_done("cancelled"))
             return
         on_done("saved")
