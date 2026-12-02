@@ -95,7 +95,7 @@ class Segmenter:
         return out
 
     def flush(self, now):
-        self.now = now
+        # `now` is deliberately unused: the line's audio ends at the last sample fed, and its time is already known
         out = []
         if self.talking:
             self.finish(out)
@@ -133,8 +133,9 @@ class Segmenter:
                 self.level = level
                 self.quiet_run = 0
                 self.talking = True
-        self.background.append(rms)
-        del self.background[:-BACKGROUND_FRAMES]
+            else:
+                self.background.append(rms)  # only quiet, idle frames: speech would raise the noise level
+                del self.background[:-BACKGROUND_FRAMES]
 
     def emit(self, audio, start_index, out):
         """Add a line to `out`, unless it's too short to be speech."""

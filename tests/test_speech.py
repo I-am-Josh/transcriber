@@ -3,10 +3,9 @@ import numpy as np
 from speech import SAMPLE_RATE, Segmenter
 
 T0 = 1_700_000_000.0
-rng = np.random.default_rng(0)
-
 
 def quiet(seconds):
+    rng = np.random.default_rng(0)
     return (rng.standard_normal(int(seconds * SAMPLE_RATE)) * 1e-4).astype(np.float32)
 
 
@@ -58,6 +57,8 @@ def test_max_length_cut():
     assert len(out) == 2
     assert len(out[0].audio) / SAMPLE_RATE <= 30
     assert abs(out[0].end - (T0 + 2 + dip_at + 0.15)) < 0.5
+    assert abs(out[1].start - out[0].end) < 0.5
+    assert abs(len(out[1].audio) / SAMPLE_RATE - (35 - dip_at - 0.15)) < 1
 
 
 def test_too_short_dropped():
@@ -77,3 +78,11 @@ def test_open_since_and_flush():
 def test_digital_silence_floor():
     _, out = run(silence(2), talk(1), silence(1))
     assert len(out) == 1
+
+
+def test_flush_late_keeps_fed_times():
+    seg, _ = run(quiet(2), talk(1))
+    out = seg.flush(T0 + 3 + 5)
+    assert len(out) == 1
+    assert abs(out[0].start - (T0 + 2)) < 0.2
+    assert abs(out[0].end - (T0 + 3)) < 0.2

@@ -29,7 +29,7 @@ from parakeet_mlx import from_pretrained
 from parakeet_mlx.audio import get_logmel
 from PyObjCTools import AppHelper
 
-from speech import FRAME, MIN_SECONDS, PRE_ROLL, SAMPLE_RATE, speech_level, speech_start
+from speech import MIN_SECONDS, SAMPLE_RATE, speech_level, speech_start
 
 WORDS_FILE = pathlib.Path(__file__).with_name("words.txt")
 # Pick one in the menu bar icon → Model; the choice is remembered.
