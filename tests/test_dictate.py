@@ -156,3 +156,15 @@ def test_refused_question_goes_back_to_recording():
     assert not meeting.asking
     assert not meeting.finishing  # so closing again asks again
     assert meeting.window.status is None
+
+
+def test_meeting_events_backlog_is_dropped_in_one_go():
+    # One "meeting" event per line: a backlog of them must not make a "start"
+    # (fn pressed) wait for one transcription per event.
+    dictation = dictate.Dictation(overlay=None, menu=FakeMenu())
+    for event in ["meeting", "meeting", "start", "meeting", "meeting_start", "stop", "meeting"]:
+        dictation.events.put(event)
+    assert dictation.drop_meeting_events() is True  # a "meeting_start" was among them
+    assert list(dictation.events.queue) == ["start", "stop"]
+    assert dictation.drop_meeting_events() is False
+    assert dictation.events.get_nowait() == "start"

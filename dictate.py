@@ -953,7 +953,8 @@ class Dictation:
                 model, loaded = self.prepare(chosen_model())
                 continue
             if event in ("meeting", "meeting_start"):
-                model, loaded = self.meeting_step(model, loaded, event == "meeting_start")
+                starting = self.drop_meeting_events() or event == "meeting_start"
+                model, loaded = self.meeting_step(model, loaded, starting)
                 continue
             if event != "start":
                 continue
@@ -1026,6 +1027,23 @@ class Dictation:
             type_text(text + " ", keep_on_clipboard=not landed)
             tag = {True: "", None: "(unsure, copied) ", False: "(copied) "}[landed]
             print(f"[{time.time() - start:.2f}s] {tag}{text}", flush=True)
+
+    # Worker thread
+    def drop_meeting_events(self):
+        """Take every waiting "meeting" and "meeting_start" off the queue,
+        leaving the other events in order; True if a "meeting_start" was there.
+
+        There's one "meeting" per line, but the worker finds the lines waiting
+        by looking, not by counting events: without this, a "start" behind a
+        backlog of them would wait for one line each, not at most one line.
+        Done under the queue's own lock so nothing the main thread adds
+        meanwhile can be reordered."""
+        meeting_events = ("meeting", "meeting_start")
+        with self.events.mutex:
+            waiting = list(self.events.queue)
+            self.events.queue.clear()
+            self.events.queue.extend(e for e in waiting if e not in meeting_events)
+        return "meeting_start" in waiting
 
     # Worker thread
     def meeting_step(self, model, loaded, starting):
