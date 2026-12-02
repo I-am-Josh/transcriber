@@ -1145,10 +1145,13 @@ class Dictation:
             self.reply_to_quit(True)
             return
         meeting.asking = True
-        # Only one question is ever asked at a time (`asking`), so it always shows.
-        meeting.window.ask_save(
+        # Only one question is ever asked at a time (`asking`), so it should
+        # always show. If the window still refuses, carry on as after Cancel:
+        # waiting for an answer that never comes would leave it stuck.
+        if not meeting.window.ask_save(
             text, default_file_name(meeting.started), lambda result: self.answered(meeting, result)
-        )
+        ):
+            self.answered(meeting, "cancelled")
 
     # Main thread
     def answered(self, meeting, result):

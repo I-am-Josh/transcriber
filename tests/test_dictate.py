@@ -101,3 +101,58 @@ def test_close_is_answered_even_if_ending_lines_fails():
         stop(meeting)
     assert got == [FLUSHED]
     assert "meeting" in list(meeting.dictation.events.queue)
+
+
+class FakeWindow:
+    def __init__(self, will_ask=True):
+        self.will_ask = will_ask
+        self.status = None
+        self.inserted = []
+        self.asked = []
+
+    def set_status(self, text):
+        self.status = text
+
+    def insert(self, index, line):
+        self.inserted.insert(index, line)
+
+    def ask_save(self, text, file_name, on_done):
+        self.asked.append(on_done)
+        return self.will_ask
+
+    def open(self, started):
+        pass
+
+    def close(self):
+        pass
+
+    def front(self):
+        pass
+
+
+class FakeMenu:
+    def __init__(self):
+        self.status = None
+
+    def set_status(self, text, opens_settings=False):
+        self.status = text
+
+    def set_meeting(self, running):
+        pass
+
+
+def controller(window):
+    """A Dictation whose meeting is closing, without its thread, mic or helper."""
+    dictation = dictate.Dictation(overlay=None, menu=FakeMenu())
+    meeting = Meeting(dictation, window)
+    dictation.meeting = meeting
+    return dictation, meeting
+
+
+def test_refused_question_goes_back_to_recording():
+    dictation, meeting = controller(FakeWindow(will_ask=False))
+    meeting.finish()
+    dictation.meeting_done(meeting, [], "some notes")
+    assert not meeting.asking
+    assert not meeting.finishing  # so closing again asks again
+    assert meeting.window.status is None
