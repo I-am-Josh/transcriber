@@ -645,6 +645,7 @@ class Meeting:
                 return
             found = False
             warn = False
+            heard = False
             # One bad chunk must not end this thread: lines would stop, and
             # closing would wait forever for FLUSHED. Log it and carry on.
             try:
@@ -670,7 +671,9 @@ class Meeting:
                         # what Them said was too short to become a line.
                         found = found or (them_talking and not self.them.talking)
                         if speaker == "Them":
-                            warn = self.silence.feed(chunk, now)
+                            news = self.silence.feed(chunk, now)
+                            warn = news == "warn"
+                            heard = news == "heard"
             except Exception:
                 traceback.print_exc()
                 sys.stderr.flush()
@@ -680,6 +683,8 @@ class Meeting:
                 warn = self.silence.stale(checked) or warn
             if warn:
                 self.dictation.ui(self.show_problem, SILENT_OTHER_SIDE)
+            if heard:
+                self.dictation.ui(self.clear_problem, SILENT_OTHER_SIDE)
             if found:
                 self.dictation.events.put("meeting")
 
@@ -811,6 +816,15 @@ class Meeting:
         self.dictation.menu.set_status(text)
         if not self.finishing:
             self.set_status(text)
+
+    # Main thread
+    def clear_problem(self, text):
+        """`text` was wrong after all (the other side is heard now): stop showing it."""
+        if self.ended or self.problem != text:
+            return
+        self.problem = None
+        self.dictation.menu.set_status(self.dictation.status)
+        self.clear_status(text)
 
 
 class Dictation:

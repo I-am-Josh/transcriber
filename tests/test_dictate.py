@@ -168,3 +168,44 @@ def test_meeting_events_backlog_is_dropped_in_one_go():
     assert list(dictation.events.queue) == ["start", "stop"]
     assert dictation.drop_meeting_events() is False
     assert dictation.events.get_nowait() == "start"
+
+
+def test_silence_warning_clears_when_the_other_side_is_heard():
+    dictation, meeting = controller(FakeWindow())
+    meeting.show_problem(dictate.SILENT_OTHER_SIDE)
+    assert meeting.window.status == dictate.SILENT_OTHER_SIDE
+    assert dictation.menu.status == dictate.SILENT_OTHER_SIDE
+    meeting.clear_problem(dictate.SILENT_OTHER_SIDE)
+    assert meeting.window.status is None
+    assert meeting.problem is None
+    assert dictation.menu.status == dictation.status
+    # After Cancel it doesn't come back.
+    meeting.finish()
+    dictation.answered(meeting, "cancelled")
+    assert meeting.window.status is None
+
+
+def test_clearing_the_silence_warning_keeps_other_problems():
+    dictation, meeting = controller(FakeWindow())
+    meeting.show_problem("system-audio-tap: tap failed (-1)")
+    meeting.clear_problem(dictate.SILENT_OTHER_SIDE)
+    assert meeting.window.status == "system-audio-tap: tap failed (-1)"
+    assert meeting.problem == "system-audio-tap: tap failed (-1)"
+
+
+def test_segmenting_clears_the_silence_warning_on_first_sound():
+    meeting = meeting_with_thread()
+    meeting.silence.started -= 120  # the meeting began two minutes ago
+    try:
+        now = time.time()
+        feed(meeting, "Them", np.zeros(SAMPLE_RATE, dtype=np.float32), now)
+        feed(meeting, "Them", quiet(1), now + 1)
+        meeting.raw.put(FLUSH)
+        take(meeting)
+    finally:
+        stop(meeting)
+    calls = [(name, args) for name, args in meeting.dictation.calls]
+    assert ("show_problem", (dictate.SILENT_OTHER_SIDE,)) in calls
+    assert ("clear_problem", (dictate.SILENT_OTHER_SIDE,)) in calls
+    assert calls.index(("show_problem", (dictate.SILENT_OTHER_SIDE,))) < calls.index(
+        ("clear_problem", (dictate.SILENT_OTHER_SIDE,)))

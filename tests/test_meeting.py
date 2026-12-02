@@ -113,8 +113,9 @@ def second_of(value=0.0):
 def test_silence_watch_warns_on_zeros():
     watch = SilenceWatch(T0)
     warnings = [watch.feed(second_of(0.0), T0 + s) for s in range(1, 62)]
-    assert warnings.count(True) == 1
-    assert warnings.index(True) == SILENCE_WARN_SECONDS - 1  # the feed at T0 + 60
+    assert warnings.count("warn") == 1
+    assert warnings.index("warn") == SILENCE_WARN_SECONDS - 1  # the feed at T0 + 60
+    assert set(warnings) == {None, "warn"}
     assert not watch.stale(T0 + 120)
 
 
@@ -171,3 +172,14 @@ def test_short_reply_is_not_echo():
     assert t.lines == [a, m]
     assert not is_echo(me("Monday okay", 5, 6), a)
     assert is_echo(me("Monday okay ship", 5, 6), a)
+
+
+def test_silence_watch_says_when_sound_arrives_after_warning():
+    # Notes started a while before joining the call: the warning was wrong.
+    watch = SilenceWatch(T0)
+    assert watch.feed(second_of(0.0), T0 + 61) == "warn"
+    assert watch.feed(second_of(0.0), T0 + 62) is None
+    assert watch.feed(second_of(0.01), T0 + 63) == "heard"
+    assert watch.feed(second_of(0.01), T0 + 64) is None
+    assert watch.feed(second_of(0.0), T0 + 200) is None
+    assert not watch.stale(T0 + 300)

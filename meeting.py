@@ -106,17 +106,21 @@ class Transcript:
 
 class SilenceWatch:
     """Says once if the other side has been nothing but exact zeros (or
-    nothing at all) for the meeting's first SILENCE_WARN_SECONDS."""
+    nothing at all) for the meeting's first SILENCE_WARN_SECONDS, and once
+    more if sound turns up after all (notes started before joining the call)."""
 
     def __init__(self, started: float) -> None:
         self.started = started  # Unix time
         self.heard = False  # any sample that wasn't exactly 0.0
         self.warned = False
 
-    def feed(self, chunk: np.ndarray, now: float) -> bool:
+    def feed(self, chunk: np.ndarray, now: float) -> str | None:
+        """"warn" the first time it's time to warn; "heard" the first time
+        there's sound after a warning; else None."""
         if not self.heard and np.any(chunk):
             self.heard = True
-        return self.stale(now)
+            return "heard" if self.warned else None
+        return "warn" if self.stale(now) else None
 
     def stale(self, now: float) -> bool:
         """True the first time it's time to warn; never again after that."""
