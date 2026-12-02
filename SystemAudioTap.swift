@@ -125,6 +125,14 @@ if status != noErr { fail("AudioHardwareCreateAggregateDevice", status) }
 
 let aggregateRate = readProperty(aggregateID, kAudioDevicePropertyNominalSampleRate, Float64(0),
                                  step: "reading aggregate sample rate")
+// The converter below is built from the tap's format. If the device runs at
+// another rate, the audio could come out at the wrong speed: say so in the
+// log (stderr, never stdout) so a garbled other side can be traced back here.
+if aggregateRate != tapASBD.mSampleRate {
+    FileHandle.standardError.write(
+        "system-audio-tap: the tap is \(tapASBD.mSampleRate) Hz but its device runs at \(aggregateRate) Hz\n"
+            .data(using: .utf8)!)
+}
 
 // MARK: 4a. Hand-off from the audio thread to stdout.
 // The audio callback must never wait, so it only appends samples here; the

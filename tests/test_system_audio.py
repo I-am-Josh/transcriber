@@ -196,3 +196,15 @@ def test_restarts_after_long_runs_are_fine(monkeypatch):
     finally:
         audio.stop()
     assert rec.problems == []
+
+
+def test_helper_messages_go_to_the_log(capsys):
+    rec, audio = run(fake(
+        "print('system-audio-tap: the tap is 48000.0 Hz but its device runs at 44100.0 Hz', file=sys.stderr, flush=True)\n"
+        "time.sleep(30)\n"))
+    audio.start()
+    try:
+        assert wait_for(lambda: "44100.0 Hz" in capsys.readouterr().err, 3)
+    finally:
+        audio.stop()
+    assert rec.problems == []  # a note for the log, not a problem to show

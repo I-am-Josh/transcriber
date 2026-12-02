@@ -2,6 +2,7 @@
 
 import pathlib
 import subprocess
+import sys
 import threading
 import time
 from typing import Callable
@@ -105,7 +106,8 @@ class SystemAudio:
                 return
             self._proc = proc
 
-        # Read stderr on its own thread so a chatty helper can't fill the pipe and stall.
+        # Read stderr on its own thread so a chatty helper can't fill the pipe
+        # and stall. What it says goes to the app's log too.
         last_line = [""]
 
         def read_stderr():
@@ -113,6 +115,7 @@ class SystemAudio:
                 text = line.decode("utf-8", "replace").strip()
                 if text:
                     last_line[0] = text
+                    print(text, file=sys.stderr, flush=True)
 
         stderr_thread = threading.Thread(target=read_stderr, daemon=True)
         stderr_thread.start()
