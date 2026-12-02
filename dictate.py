@@ -29,6 +29,8 @@ from parakeet_mlx import from_pretrained
 from parakeet_mlx.audio import get_logmel
 from PyObjCTools import AppHelper
 
+from speech import FRAME, MIN_SECONDS, PRE_ROLL, SAMPLE_RATE, speech_level, speech_start
+
 WORDS_FILE = pathlib.Path(__file__).with_name("words.txt")
 # Pick one in the menu bar icon → Model; the choice is remembered.
 MODELS = {
@@ -38,8 +40,6 @@ MODELS = {
 SETTINGS = AppKit.NSUserDefaults.alloc().initWithSuiteName_("local.transcriber.settings")  # not the app's own id: macOS refuses that
 FN_KEYCODE = 63  # the fn / Globe key
 FN_FLAG = AppKit.NSEventModifierFlagFunction
-SAMPLE_RATE = 16_000
-MIN_SECONDS = 0.3  # ignore accidental taps
 MIC_CHECK_EVERY = 1  # seconds between checks that the mic is still sending audio
 MIC_SILENT_FOR = 2  # no audio for this long means the mic stream died
 MIC_BLOCK = SAMPLE_RATE // 100  # 10 ms chunks; left to itself PortAudio picks 1 ms ones after a reopen
@@ -53,38 +53,7 @@ WAVE_EVERY = 1 / 24  # seconds per bar; the bars cover the last ~0.8 s
 # 0 frees it straight away; it reloads in under a second next time you hold fn,
 # while the mic already records, so nothing you say is lost.
 KEEP_MODEL_LOADED = 0
-# Speech starts when three 50 ms frames in a row are louder than the room's
-# background noise by SPEECH_ABOVE_NOISE (a whisper clears it, so you can start
-# quietly). Silence and the key's click make the model guess words like "yeah",
-# so they're skipped. The background is measured from the mic while fn is up.
-# Raise SPEECH_ABOVE_NOISE if room noise still sneaks in; lower it if quiet
-# speech is missed.
-SPEECH_ABOVE_NOISE = 10  # dB
-SPEECH_LEVEL_MIN = 0.001  # -60 dBFS: never trigger on a mic that's nearly silent
-SPEECH_LEVEL_MAX = 0.01  # -40 dBFS: never stricter than this, even in a loud room
-SPEECH_FRAMES = 3
 NOISE_SECONDS = 3  # how much of the mic, while fn is up, the background is taken from
-FRAME = SAMPLE_RATE // 20
-PRE_ROLL = int(0.15 * SAMPLE_RATE)  # keep the soft start of the first word
-
-
-def speech_level(noise):
-    """Loudness that counts as speech, given the room's background loudness (or None)."""
-    if noise is None:
-        return SPEECH_LEVEL_MAX
-    return float(np.clip(noise * 10 ** (SPEECH_ABOVE_NOISE / 20), SPEECH_LEVEL_MIN, SPEECH_LEVEL_MAX))
-
-
-def speech_start(audio, level):
-    """Sample index where speech begins, or None if it's all quiet so far."""
-    n = len(audio) // FRAME
-    if n < SPEECH_FRAMES:
-        return None
-    rms = np.sqrt(np.mean(audio[: n * FRAME].reshape(n, FRAME) ** 2, axis=1))
-    loud = rms > level
-    run = np.convolve(loud, np.ones(SPEECH_FRAMES, dtype=int), mode="valid")
-    hits = np.flatnonzero(run == SPEECH_FRAMES)
-    return max(0, hits[0] * FRAME - PRE_ROLL) if len(hits) else None
 
 
 def chosen_model():
