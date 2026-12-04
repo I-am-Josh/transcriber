@@ -124,3 +124,11 @@ def test_loudest_run_is_what_the_gate_needs():
     assert speech_start(audio, loudest * 0.99) is not None
     assert speech_start(audio, loudest * 1.01) is None
     assert loudest_run(silence(0.1)) == 0.0  # too short to have a run
+
+
+def test_dictation_gate_is_lower_than_meetings():
+    from speech import DICTATION_ABOVE_NOISE, speech_level
+    room = 10 ** (-49.5 / 20)  # a measured room
+    whisper = 10 ** (-41.5 / 20)  # a whisper that was missed at 10 dB
+    assert speech_level(room) > whisper  # meeting notes: unchanged
+    assert speech_level(room, DICTATION_ABOVE_NOISE) < whisper

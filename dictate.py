@@ -33,7 +33,9 @@ from PyObjCTools import AppHelper
 
 from meeting import Line, SilenceWatch, Transcript, default_file_name
 from meeting_window import MeetingWindow
-from speech import MIN_SECONDS, SAMPLE_RATE, Segmenter, loudest_run, speech_level, speech_start
+from speech import (
+    DICTATION_ABOVE_NOISE, MIN_SECONDS, SAMPLE_RATE, Segmenter, loudest_run, speech_level, speech_start,
+)
 from system_audio import SystemAudio
 
 WORDS_FILE = pathlib.Path(__file__).with_name("words.txt")
@@ -986,7 +988,7 @@ class Dictation:
             fixes = load_words()
             heard = np.zeros(0, dtype=np.float32)
             onset = None  # where speech starts in `heard`
-            level = speech_level(self.noise())
+            level = speech_level(self.noise(), DICTATION_ABOVE_NOISE)
             preview = LivePreview()
             stopping = False
             seen_fn = False  # only trust fn_held() once it has said yes

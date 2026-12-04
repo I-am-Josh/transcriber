@@ -7,12 +7,14 @@ import numpy as np
 SAMPLE_RATE = 16_000
 MIN_SECONDS = 0.3  # ignore accidental taps
 # Speech starts when three 50 ms frames in a row are louder than the room's
-# background noise by SPEECH_ABOVE_NOISE (a whisper clears it, so you can start
-# quietly). Silence and the key's click make the model guess words like "yeah",
-# so they're skipped. The background is measured from the mic while fn is up.
-# Raise SPEECH_ABOVE_NOISE if room noise still sneaks in; lower it if quiet
-# speech is missed.
+# background noise by SPEECH_ABOVE_NOISE (meeting notes) or
+# DICTATION_ABOVE_NOISE (holding fn). Silence and the key's click make the
+# model guess words like "yeah", so they're skipped. The background is measured
+# from the mic while fn is up. Raise these if room noise still sneaks in; lower
+# them if quiet speech is missed. The log's "[gate]" lines show the levels.
 SPEECH_ABOVE_NOISE = 10  # dB
+# A whisper at arm's length was measured at only 8-9 dB above a -49.5 dBFS room.
+DICTATION_ABOVE_NOISE = 5  # dB
 SPEECH_LEVEL_MIN = 0.001  # -60 dBFS: never trigger on a mic that's nearly silent
 SPEECH_LEVEL_MAX = 0.01  # -40 dBFS: never stricter than this, even in a loud room
 SPEECH_FRAMES = 3
@@ -34,11 +36,12 @@ BACKGROUND_MIN_FRAMES = 10  # fewer than this and we don't trust the background 
 FLOOR_PERCENTILE = 5
 
 
-def speech_level(noise):
-    """Loudness that counts as speech, given the room's background loudness (or None)."""
+def speech_level(noise, above=SPEECH_ABOVE_NOISE):
+    """Loudness that counts as speech: `above` dB over the room's background
+    loudness (or None if it isn't known yet)."""
     if noise is None:
         return SPEECH_LEVEL_MAX
-    return float(np.clip(noise * 10 ** (SPEECH_ABOVE_NOISE / 20), SPEECH_LEVEL_MIN, SPEECH_LEVEL_MAX))
+    return float(np.clip(noise * 10 ** (above / 20), SPEECH_LEVEL_MIN, SPEECH_LEVEL_MAX))
 
 
 def speech_start(audio, level):
