@@ -242,3 +242,21 @@ def test_meeting_started_after_a_worker_error_says_so(monkeypatch):
     finally:
         dictation.meeting.raw.put(None)
         dictation.meeting.thread.join(timeout=2)
+
+
+def test_paste_is_command_v_only_even_while_fn_is_held(monkeypatch):
+    """The paste runs while fn may already be down for the next take: a ⌘V
+    that picks up the held fn is fn⌘V, which apps don't treat as Paste."""
+    posted = []
+    monkeypatch.setattr(dictate.Quartz, "CGEventPost", lambda tap, event: posted.append(event))
+    monkeypatch.setattr(dictate.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": b""})())
+    monkeypatch.setattr(dictate.time, "sleep", lambda s: None)
+    dictate.type_text("hi")
+    keys = [
+        (dictate.Quartz.CGEventGetIntegerValueField(e, dictate.Quartz.kCGKeyboardEventKeycode),
+         dictate.Quartz.CGEventGetType(e) == dictate.Quartz.kCGEventKeyDown,
+         dictate.Quartz.CGEventGetFlags(e) & dictate.MODIFIER_FLAGS)
+        for e in posted
+    ]
+    cmd = dictate.Quartz.kCGEventFlagMaskCommand
+    assert keys == [(dictate.V_KEYCODE, True, cmd), (dictate.V_KEYCODE, False, cmd)]

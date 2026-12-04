@@ -47,6 +47,11 @@ MODELS = {
 SETTINGS = AppKit.NSUserDefaults.alloc().initWithSuiteName_("local.transcriber.settings")  # not the app's own id: macOS refuses that
 FN_KEYCODE = 63  # the fn / Globe key
 FN_FLAG = AppKit.NSEventModifierFlagFunction
+V_KEYCODE = 9  # the V key, for ⌘V
+MODIFIER_FLAGS = (
+    Quartz.kCGEventFlagMaskCommand | Quartz.kCGEventFlagMaskShift | Quartz.kCGEventFlagMaskControl
+    | Quartz.kCGEventFlagMaskAlternate | Quartz.kCGEventFlagMaskSecondaryFn
+)
 MIC_CHECK_EVERY = 1  # seconds between checks that the mic is still sending audio
 MIC_SILENT_FOR = 2  # no audio for this long means the mic stream died
 MIC_BLOCK = SAMPLE_RATE // 100  # 10 ms chunks; left to itself PortAudio picks 1 ms ones after a reopen
@@ -229,10 +234,14 @@ def type_text(text, keep_on_clipboard=False):
     keep_on_clipboard (the text may not have landed anywhere)."""
     old = subprocess.run(["pbpaste"], capture_output=True).stdout
     subprocess.run(["pbcopy"], input=text.encode())
-    subprocess.run(
-        ["osascript", "-e", 'tell application "System Events" to keystroke "v" using command down'],
-        check=False,
-    )
+    # ⌘V with exactly ⌘ held. fn is often already down again for the next
+    # take, and a keystroke that picked it up (as AppleScript's does) would be
+    # fn⌘V, which apps don't treat as Paste.
+    source = Quartz.CGEventSourceCreate(Quartz.kCGEventSourceStatePrivate)
+    for down in (True, False):
+        event = Quartz.CGEventCreateKeyboardEvent(source, V_KEYCODE, down)
+        Quartz.CGEventSetFlags(event, Quartz.kCGEventFlagMaskCommand)
+        Quartz.CGEventPost(Quartz.kCGSessionEventTap, event)
     if not keep_on_clipboard:
         time.sleep(0.3)
         subprocess.run(["pbcopy"], input=old)
