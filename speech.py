@@ -53,6 +53,17 @@ def speech_start(audio, level):
     return max(0, hits[0] * FRAME - PRE_ROLL) if len(hits) else None
 
 
+def loudest_run(audio):
+    """The highest `level` speech_start() would still find speech at: the
+    loudest stretch of SPEECH_FRAMES frames, by its quietest frame."""
+    n = len(audio) // FRAME
+    if n < SPEECH_FRAMES:
+        return 0.0
+    rms = np.sqrt(np.mean(audio[: n * FRAME].reshape(n, FRAME) ** 2, axis=1))
+    runs = np.lib.stride_tricks.sliding_window_view(rms, SPEECH_FRAMES).min(axis=1)
+    return float(runs.max())
+
+
 class Utterance(NamedTuple):
     speaker: str
     start: float  # Unix time

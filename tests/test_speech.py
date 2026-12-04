@@ -114,3 +114,13 @@ def test_room_gets_louder_mid_line():
     # The room's noise rises well above what it was when the line started.
     _, out = run(quiet(2), *talk_and_pauses(5, 0.005))
     assert len(out) == 5
+
+
+def test_loudest_run_is_what_the_gate_needs():
+    from speech import loudest_run, speech_start
+    audio = np.concatenate([quiet(1), talk(0.5), quiet(1)])
+    loudest = loudest_run(audio)
+    assert abs(loudest - 0.1 / np.sqrt(2)) < 0.01  # a 0.1 sine's RMS
+    assert speech_start(audio, loudest * 0.99) is not None
+    assert speech_start(audio, loudest * 1.01) is None
+    assert loudest_run(silence(0.1)) == 0.0  # too short to have a run

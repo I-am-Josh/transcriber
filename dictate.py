@@ -33,7 +33,7 @@ from PyObjCTools import AppHelper
 
 from meeting import Line, SilenceWatch, Transcript, default_file_name
 from meeting_window import MeetingWindow
-from speech import MIN_SECONDS, SAMPLE_RATE, Segmenter, speech_level, speech_start
+from speech import MIN_SECONDS, SAMPLE_RATE, Segmenter, loudest_run, speech_level, speech_start
 from system_audio import SystemAudio
 
 WORDS_FILE = pathlib.Path(__file__).with_name("words.txt")
@@ -234,6 +234,10 @@ def type_text(text, keep_on_clipboard=False):
     if not keep_on_clipboard:
         time.sleep(0.3)
         subprocess.run(["pbcopy"], input=old)
+
+
+def db(rms):
+    return f"{20 * np.log10(max(rms, 1e-9)):.1f} dBFS"
 
 
 def loudness(rms):
@@ -1019,6 +1023,14 @@ class Dictation:
                         True,  # live: keep the box width steady
                     )
 
+            # So a missed whisper can be told apart from a gate set too high.
+            noise = self.noise()
+            print(
+                f"[gate] room {db(noise) if noise is not None else 'unknown'}, "
+                f"gate {db(level)}, loudest {db(loudest_run(heard))}, "
+                + (f"speech from {onset / SAMPLE_RATE:.2f}s" if onset is not None else "no speech found"),
+                flush=True,
+            )
             audio = heard[onset:] if onset is not None else heard[:0]
             if len(audio) < MIN_SECONDS * SAMPLE_RATE:
                 self.ui(self.overlay.hide)
