@@ -249,9 +249,8 @@ def test_paste_is_command_v_only_even_while_fn_is_held(monkeypatch):
     that picks up the held fn is fn⌘V, which apps don't treat as Paste."""
     posted = []
     monkeypatch.setattr(dictate.Quartz, "CGEventPost", lambda tap, event: posted.append(event))
-    monkeypatch.setattr(dictate.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": b""})())
     monkeypatch.setattr(dictate.time, "sleep", lambda s: None)
-    dictate.type_text("hi")
+    dictate.type_text("hi", board=private_board())
     keys = [
         (dictate.Quartz.CGEventGetIntegerValueField(e, dictate.Quartz.kCGKeyboardEventKeycode),
          dictate.Quartz.CGEventGetType(e) == dictate.Quartz.kCGEventKeyDown,
@@ -260,3 +259,52 @@ def test_paste_is_command_v_only_even_while_fn_is_held(monkeypatch):
     ]
     cmd = dictate.Quartz.kCGEventFlagMaskCommand
     assert keys == [(dictate.V_KEYCODE, True, cmd), (dictate.V_KEYCODE, False, cmd)]
+
+
+def private_board():
+    """A pasteboard of our own, so tests never touch your real clipboard."""
+    return dictate.AppKit.NSPasteboard.pasteboardWithUniqueName()
+
+
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+    "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082"
+)
+
+
+def put_image(board):
+    board.clearContents()
+    data = dictate.AppKit.NSData.dataWithBytes_length_(PNG, len(PNG))
+    board.setData_forType_(data, dictate.AppKit.NSPasteboardTypePNG)
+
+
+def test_a_copied_image_is_still_there_after_pasting_into_a_text_field(monkeypatch):
+    monkeypatch.setattr(dictate.Quartz, "CGEventPost", lambda tap, event: None)
+    monkeypatch.setattr(dictate.time, "sleep", lambda s: None)
+    board = private_board()
+    put_image(board)
+    dictate.type_text("hello ", board=board)
+    assert bytes(board.dataForType_(dictate.AppKit.NSPasteboardTypePNG)) == PNG
+    assert board.stringForType_(dictate.AppKit.NSPasteboardTypeString) is None
+
+
+def test_text_that_may_not_have_landed_stays_on_the_clipboard(monkeypatch):
+    monkeypatch.setattr(dictate.Quartz, "CGEventPost", lambda tap, event: None)
+    board = private_board()
+    put_image(board)
+    dictate.type_text("hello ", keep_on_clipboard=True, board=board)
+    assert board.stringForType_(dictate.AppKit.NSPasteboardTypeString) == "hello "
+
+
+def test_something_copied_while_pasting_is_not_overwritten(monkeypatch):
+    monkeypatch.setattr(dictate.Quartz, "CGEventPost", lambda tap, event: None)
+    board = private_board()
+    put_image(board)
+
+    def copy_meanwhile(seconds):
+        board.clearContents()
+        board.setString_forType_("copied meanwhile", dictate.AppKit.NSPasteboardTypeString)
+
+    monkeypatch.setattr(dictate.time, "sleep", copy_meanwhile)
+    dictate.type_text("hello ", board=board)
+    assert board.stringForType_(dictate.AppKit.NSPasteboardTypeString) == "copied meanwhile"

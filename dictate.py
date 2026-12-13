@@ -236,11 +236,40 @@ def text_field_focused():
     return not err and ancestor is not None
 
 
-def type_text(text, keep_on_clipboard=False):
+def save_clipboard(board):
+    """Everything on the clipboard in every form it's offered, so an image or
+    a copied file comes back too, not just text."""
+    saved = []
+    for item in board.pasteboardItems() or []:
+        forms = {}
+        for kind in item.types():
+            data = item.dataForType_(kind)
+            if data is not None:
+                forms[kind] = data
+        saved.append(forms)
+    return saved
+
+
+def restore_clipboard(board, saved):
+    board.clearContents()
+    items = []
+    for forms in saved:
+        item = AppKit.NSPasteboardItem.alloc().init()
+        for kind, data in forms.items():
+            item.setData_forType_(data, kind)
+        items.append(item)
+    if items:
+        board.writeObjects_(items)
+
+
+def type_text(text, keep_on_clipboard=False, board=None):
     """Paste text at the cursor, then put the old clipboard back unless
     keep_on_clipboard (the text may not have landed anywhere)."""
-    old = subprocess.run(["pbpaste"], capture_output=True).stdout
-    subprocess.run(["pbcopy"], input=text.encode())
+    board = board or AppKit.NSPasteboard.generalPasteboard()
+    old = save_clipboard(board)
+    board.clearContents()
+    board.setString_forType_(text, AppKit.NSPasteboardTypeString)
+    ours = board.changeCount()
     # ⌘V with exactly ⌘ held. fn is often already down again for the next
     # take, and a keystroke that picked it up (as AppleScript's does) would be
     # fn⌘V, which apps don't treat as Paste.
@@ -251,7 +280,9 @@ def type_text(text, keep_on_clipboard=False):
         Quartz.CGEventPost(Quartz.kCGSessionEventTap, event)
     if not keep_on_clipboard:
         time.sleep(0.3)
-        subprocess.run(["pbcopy"], input=old)
+        # Unless you copied something else in the meantime.
+        if board.changeCount() == ours:
+            restore_clipboard(board, old)
 
 
 def db(rms):
