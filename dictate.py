@@ -203,10 +203,17 @@ def front_app():
 
 def wake_accessibility():
     """Electron/Chrome apps only report their text fields once asked to; ask
-    when fn goes down so the answer is ready by the time we paste."""
+    when fn goes down so the answer is ready by the time we paste. Electron
+    understands AXManualAccessibility; Chrome refuses it and needs
+    AXEnhancedUserInterface (which it obeys even though it reports an error).
+    The other way round is avoided: AXEnhancedUserInterface makes some apps'
+    windows animate when moved or resized."""
     app = front_app()
-    if app is not None:
-        HIServices.AXUIElementSetAttributeValue(app, "AXManualAccessibility", True)
+    if app is None:
+        return
+    err = HIServices.AXUIElementSetAttributeValue(app, "AXManualAccessibility", True)
+    if err == HIServices.kAXErrorAttributeUnsupported:
+        HIServices.AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface", True)
 
 
 def text_field_focused():
@@ -1057,6 +1064,14 @@ class Dictation:
             # we guessed wrong) but leave the text on the clipboard so it isn't
             # lost, and say so up top, out of the way.
             landed = text_field_focused()
+            if landed is None:
+                # Chrome may still be building what it shows Accessibility
+                # after being woken at fn-down.
+                time.sleep(0.2)
+                landed = text_field_focused()
+            if landed is None:
+                app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
+                print(f"[paste] {app.bundleIdentifier() if app else 'no app'} won't say if a text field is focused", flush=True)
             if landed:
                 self.ui(self.overlay.hide)
             elif landed is None:
