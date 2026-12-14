@@ -32,6 +32,7 @@ from parakeet_mlx.audio import get_logmel
 from PyObjCTools import AppHelper
 
 from meeting import Line, SilenceWatch, Transcript, default_file_name
+from meeting_claude import MeetingClaude
 from meeting_window import MeetingWindow
 from speech import (
     DICTATION_ABOVE_NOISE, MIN_SECONDS, SAMPLE_RATE, Segmenter, loudest_run, speech_level, speech_start,
@@ -661,6 +662,7 @@ class Meeting:
         self.thread = threading.Thread(target=self.segment, daemon=True)
         self.lock = threading.Lock()
         self.pending = 0  # lines cut but not yet written down (or dropped)
+        self.claude_said = []  # Claude's lines, waiting for the worker to write them down
         # Worker thread only, under the lock:
         self.waiting = []  # (number, Utterance) taken off `utterances`, not yet transcribed
         self.numbered = 0
@@ -671,6 +673,7 @@ class Meeting:
         self.ended = False
         self.status = None
         self.problem = None  # the last problem shown, shown again after Cancel
+        self.claude = None  # a MeetingClaude while Claude is invited
 
     # Main thread
     def start(self):
@@ -785,6 +788,10 @@ class Meeting:
                 if text:
                     self.transcript.add(Line(utterance.speaker, utterance.start, utterance.end, text))
                 self.pending -= 1
+            # Here, like every other line, so the window's indices stay in step.
+            for line in self.claude_said:
+                self.transcript.add(line)
+            self.claude_said = []
             self.take_waiting()
             # Held Me lines wait for Them lines still being spoken, and for
             # those spoken but not yet transcribed.
@@ -834,6 +841,8 @@ class Meeting:
     def end(self):
         """Stop recording. Lines still on their way are dropped."""
         self.ended = True
+        if self.claude is not None:
+            self.claude.stop()
         self.system_audio.stop()
         self.raw.put(None)
         self.thread.join()
@@ -844,6 +853,35 @@ class Meeting:
         if not self.ended:
             for index, line in new:
                 self.window.insert(index, line)
+            if self.claude is not None:
+                self.claude.hear([line for _, line in new])
+
+    # Main thread: the window's Invite / Dismiss Claude button
+    def toggle_claude(self):
+        if self.ended:
+            return
+        if self.claude is not None:
+            self.claude.stop()
+            self.claude = None
+            self.window.set_claude(None)
+            return
+        claude = MeetingClaude(say=self.claude_says, status=lambda text: self.dictation.ui(self.show_claude, claude, text))
+        self.claude = claude
+        with self.lock:
+            claude.hear(list(self.transcript.lines))  # it catches up on what's been said
+        claude.start()
+
+    # Claude's thread
+    def claude_says(self, text):
+        now = time.time()
+        with self.lock:
+            self.claude_said.append(Line("Claude", now, now, text))
+        self.dictation.events.put("meeting")
+
+    # Main thread
+    def show_claude(self, claude, state):
+        if claude is self.claude and not self.ended:
+            self.window.set_claude(state)
 
     # Main thread
     def set_status(self, text):
@@ -1206,7 +1244,7 @@ class Dictation:
             self.meeting.window.front()
             return
         if self.notes_window is None:
-            self.notes_window = MeetingWindow(self.close_meeting)
+            self.notes_window = MeetingWindow(self.close_meeting, self.toggle_claude)
         meeting = Meeting(self, self.notes_window)
         self.meeting = meeting
         meeting.start()
@@ -1217,6 +1255,11 @@ class Dictation:
             meeting.set_status(LOADING_MODEL)
         self.menu.set_meeting(True)
         self.events.put("meeting_start")
+
+    # Main thread
+    def toggle_claude(self):
+        if self.meeting is not None:
+            self.meeting.toggle_claude()
 
     # Main thread: the window's red button or Cmd+W, or Quit
     def close_meeting(self):

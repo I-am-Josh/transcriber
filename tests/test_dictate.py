@@ -113,6 +113,9 @@ class FakeWindow:
     def set_status(self, text):
         self.status = text
 
+    def set_claude(self, state):
+        self.claude = state
+
     def insert(self, index, line):
         self.inserted.insert(index, line)
 
@@ -231,7 +234,7 @@ def test_waiting_for_accessibility_leaves_the_window_alone():
 
 
 def test_meeting_started_after_a_worker_error_says_so(monkeypatch):
-    monkeypatch.setattr(dictate, "MeetingWindow", lambda on_close: FakeWindow())
+    monkeypatch.setattr(dictate, "MeetingWindow", lambda on_close, on_claude=None: FakeWindow())
     monkeypatch.setattr(dictate.SystemAudio, "start", lambda self: None)
     dictation = dictate.Dictation(overlay=None, menu=FakeMenu())
     error = "Transcriber stopped because of an error. Quit and open it again."
@@ -308,3 +311,42 @@ def test_something_copied_while_pasting_is_not_overwritten(monkeypatch):
     monkeypatch.setattr(dictate.time, "sleep", copy_meanwhile)
     dictate.type_text("hello ", board=board)
     assert board.stringForType_(dictate.AppKit.NSPasteboardTypeString) == "copied meanwhile"
+
+
+class FakeClaude:
+    def __init__(self, say, status):
+        self.say, self.status = say, status
+        self.heard, self.started, self.stopped = [], False, False
+
+    def hear(self, lines):
+        self.heard += lines
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        self.stopped = True
+
+
+def test_invited_claude_catches_up_and_its_lines_are_written_down(monkeypatch):
+    monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
+    window = FakeWindow()
+    meeting = Meeting(FakeDictation(), window)
+    earlier = dictate.Line("Them", 1.0, 2.0, "what does the gate do")
+    meeting.transcript.add(earlier)
+    meeting.transcript.take_new()
+
+    meeting.toggle_claude()
+    claude = meeting.claude
+    assert claude.started and claude.heard == [earlier]
+
+    claude.say("It drops speech below the room's noise.")
+    assert meeting.dictation.events.get_nowait() == "meeting"
+    new = meeting.write_down(None, "")
+    meeting.show_lines(new)
+    assert [l.speaker for l in window.inserted] == ["Claude"]
+    assert [l.speaker for l in meeting.transcript.lines] == ["Them", "Claude"]
+    assert claude.heard[-1].speaker == "Claude"  # it's told, and MeetingClaude skips its own
+
+    meeting.toggle_claude()
+    assert claude.stopped and meeting.claude is None and window.claude is None
