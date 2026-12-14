@@ -17,6 +17,8 @@ PAD = 18  # around the transcript, like the dictation box
 FOLLOW_SLACK = 20  # pt from the end that still counts as "at the bottom"
 PARAGRAPH_GAP = 6  # pt between lines of the transcript
 STATUS_GAP = 10  # between the transcript and the status line, and below it
+CONTROL_GAP = 10  # between the things in the bar under the transcript
+CLAUDE_STATES = {"listening": "Claude is listening", "thinking": "Claude is thinking…"}
 
 
 class MeetingNotesWindow(AppKit.NSWindow):
@@ -47,12 +49,18 @@ class MeetingNotesDelegate(AppKit.NSObject):
     def windowDidResize_(self, notification):
         self.owner.layout()
 
+    def claudeClicked_(self, sender):
+        self.owner.on_claude()
+
 
 class MeetingWindow:
     """An ordinary window (not floating) showing the meeting line by line."""
 
-    def __init__(self, on_close_requested: Callable[[], None]):
+    def __init__(self, on_close_requested: Callable[[], None], on_claude: Callable[[], None] | None = None):
+        """`on_claude` is called when Invite / Dismiss Claude is clicked;
+        without it there's no such button."""
         self.on_close_requested = on_close_requested
+        self.on_claude = on_claude
         self.started = None
         self.timer = None
         self.lengths = []  # length of each paragraph, to find where paragraph i starts
@@ -118,7 +126,7 @@ class MeetingWindow:
         # followed by a tab), and wrapped lines start under them too.
         indent = (
             AppKit.NSAttributedString.alloc()
-            .initWithString_attributes_("[00:00] Them: ", {AppKit.NSFontAttributeName: font})
+            .initWithString_attributes_("[00:00] Claude: ", {AppKit.NSFontAttributeName: font})
             .size()
             .width
         )
@@ -133,12 +141,28 @@ class MeetingWindow:
             AppKit.NSParagraphStyleAttributeName: paragraph,
         }
 
+        self.claude_attributes = {
+            **self.attributes,
+            AppKit.NSForegroundColorAttributeName: AppKit.NSColor.systemYellowColor(),
+        }
+
         self.status = AppKit.NSTextField.wrappingLabelWithString_("")
         self.status.setFont_(AppKit.NSFont.systemFontOfSize_(13))
         self.status.setTextColor_(AppKit.NSColor.whiteColor().colorWithAlphaComponent_(0.45))
         self.status.setSelectable_(False)
         self.status.setHidden_(True)
         view.addSubview_(self.status)
+
+        self.claude_button = AppKit.NSButton.buttonWithTitle_target_action_(
+            "Invite Claude", self.delegate, "claudeClicked:"
+        )
+        self.claude_button.setHidden_(on_claude is None)
+        view.addSubview_(self.claude_button)
+        self.claude_label = AppKit.NSTextField.labelWithString_("")
+        self.claude_label.setFont_(AppKit.NSFont.systemFontOfSize_(13))
+        self.claude_label.setTextColor_(AppKit.NSColor.systemYellowColor().colorWithAlphaComponent_(0.8))
+        self.claude_label.setHidden_(True)
+        view.addSubview_(self.claude_label)
         self.layout()
 
     def open(self, started: datetime) -> None:
@@ -147,6 +171,7 @@ class MeetingWindow:
         self.lengths = []
         self.text.textStorage().setAttributedString_(AppKit.NSAttributedString.alloc().init())
         self.set_status(None)
+        self.set_claude(None)
         self.show_elapsed()
         if self.timer is None:
             self.timer = AppKit.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(
@@ -184,7 +209,8 @@ class MeetingWindow:
         height = self.text.frame().size.height
 
         paragraph = AppKit.NSAttributedString.alloc().initWithString_attributes_(
-            format_line(line, tab=True) + "\n", self.attributes
+            format_line(line, tab=True) + "\n",
+            self.claude_attributes if line.speaker == "Claude" else self.attributes,
         )
         offset = sum(self.lengths[:index])
         # NSTextView moves the selection along by itself when text goes in before it.
@@ -222,19 +248,42 @@ class MeetingWindow:
         self.status.setHidden_(text is None)
         self.layout()
 
+    def set_claude(self, state: str | None) -> None:
+        """None: not invited. "listening" or "thinking", or a problem to show."""
+        self.claude_button.setTitle_("Invite Claude" if state is None else "Dismiss Claude")
+        self.claude_label.setStringValue_(CLAUDE_STATES.get(state, state or ""))
+        self.claude_label.setHidden_(state is None)
+        self.layout()
+
     def layout(self) -> None:
-        """Make room under the transcript for the status line when it's shown.
-        Done by hand, after the window has resized but before the transcript
-        has, so it can tell whether the view was following the end and keep
-        it there: a shorter view would otherwise lose the last lines."""
+        """Make room under the transcript for the bar with the status line
+        and the Claude button. Done by hand, after the window has resized but
+        before the transcript has, so it can tell whether the view was
+        following the end and keep it there: a shorter view would otherwise
+        lose the last lines."""
         following = self.at_bottom()
         width, height = self.window.contentView().bounds().size
-        bottom = 0
+        left = PAD + self.text.textContainer().lineFragmentPadding()  # in line with the text
+        right = width - PAD
+        bar = 0  # height of the bar under the transcript
+        if not self.claude_button.isHidden():
+            self.claude_button.sizeToFit()
+            w, h = self.claude_button.frame().size
+            self.claude_button.setFrame_(((right - w, STATUS_GAP), (w, h)))
+            right -= w + CONTROL_GAP
+            bar = h
+            if not self.claude_label.isHidden():
+                self.claude_label.sizeToFit()
+                lw, lh = self.claude_label.frame().size
+                lw = min(lw, max(0, right - left) / 2)  # leave room for the status
+                self.claude_label.setFrame_(((right - lw, STATUS_GAP + (h - lh) / 2), (lw, lh)))
+                right -= lw + CONTROL_GAP
         if not self.status.isHidden():
-            left = PAD + self.text.textContainer().lineFragmentPadding()  # in line with the text
-            size = self.status.cell().cellSizeForBounds_(((0, 0), (width - 2 * left, 1e5)))
-            self.status.setFrame_(((left, STATUS_GAP), (width - 2 * left, size.height)))
-            bottom = size.height + STATUS_GAP
+            size = self.status.cell().cellSizeForBounds_(((0, 0), (max(0, right - left), 1e5)))
+            y = STATUS_GAP + max(0, (bar - size.height) / 2)  # level with the button
+            self.status.setFrame_(((left, y), (max(0, right - left), size.height)))
+            bar = max(bar, size.height)
+        bottom = bar + STATUS_GAP if bar else 0
         self.scroll.setFrame_(((0, bottom), (width, height - bottom)))
         if following:
             self.scroll_to_end()
@@ -318,6 +367,7 @@ if __name__ == "__main__":
     app.setActivationPolicy_(AppKit.NSApplicationActivationPolicyRegular)
     started = datetime.now()
     shown = []  # the demo's own copy of the lines, for the saved text
+    invited = []  # non-empty while Claude is invited
     words = "so the plan for next week is to finish the release notes and then check the numbers again before Friday".split()
 
     def add_line():
@@ -325,9 +375,13 @@ if __name__ == "__main__":
         now = datetime.now().timestamp()
         if n % 7 == 6:  # an older line turning up late goes in at the top
             line, index = Line("Me", started.timestamp() - 60, started.timestamp() - 58, f"(late) line {n}"), 0
+        elif invited and n % 5 == 4:
+            line, index = Line("Claude", now, now, f"line {n}: the release notes can wait; the numbers can't."), n
         else:
             text = f"line {n}: " + " ".join(words[: 4 + n * 3 % len(words)])
             line, index = Line(("Me", "Them")[n % 2], now, now + 2, text), n
+        if invited:
+            notes.set_claude("thinking" if n % 5 == 3 else "listening")
         shown.insert(index, line)
         notes.insert(index, line)
 
@@ -341,7 +395,14 @@ if __name__ == "__main__":
         text = "\n".join(format_line(l) for l in shown) + "\n"
         notes.ask_save(text, default_file_name(started), done)
 
-    notes = MeetingWindow(close_requested)
+    def toggle_claude():
+        if invited:
+            invited.clear()
+        else:
+            invited.append(True)
+        notes.set_claude("listening" if invited else None)
+
+    notes = MeetingWindow(close_requested, toggle_claude)
     notes.open(started)
     notes.set_status("Loading the model…")
     AppHelper.callLater(3, lambda: notes.set_status(None))
