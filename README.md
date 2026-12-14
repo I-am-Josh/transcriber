@@ -34,6 +34,14 @@ side too, and those repeats are left out. Holding fn still types as usual during
 a meeting, and what you say also goes into the notes. The word list applies here
 too. The speech model stays loaded for the whole meeting.
 
+**Invite Claude** (bottom right of the window) brings Claude into the meeting. It
+reads what's been said so far, then looks at the new talk at each pause, about
+every 45 seconds, and straight away when someone says "Claude". When it has
+something worth saying, its line appears in yellow. It runs Claude Code
+(`claude`, which must be installed and signed in) in your Desktop folder, where
+it can read the Convose code but never change it. Each look uses your Claude
+plan. **Dismiss Claude** sends it away. Its lines are saved with the notes.
+
 Close the window (or quit) to end the meeting. It finishes the last lines, then
 asks: **Save…** writes a plain text file (`Meeting 2026-12-02 14.30.txt`,
 starting on the Desktop), **Delete** throws the notes away, **Cancel** keeps
