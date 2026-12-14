@@ -248,10 +248,12 @@ class MeetingWindow:
         self.status.setHidden_(text is None)
         self.layout()
 
-    def set_claude(self, state: str | None) -> None:
-        """None: not invited. "listening" or "thinking", or a problem to show."""
+    def set_claude(self, state: str | None, voice: bool = False) -> None:
+        """None: not invited. "listening" or "thinking", or a problem to show.
+        `voice`: a bot tab in the call is speaking its lines."""
         self.claude_button.setTitle_("Invite Claude" if state is None else "Dismiss Claude")
-        self.claude_label.setStringValue_(CLAUDE_STATES.get(state, state or ""))
+        text = CLAUDE_STATES.get(state, state or "")
+        self.claude_label.setStringValue_(text + " · voice on" if voice and state in CLAUDE_STATES else text)
         self.claude_label.setHidden_(state is None)
         self.layout()
 

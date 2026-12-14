@@ -44,6 +44,27 @@ def is_echo(me: Line, *them: Line) -> bool:
     return sum(w in theirs for w in mine) / len(mine) >= ECHO_MATCH
 
 
+# Claude's voice in the call comes back as the other side's. A line is taken
+# for it when it starts within this long of Claude's line being written...
+CLAUDE_VOICE_WITHIN = 120  # seconds: the voice waits for a quiet moment, then takes a while to say
+CLAUDE_VOICE_MATCH = 0.7  # ...and this share of its words are in that line
+
+
+def is_claude_voice(line: Line, spoken: list[Line]) -> bool:
+    """True if `line` looks like one of the `spoken` Claude lines (or part of
+    one: a long line is heard in pieces) coming back from the call."""
+    words = _words(line.text)
+    if len(words) < ECHO_MIN_WORDS:
+        return False
+    for said in spoken:
+        if not said.start - ECHO_SLACK <= line.start <= said.start + CLAUDE_VOICE_WITHIN:
+            continue
+        theirs = set(_words(said.text))
+        if sum(w in theirs for w in words) / len(words) >= CLAUDE_VOICE_MATCH:
+            return True
+    return False
+
+
 def format_line(line: Line, tab: bool = False) -> str:
     """`[14:32] Them: …`, padded with spaces so a plain text file lines up.
     With `tab`, a tab instead, for the window: its font isn't monospaced, so

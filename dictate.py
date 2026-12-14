@@ -31,8 +31,9 @@ from parakeet_mlx import from_pretrained
 from parakeet_mlx.audio import get_logmel
 from PyObjCTools import AppHelper
 
-from meeting import Line, SilenceWatch, Transcript, default_file_name
+from meeting import Line, SilenceWatch, Transcript, default_file_name, is_claude_voice
 from meeting_claude import MeetingClaude
+from meeting_voice import Voice
 from meeting_window import MeetingWindow
 from speech import (
     DICTATION_ABOVE_NOISE, MIN_SECONDS, SAMPLE_RATE, Segmenter, loudest_run, speech_level, speech_start,
@@ -663,6 +664,7 @@ class Meeting:
         self.lock = threading.Lock()
         self.pending = 0  # lines cut but not yet written down (or dropped)
         self.claude_said = []  # Claude's lines, waiting for the worker to write them down
+        self.claude_spoken = []  # Claude's lines said aloud in the call, which come back as Them's
         # Worker thread only, under the lock:
         self.waiting = []  # (number, Utterance) taken off `utterances`, not yet transcribed
         self.numbered = 0
@@ -785,8 +787,9 @@ class Meeting:
         """Add a transcribed line (if any); returns the lines to show now."""
         with self.lock:
             if utterance is not None:
-                if text:
-                    self.transcript.add(Line(utterance.speaker, utterance.start, utterance.end, text))
+                line = Line(utterance.speaker, utterance.start, utterance.end, text)
+                if text and not is_claude_voice(line, self.claude_spoken):
+                    self.transcript.add(line)
                 self.pending -= 1
             # Here, like every other line, so the window's indices stay in step.
             for line in self.claude_said:
@@ -863,8 +866,10 @@ class Meeting:
         if self.claude is not None:
             self.claude.stop()
             self.claude = None
+            self.dictation.voice.forget()
             self.window.set_claude(None)
             return
+        self.dictation.voice.start()
         claude = MeetingClaude(say=self.claude_says, status=lambda text: self.dictation.ui(self.show_claude, claude, text))
         self.claude = claude
         with self.lock:
@@ -874,14 +879,19 @@ class Meeting:
     # Claude's thread
     def claude_says(self, text):
         now = time.time()
+        line = Line("Claude", now, now, text)
+        voice = self.dictation.voice
         with self.lock:
-            self.claude_said.append(Line("Claude", now, now, text))
+            self.claude_said.append(line)
+            if voice.connected():
+                self.claude_spoken.append(line)  # before it can come back
         self.dictation.events.put("meeting")
+        voice.say(text)
 
     # Main thread
     def show_claude(self, claude, state):
         if claude is self.claude and not self.ended:
-            self.window.set_claude(state)
+            self.window.set_claude(state, self.dictation.voice.connected())
 
     # Main thread
     def set_status(self, text):
@@ -933,6 +943,7 @@ class Dictation:
         # Loudness of the mic's recent chunks while fn is up: the room's background.
         self.idle_levels = collections.deque(maxlen=NOISE_SECONDS * SAMPLE_RATE // MIC_BLOCK)
         self.meeting = None  # set and cleared on the main thread; others take a copy once
+        self.voice = Voice()  # Claude's, in the call; only answers while it's invited
         self.notes_window = None  # made the first time it's needed, then reused
         # The worker can't write anything down: waiting for Accessibility, or stopped by an error.
         self.stuck = False

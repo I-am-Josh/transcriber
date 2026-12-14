@@ -44,6 +44,7 @@ Otherwise reply with exactly {NOTHING}. Most batches deserve {NOTHING}; an \
 interruption has to be worth their attention.
 
 Keep a contribution to one to three short sentences of plain text, no markdown. \
+It may also be read aloud in the call, so write it the way you would say it. \
 Be quick: a late answer is worth less, so only look things up when it helps.
 
 The transcript is machine-made: words may be misheard ("Cloud" for "Claude"), \

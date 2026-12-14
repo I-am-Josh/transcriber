@@ -7,7 +7,7 @@ import numpy as np
 
 import dictate
 from dictate import FLUSH, FLUSHED, Meeting
-from speech import SAMPLE_RATE
+from speech import SAMPLE_RATE, Utterance
 
 T0 = 1_700_000_000.0
 
@@ -16,9 +16,30 @@ class FakeDictation:
     def __init__(self):
         self.events = queue.Queue()
         self.calls = []  # (method name, args) the meeting asked the main thread to run
+        self.voice = FakeVoice()
 
     def ui(self, method, *args):
         self.calls.append((method.__name__, args))
+
+
+class FakeVoice:
+    def __init__(self, tab=False):
+        self.tab = tab  # a bot tab is in the call
+        self.said = []
+
+    def start(self):
+        return True
+
+    def connected(self):
+        return self.tab
+
+    def say(self, text):
+        if self.tab:
+            self.said.append(text)
+        return self.tab
+
+    def forget(self):
+        pass
 
 
 def talk(seconds):
@@ -113,7 +134,7 @@ class FakeWindow:
     def set_status(self, text):
         self.status = text
 
-    def set_claude(self, state):
+    def set_claude(self, state, voice=False):
         self.claude = state
 
     def insert(self, index, line):
@@ -350,3 +371,33 @@ def test_invited_claude_catches_up_and_its_lines_are_written_down(monkeypatch):
 
     meeting.toggle_claude()
     assert claude.stopped and meeting.claude is None and window.claude is None
+
+
+def test_claude_voice_in_the_call_is_spoken_and_not_written_down_twice(monkeypatch):
+    monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
+    monkeypatch.setattr(dictate.time, "time", lambda: 100.0)
+    meeting = Meeting(FakeDictation(), FakeWindow())
+    meeting.dictation.voice.tab = True
+    meeting.toggle_claude()
+    meeting.claude.say("The watchdog only exempts bots, so check the sender first.")
+    assert meeting.dictation.voice.said == ["The watchdog only exempts bots, so check the sender first."]
+
+    heard = Utterance("Them", 105.0, 109.0, None)
+    meeting.pending = 2
+    meeting.write_down(heard, "The watchdog only exempts bots so check the sender first.")
+    meeting.write_down(Utterance("Them", 112.0, 113.0, None), "Okay, checking the sender now.")
+    assert [(l.speaker, l.text) for l in meeting.transcript.lines] == [
+        ("Claude", "The watchdog only exempts bots, so check the sender first."),
+        ("Them", "Okay, checking the sender now."),
+    ]
+
+
+def test_without_a_tab_nothing_is_dropped(monkeypatch):
+    monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
+    monkeypatch.setattr(dictate.time, "time", lambda: 100.0)
+    meeting = Meeting(FakeDictation(), FakeWindow())
+    meeting.toggle_claude()
+    meeting.claude.say("The watchdog only exempts bots, so check the sender first.")
+    meeting.pending = 1
+    meeting.write_down(Utterance("Them", 105.0, 109.0, None), "The watchdog only exempts bots so check the sender first.")
+    assert [l.speaker for l in meeting.transcript.lines] == ["Claude", "Them"]  # Eapen reading it out

@@ -2,6 +2,7 @@ from datetime import datetime
 
 import numpy as np
 
+from meeting import is_claude_voice
 from meeting import (SILENCE_WARN_SECONDS, Line, SilenceWatch, Transcript, default_file_name,
                      format_line, is_echo)
 
@@ -205,3 +206,20 @@ def test_a_claude_line_is_never_taken_for_an_echo():
     t.add(me("the gate is in speech dot py", T0, T0 + 2))
     t.release_all()
     assert [l.speaker for l in t.lines] == ["Claude", "Me"]
+
+
+SAID = Line("Claude", T0, T0, "A keep-alive probably won't help, because it's already there. Check the bot tab's console when Covo cuts out.")
+
+
+def test_claude_voice_coming_back_is_recognised_in_pieces():
+    assert is_claude_voice(them("A keepalive probably won't help because it's already there.", T0 + 8, T0 + 12), [SAID])
+    assert is_claude_voice(them("Check the bot tabs console when Covo cuts out.", T0 + 13, T0 + 16), [SAID])
+
+
+def test_a_reply_to_claude_is_not_its_voice():
+    assert not is_claude_voice(them("Okay, I'll check the console then, thanks.", T0 + 20, T0 + 22), [SAID])
+    assert not is_claude_voice(them("Okay.", T0 + 20, T0 + 21), [SAID])
+
+
+def test_the_same_words_much_later_are_not_its_voice():
+    assert not is_claude_voice(them("Check the bot tabs console when Covo cuts out.", T0 + 600, T0 + 603), [SAID])
