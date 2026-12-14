@@ -189,3 +189,19 @@ def test_silence_watch_says_when_sound_arrives_after_warning():
     assert watch.feed(second_of(0.01), T0 + 64) is None
     assert watch.feed(second_of(0.0), T0 + 200) is None
     assert not watch.stale(T0 + 300)
+
+
+def test_claude_lines_are_shown_at_once_and_saved():
+    t = Transcript()
+    t.add(them("What does the gate do?", T0, T0 + 2))
+    t.add(Line("Claude", T0 + 5, T0 + 5, "It drops speech below the room's noise."))
+    assert [l.speaker for _, l in t.take_new()] == ["Them", "Claude"]
+    assert "[14:30] Claude: It drops speech" in t.save_text(START, datetime(2026, 12, 2, 15, 0))
+
+
+def test_a_claude_line_is_never_taken_for_an_echo():
+    t = Transcript()
+    t.add(Line("Claude", T0, T0, "the gate is in speech dot py"))
+    t.add(me("the gate is in speech dot py", T0, T0 + 2))
+    t.release_all()
+    assert [l.speaker for l in t.lines] == ["Claude", "Me"]

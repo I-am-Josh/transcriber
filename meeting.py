@@ -19,7 +19,7 @@ SILENCE_WARN_SECONDS = 60
 
 
 class Line(NamedTuple):
-    speaker: str  # "Me" or "Them"
+    speaker: str  # "Me", "Them", or "Claude" (invited into the notes)
     start: float  # Unix time
     end: float
     text: str
@@ -73,10 +73,10 @@ class Transcript:
         self._new.append((i, line))
 
     def add(self, line: Line) -> None:
-        if line.speaker == "Them":
-            self._show(line)
-        else:
+        if line.speaker == "Me":
             self._held.append(line)
+        else:
+            self._show(line)
 
     def release(self, them_open_since: float | None) -> None:
         """Show held Me lines that no future Them line could still match,
