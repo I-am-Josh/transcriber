@@ -42,6 +42,16 @@ something worth saying, its line appears in yellow. It runs Claude Code
 it can read the Convose code but never change it. Each look uses your Claude
 plan. **Dismiss Claude** sends it away. Its lines are saved with the notes.
 
+**Claude's voice in the call.** For the others to hear Claude, open a second
+browser tab on convose-web's dev server (`npm start` in `~/Desktop/convose-web`),
+logged into a bot account, with `?bot=1&voice=claude` at the end of the
+address, and join the call from it. While Claude is invited, the label in the
+notes window then says "voice on", and each yellow line is also spoken in the
+call, once the room is quiet. The speech is made on this Mac with the built-in
+voice (`VOICE` in `meeting_voice.py`; `say -v '?'` lists the others), so it
+costs nothing. Claude's voice coming back from the call is not written down a
+second time. Without that tab, Claude stays text only.
+
 Close the window (or quit) to end the meeting. It finishes the last lines, then
 asks: **Save…** writes a plain text file (`Meeting 2026-12-02 14.30.txt`,
 starting on the Desktop), **Delete** throws the notes away, **Cancel** keeps

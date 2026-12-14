@@ -46,3 +46,13 @@ belongs with the voice step. (B, this) was chosen.
 
 Claude's lines enter the transcript on the worker thread, like every other
 line, so the window's paragraph indices stay in step.
+
+## Voice (added the same day)
+
+Built after all, to try it. `meeting_voice.py` makes speech with macOS `say`
+(16 kHz PCM) and serves it on 127.0.0.1:8791 by long-poll, to localhost pages
+only. convose-web's bot tab with `?bot=1&voice=claude` (`src/bot/claudeVoice.js`)
+fetches it in place of the ElevenLabs agent and plays it through the bot mic
+behind the existing speaking gate. One way only: Claude still hears the meeting
+through the transcript. A Them/Me line whose words match a spoken Claude line
+within two minutes is dropped as its voice coming back (`is_claude_voice`).
