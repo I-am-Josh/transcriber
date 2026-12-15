@@ -50,12 +50,33 @@ def test_waits_for_a_pause():
     assert mc.due([line("hi")], 96, 0, 100)
 
 
-def test_pass_means_nothing():
-    assert mc.reply_text("PASS") is None
-    assert mc.reply_text(" PASS.\n") is None
-    assert mc.reply_text("") is None
-    assert mc.reply_text(None) is None
-    assert mc.reply_text(" The gate is in speech.py. ") == "The gate is in speech.py."
+def test_parses_json_look():
+    look = mc.parse_look('{"say": "Hi", "takeaways": "Fix interests first", "brain_update": "Josh ships simple first", "could_do": null, "task": null}', addressed=False)
+    assert look == mc.Look("Hi", "Fix interests first", "Josh ships simple first", None, None)
+
+
+def test_pass_is_nothing():
+    for text in ("PASS", " PASS.\n", "", None, "{}", '{"say": "PASS"}'):
+        assert mc.parse_look(text, addressed=False) is None
+
+
+def test_prose_becomes_a_say_line():
+    assert mc.parse_look("The gate waits 3 s.", addressed=True) == mc.Look("The gate waits 3 s.", None, None, None, None)
+
+
+def test_malformed_json_is_said_not_crashed_on():
+    assert mc.parse_look('{"say": "Hi"', addressed=False).say == '{"say": "Hi"'
+    assert mc.parse_look("[1, 2]", addressed=False).say == "[1, 2]"
+
+
+def test_fenced_json_is_parsed():
+    assert mc.parse_look('```json\n{"say": "Yes"}\n```', addressed=True).say == "Yes"
+
+
+def test_task_dropped_unless_addressed():
+    look = mc.parse_look('{"task": "rename the button"}', addressed=False)
+    assert look.task is None and look.could_do == "rename the button"
+    assert mc.parse_look('{"task": "rename the button"}', addressed=True).task == "rename the button"
 
 
 def test_first_look_starts_a_session_later_ones_resume_it():
@@ -87,6 +108,16 @@ def fake_claude(results, calls):
             raise result
         return subprocess.CompletedProcess(args, 0, json.dumps({"result": result, "session_id": "s1"}), "")
     return run
+
+
+def fake_run(results, calls=None):
+    return fake_claude(results, [] if calls is None else calls)
+
+
+def make_claude(run, **callbacks):
+    callbacks.setdefault("say", lambda text: None)
+    callbacks.setdefault("status", lambda text: None)
+    return mc.MeetingClaude(run=run, clock=Clock(), claude="claude", **callbacks)
 
 
 def make(results, calls):
@@ -159,3 +190,23 @@ def test_without_claude_code_it_says_so():
     claude.claude = None
     claude.start()
     assert "isn't installed" in statuses[-1]
+
+
+def test_step_routes_each_part():
+    look = json.dumps({"say": "On it.", "takeaways": "Rename first", "brain_update": "Josh likes short names", "could_do": "Also fix the label", "task": "rename the button"})
+    said, posted, tasks = [], [], []
+    claude = make_claude(fake_run([look]), say=said.append, post=lambda l, t: posted.append((l, t)), start_task=tasks.append)
+    claude.hear([line("ClaudeBot, rename it")])
+    claude.step()
+    assert said == ["On it."]
+    assert [l for l, _ in posted] == ["Takeaways:", "Proposed brain update:", "Could do:"]
+    assert tasks == ["rename the button"]
+
+
+def test_no_task_starts_unless_the_batch_addressed_claudebot():
+    look = json.dumps({"task": "rename the button"})
+    posted, tasks = [], []
+    claude = make_claude(fake_run([look]), post=lambda l, t: posted.append((l, t)), start_task=tasks.append)
+    claude.hear([line("someone should rename it")])
+    claude.step()
+    assert tasks == [] and posted == [("Could do:", "rename the button")]

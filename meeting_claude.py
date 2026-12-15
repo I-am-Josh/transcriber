@@ -13,6 +13,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 from meeting import BOT, Line, format_line
 
@@ -43,8 +44,18 @@ plainly and say what the better path is;
 Otherwise reply with exactly {NOTHING}. Most batches deserve {NOTHING}; an \
 interruption has to be worth their attention.
 
-Keep a contribution to one to three short sentences of plain text, no markdown. \
-It may also be read aloud in the call, so write it the way you would say it. \
+Reply with exactly one JSON object and nothing else, with these five keys \
+(null for any that is empty), or with exactly {NOTHING} when there is nothing worth saying:
+- "say": what you add to the conversation, one to three short sentences of plain \
+text, no markdown. It may be read aloud in the call, so write it the way you \
+would say it.
+- "takeaways": the actionable things that came out of this stretch of the \
+meeting, as short plain text.
+- "brain_update": what you are learning about Josh's and Eapen's values, \
+preferences and how they understand the project, worth remembering for later.
+- "could_do": things you could do or suggest that nobody asked for.
+- "task": a concrete change Josh or Eapen asked you to make. Only when someone \
+addressed you by name ("ClaudeBot, ..."); otherwise null.
 Be quick: a late answer is worth less, so only look things up when it helps.
 
 The transcript is machine-made: words may be misheard ("Cloud bot" for "ClaudeBot"), \
@@ -68,12 +79,48 @@ def due(new: list[Line], last_heard: float, last_asked: float | None, now: float
     return now - last_asked >= ASK_EVERY and now - last_heard >= PAUSE
 
 
-def reply_text(result: str | None) -> str | None:
-    """What Claude wants to say, or None for nothing."""
-    text = (result or "").strip()
-    if not text or text.rstrip(".").upper() == NOTHING:
+class Look(NamedTuple):
+    say: str | None
+    takeaways: str | None
+    brain_update: str | None
+    could_do: str | None
+    task: str | None
+
+
+FENCE = re.compile(r"^```[a-zA-Z]*\s*(.*?)\s*```$", re.DOTALL)
+
+
+def _text(value) -> str | None:
+    if not isinstance(value, str):
         return None
-    return text
+    value = value.strip()
+    if not value or value.rstrip(".").upper() == NOTHING:
+        return None
+    return value
+
+
+def parse_look(result: str | None, addressed: bool) -> Look | None:
+    """What Claude's look says, or None for nothing. Anything that isn't a
+    JSON object is taken as plain words to say."""
+    text = (result or "").strip()
+    fenced = FENCE.match(text)
+    if fenced:
+        text = fenced.group(1)
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        say = _text(text)
+        return Look(say, None, None, None, None) if say else None
+    say, takeaways, brain, could_do, task = (
+        _text(data.get(k)) for k in ("say", "takeaways", "brain_update", "could_do", "task")
+    )
+    if task and not addressed:
+        could_do, task = could_do or task, None
+    if not any((say, takeaways, brain, could_do, task)):
+        return None
+    return Look(say, takeaways, brain, could_do, task)
 
 
 def find_claude() -> str | None:
@@ -107,10 +154,13 @@ def command(claude: str, session: str | None) -> list[str]:
 
 
 class MeetingClaude:
-    """Its own thread. `say(text)` and `status(text)` are called from it."""
+    """Its own thread. `say(text)`, `post(label, text)`, `status(text)` and
+    `start_task(request)` are called from it."""
 
-    def __init__(self, say, status, run=subprocess.run, clock=time.time, claude=None):
+    def __init__(self, say, status, post=None, start_task=None, run=subprocess.run, clock=time.time, claude=None):
         self.say = say
+        self.post = post or (lambda label, text: None)
+        self.start_task = start_task or (lambda request: None)
         self.status = status  # "listening", "thinking", or a problem to show
         self.run = run
         self.clock = clock
@@ -158,15 +208,26 @@ class MeetingClaude:
             batch, self.new = sorted(self.new, key=lambda l: l.start), []
         self.status("thinking")
         self.problem = None
-        reply = self.ask(batch)
+        addressed = any(talks_to_claudebot(l) for l in batch)
+        look = self.ask(batch, addressed)
         self.last_asked = self.clock()
         if self.stopped.is_set():
             return
-        if reply:
-            self.say(reply)
+        if look:
+            if look.say:
+                self.say(look.say)
+            for label, text in (
+                ("Takeaways:", look.takeaways),
+                ("Proposed brain update:", look.brain_update),
+                ("Could do:", look.could_do),
+            ):
+                if text:
+                    self.post(label, text)
+            if look.task:
+                self.start_task(look.task)
         self.status(self.problem or "listening")
 
-    def ask(self, batch):
+    def ask(self, batch, addressed=False):
         transcript = "\n".join(format_line(l) for l in batch)
         started = self.clock()
         try:
@@ -186,9 +247,9 @@ class MeetingClaude:
         self.session = answer.get("session_id") or self.session
         if answer.get("is_error"):
             return self.failed(f"error: {answer.get('result')}")
-        reply = reply_text(answer.get("result"))
-        print(f"[claude {self.clock() - started:.1f}s, {len(batch)} lines] {reply or NOTHING}", flush=True)
-        return reply
+        look = parse_look(answer.get("result"), addressed)
+        print(f"[claude {self.clock() - started:.1f}s, {len(batch)} lines] {look or NOTHING}", flush=True)
+        return look
 
     def failed(self, why):
         print(f"[claude] {why}", flush=True)
