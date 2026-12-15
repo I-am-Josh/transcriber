@@ -27,6 +27,7 @@ class FakeVoice:
     def __init__(self, tab=False):
         self.tab = tab  # a bot tab is in the call
         self.said = []
+        self.posted = []
 
     def start(self):
         return True
@@ -41,6 +42,13 @@ class FakeVoice:
 
     def forget(self):
         pass
+
+    def load(self):
+        pass
+
+    def post(self, text):
+        self.posted.append(text)
+        return self.tab
 
 
 def talk(seconds):
@@ -256,7 +264,7 @@ def test_waiting_for_accessibility_leaves_the_window_alone():
 
 
 def test_meeting_started_after_a_worker_error_says_so(monkeypatch):
-    monkeypatch.setattr(dictate, "MeetingWindow", lambda on_close, on_claude=None: FakeWindow())
+    monkeypatch.setattr(dictate, "MeetingWindow", lambda *args: FakeWindow())
     monkeypatch.setattr(dictate.SystemAudio, "start", lambda self: None)
     dictation = dictate.Dictation(overlay=None, menu=FakeMenu())
     error = "Transcriber stopped because of an error. Quit and open it again."
@@ -336,8 +344,8 @@ def test_something_copied_while_pasting_is_not_overwritten(monkeypatch):
 
 
 class FakeClaude:
-    def __init__(self, say, status):
-        self.say, self.status = say, status
+    def __init__(self, say, status, post=None, start_task=None):
+        self.say, self.status, self.post, self.start_task = say, status, post, start_task
         self.heard, self.started, self.stopped = [], False, False
 
     def hear(self, lines):
@@ -402,3 +410,65 @@ def test_without_a_tab_nothing_is_dropped(monkeypatch):
     meeting.pending = 1
     meeting.write_down(Utterance("Them", 105.0, 109.0, None), "The watchdog only exempts bots so check the sender first.")
     assert [l.speaker for l in meeting.transcript.lines] == [BOT, "Them"]  # Eapen reading it out
+
+
+def test_posts_show_in_notes_with_label(monkeypatch):
+    monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
+    window = FakeWindow()
+    meeting = Meeting(FakeDictation(), window)
+    meeting.toggle_claude()
+    meeting.claude.post("Takeaways:", "x")
+    assert meeting.dictation.events.get_nowait() == "meeting"
+    meeting.show_lines(meeting.write_down(None, ""))
+    assert [(l.speaker, l.text) for l in window.inserted] == [(BOT, "Takeaways: x")]
+    assert meeting.dictation.voice.posted == ["Takeaways: x"]
+    assert meeting.dictation.voice.said == []
+
+
+class FakeRunner:
+    made = []
+
+    def __init__(self, say, late_say=None):
+        self.say, self.late_say = say, late_say
+        self.started, self.stopped = [], False
+        FakeRunner.made.append(self)
+
+    def start(self, request, transcript):
+        self.started.append((request, transcript))
+        return True
+
+    def stop(self):
+        self.stopped = True
+
+
+def test_task_gets_the_transcript_and_a_fresh_runner_each_invitation(monkeypatch):
+    monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
+    monkeypatch.setattr(dictate, "TaskRunner", FakeRunner)
+    FakeRunner.made = []
+    meeting = Meeting(FakeDictation(), FakeWindow())
+    meeting.transcript.add(dictate.Line("Them", T0, T0 + 1, "fix the badge"))
+    meeting.toggle_claude()
+    meeting.claude.start_task("fix the badge")
+    (request, transcript), = FakeRunner.made[0].started
+    assert request == "fix the badge" and "Them: fix the badge" in transcript
+    meeting.toggle_claude()
+    assert FakeRunner.made[0].stopped
+    meeting.toggle_claude()
+    assert len(FakeRunner.made) == 2 and FakeRunner.made[1] is not FakeRunner.made[0]
+
+
+def test_task_report_is_spoken_while_invited_and_only_written_after_dismiss(monkeypatch):
+    monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
+    monkeypatch.setattr(dictate, "TaskRunner", FakeRunner)
+    FakeRunner.made = []
+    meeting = Meeting(FakeDictation(), FakeWindow())
+    meeting.dictation.voice.tab = True
+    meeting.toggle_claude()
+    runner = FakeRunner.made[0]
+    runner.say("Done, commit abc123.")
+    assert meeting.dictation.voice.said == ["Done, commit abc123."]
+    meeting.toggle_claude()
+    runner.late_say("Done later, commit def456.")
+    assert meeting.dictation.voice.said == ["Done, commit abc123."]  # not spoken again
+    assert [l.text for l in meeting.claude_said] == ["Done, commit abc123.", "Done later, commit def456."]
+    assert all(l.speaker == BOT for l in meeting.claude_said)

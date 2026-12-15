@@ -18,7 +18,8 @@ FOLLOW_SLACK = 20  # pt from the end that still counts as "at the bottom"
 PARAGRAPH_GAP = 6  # pt between lines of the transcript
 STATUS_GAP = 10  # between the transcript and the status line, and below it
 CONTROL_GAP = 10  # between the things in the bar under the transcript
-CLAUDE_STATES = {"listening": "Claude is listening", "thinking": "Claude is thinking…"}
+VOICE_PREFIX = "Voice: "
+CLAUDE_STATES = {"listening": "ClaudeBot is listening", "thinking": "ClaudeBot is thinking…"}
 
 
 class MeetingNotesWindow(AppKit.NSWindow):
@@ -52,13 +53,22 @@ class MeetingNotesDelegate(AppKit.NSObject):
     def claudeClicked_(self, sender):
         self.owner.on_claude()
 
+    def voiceChanged_(self, sender):
+        name = sender.titleOfSelectedItem()[len(VOICE_PREFIX):]
+        self.owner.on_voice(name)
+
 
 class MeetingWindow:
     """An ordinary window (not floating) showing the meeting line by line."""
 
-    def __init__(self, on_close_requested: Callable[[], None], on_claude: Callable[[], None] | None = None):
-        """`on_claude` is called when Invite / Dismiss Claude is clicked;
-        without it there's no such button."""
+    def __init__(self, on_close_requested: Callable[[], None], on_claude: Callable[[], None] | None = None,
+                 voices: list[str] | None = None, voice: str | None = None,
+                 on_voice: Callable[[str], None] | None = None):
+        """`on_claude` is called when Invite / Dismiss ClaudeBot is clicked;
+        without it there's no such button. `voices` are the names in the
+        "Voice: …" menu next to it, `voice` the one shown, and `on_voice` is
+        called with the one picked."""
+        self.on_voice = on_voice
         self.on_close_requested = on_close_requested
         self.on_claude = on_claude
         self.started = None
@@ -158,6 +168,14 @@ class MeetingWindow:
         )
         self.claude_button.setHidden_(on_claude is None)
         view.addSubview_(self.claude_button)
+        self.voice_menu = AppKit.NSPopUpButton.alloc().initWithFrame_pullsDown_(((0, 0), (110, 24)), False)
+        self.voice_menu.addItemsWithTitles_([VOICE_PREFIX + name for name in voices or []])
+        if voice in (voices or []):
+            self.voice_menu.selectItemWithTitle_(VOICE_PREFIX + voice)
+        self.voice_menu.setTarget_(self.delegate)
+        self.voice_menu.setAction_("voiceChanged:")
+        self.voice_menu.setHidden_(on_claude is None or not voices)
+        view.addSubview_(self.voice_menu)
         self.claude_label = AppKit.NSTextField.labelWithString_("")
         self.claude_label.setFont_(AppKit.NSFont.systemFontOfSize_(13))
         self.claude_label.setTextColor_(AppKit.NSColor.systemYellowColor().colorWithAlphaComponent_(0.8))
@@ -274,6 +292,12 @@ class MeetingWindow:
             self.claude_button.setFrame_(((right - w, STATUS_GAP), (w, h)))
             right -= w + CONTROL_GAP
             bar = h
+            if not self.voice_menu.isHidden():
+                self.voice_menu.sizeToFit()
+                vw, vh = self.voice_menu.frame().size
+                self.voice_menu.setFrame_(((right - vw, STATUS_GAP + (h - vh) / 2), (vw, vh)))
+                right -= vw + CONTROL_GAP
+                bar = max(bar, vh)
             if not self.claude_label.isHidden():
                 self.claude_label.sizeToFit()
                 lw, lh = self.claude_label.frame().size
@@ -404,7 +428,9 @@ if __name__ == "__main__":
             invited.append(True)
         notes.set_claude("listening" if invited else None)
 
-    notes = MeetingWindow(close_requested, toggle_claude)
+    voices = ["Puck", "Heart"]
+    notes = MeetingWindow(close_requested, toggle_claude, voices, voices[0],
+                          lambda name: print("voice:", name, flush=True))
     notes.open(started)
     notes.set_status("Loading the model…")
     AppHelper.callLater(3, lambda: notes.set_status(None))

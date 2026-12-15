@@ -34,23 +34,39 @@ side too, and those repeats are left out. Holding fn still types as usual during
 a meeting, and what you say also goes into the notes. The word list applies here
 too. The speech model stays loaded for the whole meeting.
 
-**Invite Claude** (bottom right of the window) brings Claude into the meeting. It
-reads what's been said so far, then looks at the new talk at each pause, about
-every 45 seconds, and straight away when someone says "Claude". When it has
-something worth saying, its line appears in yellow. It runs Claude Code
-(`claude`, which must be installed and signed in) in your Desktop folder, where
-it can read the Convose code but never change it. Each look uses your Claude
-plan. **Dismiss Claude** sends it away. Its lines are saved with the notes.
+**Invite ClaudeBot** (bottom right of the window) brings ClaudeBot into the
+meeting. It reads what's been said so far, then looks at the new talk at each
+pause, about every 45 seconds, and straight away when someone says "ClaudeBot"
+(plain "Claude" doesn't wake it). When it has something worth saying, its line
+appears in yellow as a line from ClaudeBot. It runs Claude Code (`claude`, which
+must be installed and signed in) in your Desktop folder, where it can read the
+Convose code. Each look uses your Claude plan. **Dismiss ClaudeBot** sends it
+away. Its lines are saved with the notes.
 
-**Claude's voice in the call.** For the others to hear Claude, open a second
-browser tab on convose-web's dev server (`npm start` in `~/Desktop/convose-web`),
-logged into a bot account, with `?bot=1&voice=claude` at the end of the
-address, and join the call from it. While Claude is invited, the label in the
-notes window then says "voice on", and each yellow line is also spoken in the
-call, once the room is quiet. The speech is made on this Mac with the built-in
-voice (`VOICE` in `meeting_voice.py`; `say -v '?'` lists the others), so it
-costs nothing. Claude's voice coming back from the call is not written down a
-second time. Without that tab, Claude stays text only.
+**ClaudeBot's voice and chat in the call.** For the others to hear ClaudeBot,
+open a second browser tab on convose-web's dev server (`npm start` in
+`~/Desktop/convose-web`), logged into a bot account, with `?bot=1&voice=claude`
+at the end of the address, and join the call from it. While ClaudeBot is
+invited, the label in the notes window says "voice on", and each yellow line is
+spoken in the call, once the room is quiet. The speech is made on this Mac with
+Kokoro, so it costs nothing; the **Voice: Puck** menu next to the Invite button
+switches to Heart, and the choice is remembered. The voice loads in the
+background when ClaudeBot is invited. A line the tab can't speak within 8
+seconds is posted in the Convose chat instead. Three kinds of line go to the
+chat only, never spoken, starting with their label: **Takeaways:**,
+**Proposed brain update:** and **Could do:**. They also show in the notes.
+ClaudeBot's voice coming back from the call is not written down a second time.
+Without the tab, ClaudeBot stays text only.
+
+**Tasks.** When someone asks ClaudeBot by name to do something ("ClaudeBot, fix
+the badge colour"), it does it in its own Claude Code session while it keeps
+listening, then says what it did. It edits and commits in the real checkout
+(the branch that's checked out, so it shows on the dev server), one commit per
+change, and never pushes. If another Claude session wrote to that repo in the
+last two minutes, it holds off and says so. Before its first change it commits
+any leftover changes to tracked files on their own as a checkpoint. Only one
+task runs at a time. If you dismiss ClaudeBot while a task runs, the task
+finishes and its report is written in the notes, but not spoken.
 
 Close the window (or quit) to end the meeting. It finishes the last lines, then
 asks: **Save…** writes a plain text file (`Meeting 2026-12-02 14.30.txt`,

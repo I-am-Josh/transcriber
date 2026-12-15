@@ -52,7 +52,9 @@ Rules:
 (git add -u is fine too), never git add -A or git add ., then git commit -m \
 "$(cat <<'EOF' ... EOF)" with a message ending in the line \
 "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>". Run git add and git \
-commit in their own Bash call, never in the same call as tests or anything else.
+commit in their own Bash call, never in the same call as tests or anything else. \
+Your Bash calls start in the folder above the repos, so cd into the repo in the same \
+call as git, as in "cd convose-web-next && git add ...", never git -C.
 - Never push, never switch, create or delete branches, never reset, never use \
 --no-verify or --amend. If a commit hook fails, stop and say so; don't retry or skip it.
 - Never edit or commit files that were already untracked; you may create new files.
@@ -98,10 +100,12 @@ def task_prompt(request: str, transcript: str) -> str:
 
 
 class TaskRunner:
-    """One task at a time, each on its own thread. `say(text)` is called from that thread."""
+    """One task at a time, each on its own thread. `say(text)` is called from that
+    thread. After `stop()` the report goes to `late_say(text)` instead (if given)."""
 
-    def __init__(self, say, run=subprocess.run, claude=None):
+    def __init__(self, say, run=subprocess.run, claude=None, late_say=None):
         self._say = say
+        self._late_say = late_say
         self.run = run
         self.claude = claude or find_claude()
         self.lock = threading.Lock()
@@ -130,7 +134,8 @@ class TaskRunner:
         return not running
 
     def stop(self):
-        """Nothing more is said. A running `claude` is left to finish or time out."""
+        """Nothing more is said. A running `claude` is left to finish or time out;
+        its report then goes to `late_say`."""
         self.stopped.set()
 
     def join(self, timeout=None):
@@ -163,6 +168,12 @@ class TaskRunner:
             settings.unlink(missing_ok=True)
         if not self.stopped.is_set():
             self.say(summary)
+        elif self._late_say is not None:
+            try:
+                self._late_say(summary)
+            except Exception:
+                print("[task] late say failed:", flush=True)
+                traceback.print_exc(file=sys.stdout)
 
     def _run(self, request: str, transcript: str, settings: Path) -> str:
         print(f"[task] starting: {request}", flush=True)

@@ -203,3 +203,18 @@ def test_without_claude_code_it_says_so(monkeypatch):
     r = mt.TaskRunner(said.append, run=lambda *a, **k: pytest.fail("ran"))
     assert not r.start("x", "")
     assert said and "isn't installed" in said[0]
+
+
+def test_after_stop_the_report_goes_to_late_say_not_say(slow_run):
+    said, late = [], []
+    r = mt.TaskRunner(said.append, run=slow_run, claude="claude", late_say=late.append)
+    r.start("a", "")
+    r.stop()
+    slow_run.release.set()
+    r.join()
+    assert said == [] and late == ["Done."]
+
+
+def test_prompt_says_to_cd_into_the_repo_in_the_same_bash_call():
+    prompt = mt.task_prompt("x", "")
+    assert "cd convose-web-next && git add" in prompt and "git -C" in prompt

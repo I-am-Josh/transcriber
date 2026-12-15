@@ -31,9 +31,10 @@ from parakeet_mlx import from_pretrained
 from parakeet_mlx.audio import get_logmel
 from PyObjCTools import AppHelper
 
-from meeting import BOT, Line, SilenceWatch, Transcript, default_file_name, is_claude_voice
+from meeting import BOT, Line, format_line, SilenceWatch, Transcript, default_file_name, is_claude_voice
 from meeting_claude import MeetingClaude
-from meeting_voice import Voice
+from meeting_task import TaskRunner
+from meeting_voice import VOICES, Voice
 from meeting_window import MeetingWindow
 from speech import (
     DICTATION_ABOVE_NOISE, MIN_SECONDS, SAMPLE_RATE, Segmenter, loudest_run, speech_level, speech_start,
@@ -676,6 +677,7 @@ class Meeting:
         self.status = None
         self.problem = None  # the last problem shown, shown again after Cancel
         self.claude = None  # a MeetingClaude while Claude is invited
+        self.tasks = None  # that invitation's TaskRunner
 
     # Main thread
     def start(self):
@@ -846,6 +848,7 @@ class Meeting:
         self.ended = True
         if self.claude is not None:
             self.claude.stop()
+            self.tasks.stop()
         self.system_audio.stop()
         self.raw.put(None)
         self.thread.join()
@@ -865,12 +868,20 @@ class Meeting:
             return
         if self.claude is not None:
             self.claude.stop()
+            self.tasks.stop()  # a running task still writes its report in the notes
             self.claude = None
             self.dictation.voice.forget()
             self.window.set_claude(None)
             return
         self.dictation.voice.start()
-        claude = MeetingClaude(say=self.claude_says, status=lambda text: self.dictation.ui(self.show_claude, claude, text))
+        self.dictation.voice.load()
+        self.tasks = TaskRunner(say=self.claude_says, late_say=self.claude_notes)
+        claude = MeetingClaude(
+            say=self.claude_says,
+            post=self.claudebot_posts,
+            start_task=self.start_task,
+            status=lambda text: self.dictation.ui(self.show_claude, claude, text),
+        )
         self.claude = claude
         with self.lock:
             claude.hear(list(self.transcript.lines))  # it catches up on what's been said
@@ -887,6 +898,25 @@ class Meeting:
                 self.claude_spoken.append(line)  # before it can come back
         self.dictation.events.put("meeting")
         voice.say(text)
+
+    # A line for the notes only: not spoken, not posted
+    def claude_notes(self, text):
+        now = time.time()
+        with self.lock:
+            self.claude_said.append(Line(BOT, now, now, text))
+        self.dictation.events.put("meeting")
+
+    # Claude's thread: Takeaways / Proposed brain update / Could do, for the chat, not for speaking
+    def claudebot_posts(self, label, text):
+        message = f"{label} {text}"
+        self.claude_notes(message)
+        self.dictation.voice.post(message)
+
+    # Claude's thread: it was asked by name to do something
+    def start_task(self, request):
+        with self.lock:
+            transcript = "\n".join(format_line(line) for line in self.transcript.lines)
+        self.tasks.start(request, transcript)
 
     # Main thread
     def show_claude(self, claude, state):
@@ -1255,7 +1285,9 @@ class Dictation:
             self.meeting.window.front()
             return
         if self.notes_window is None:
-            self.notes_window = MeetingWindow(self.close_meeting, self.toggle_claude)
+            self.notes_window = MeetingWindow(
+                self.close_meeting, self.toggle_claude,
+                list(VOICES), self.voice.voice_name, self.voice.set_voice)
         meeting = Meeting(self, self.notes_window)
         self.meeting = meeting
         meeting.start()

@@ -195,7 +195,7 @@ class MeetingClaude:
 
     def start(self):
         if self.claude is None:
-            self.status("Claude Code isn't installed, so Claude can't join")
+            self.status("Claude Code isn't installed, so ClaudeBot can't join")
             return
         self.status("listening")
         self.thread.start()
@@ -271,5 +271,5 @@ class MeetingClaude:
 
     def failed(self, why):
         print(f"[claude] {why}", flush=True)
-        self.problem = "Claude couldn't answer just now (details in the log)"
+        self.problem = "ClaudeBot couldn't answer just now (details in the log)"
         return None
