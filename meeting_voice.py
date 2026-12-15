@@ -1,26 +1,35 @@
 """Claude's voice in the call: what it writes in the meeting notes, spoken.
 
-The words are turned into speech on this Mac (the built-in `say`, free), and
-handed to a browser tab that sits in the Convose call as a participant: the
-bot tab in convose-web, opened with ?bot=1&voice=claude. That tab asks this
-little local server for the next thing to say and plays it into the call
-through its made-up microphone. Nothing is spoken unless such a tab is asking.
+The words are turned into speech on this Mac with Kokoro, a small neural voice
+run locally through mlx-audio (free, offline), and handed to a browser tab that
+sits in the Convose call as a participant: the bot tab in convose-web, opened
+with ?bot=1&voice=claude. That tab asks this little local server for the next
+item and either speaks it into the call through its made-up microphone ("say")
+or posts it in the chat ("post"). Nothing goes out unless such a tab is asking.
 """
+import base64
+import itertools
+import json
 import queue
 import re
-import subprocess
-import tempfile
 import threading
 import time
-import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import numpy as np
+
 PORT = 8791  # the bot tab looks here; keep in step with convose-web's src/bot/claudeVoice.js
-VOICE = "Samantha"  # any name from `say -v '?'`
+MODEL = "mlx-community/Kokoro-82M-bf16"
+LANG = "a"  # American English
+VOICES = {"Puck": "am_puck", "Heart": "af_heart"}  # shown name: Kokoro voice
+DEFAULT_VOICE = "Puck"
+SETTINGS = Path.home() / "Library" / "Application Support" / "Transcriber" / "claudebot.json"
 RATE = 16000  # what the bot tab's microphone takes: 16 kHz mono 16-bit
+KOKORO_RATE = 24000
 WAIT = 20  # seconds a tab's request waits for something to say
 LISTENER_GONE = WAIT + 10  # no request for this long: no tab is listening
+MAX_AGE = 30  # seconds an item may wait for the tab before it's too late to say
 LOCAL = re.compile(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$")
 # "src/bot/elevenLabs.js:108" is better said as "elevenLabs.js".
 PATH = re.compile(r"(?:[\w.-]+/)+([\w-]+\.\w+)(?::\d+)?")
@@ -30,26 +39,97 @@ def speakable(text: str) -> str:
     return PATH.sub(r"\1", text)
 
 
-def synthesize(text: str, run=subprocess.run) -> bytes:
-    """`text` as 16 kHz mono 16-bit PCM."""
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / "speech.wav"
-        run(
-            ["say", "-v", VOICE, "-o", str(path), "--file-format=WAVE", f"--data-format=LEI16@{RATE}", speakable(text)],
-            check=True,
-            timeout=60,
-        )
-        with wave.open(str(path)) as audio:
-            return audio.readframes(audio.getnframes())
+def resample_24k_to_16k(pcm: np.ndarray) -> np.ndarray:
+    """Kokoro's 24 kHz samples at the tab's 16 kHz."""
+    count = round(len(pcm) * RATE / KOKORO_RATE)
+    times = np.arange(count) * (KOKORO_RATE / RATE)
+    return np.interp(times, np.arange(len(pcm)), pcm.astype(np.float32)).round().astype(np.int16)
+
+
+class Kokoro:
+    """The neural voice. Loading takes seconds, so it's done once and kept."""
+
+    def __init__(self):
+        self.model = None
+        self.lock = threading.Lock()
+
+    def load(self):
+        with self.lock:
+            if self.model is None:
+                from mlx_audio.tts.utils import load
+
+                model = load(MODEL)
+                # The first line also sets up the English pipeline (seconds): do it now.
+                for _ in model.generate(text="Hi.", voice=VOICES[DEFAULT_VOICE], lang_code=LANG):
+                    pass
+                self.model = model
+            return self.model
+
+    def __call__(self, text: str, voice: str) -> bytes:
+        """`text` in `voice` as 16 kHz mono 16-bit PCM."""
+        import mlx.core as mx
+
+        model = self.load()
+        parts = [
+            np.array(result.audio.astype(mx.float32))
+            for result in model.generate(text=speakable(text), voice=voice, lang_code=LANG)
+        ]
+        audio = np.concatenate(parts) if parts else np.zeros(0, np.float32)
+        pcm = (np.clip(audio, -1, 1) * 32767).astype(np.int16)
+        return resample_24k_to_16k(pcm).tobytes()
 
 
 class Voice:
-    def __init__(self, synthesize=synthesize, clock=time.time):
-        self.synthesize = synthesize
+    def __init__(self, synthesize=None, clock=time.time, settings=SETTINGS):
+        self.synthesize = synthesize if synthesize is not None else Kokoro()
         self.clock = clock
-        self.speech = queue.Queue()  # PCM waiting for the tab
+        self.settings = Path(settings)
+        self.voice_name = self.saved_voice()
+        self.work = queue.Queue()  # items said but not yet made into audio
+        self.speech = queue.Queue()  # items ready for the tab
+        self.ids = itertools.count(1)
+        self.generation = 0  # goes up when Claude is dismissed; older items are dropped
         self.last_asked = 0.0  # when a tab last asked for something to say
         self.server = None
+        self.loading = False
+        self.lock = threading.Lock()
+        threading.Thread(target=self.make_speech, daemon=True).start()
+
+    def saved_voice(self) -> str:
+        try:
+            name = json.loads(self.settings.read_text())["voice"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return DEFAULT_VOICE
+        return name if name in VOICES else DEFAULT_VOICE
+
+    def set_voice(self, name: str):
+        """Speak in `name` (a key of VOICES) from now on, and remember it."""
+        if name not in VOICES:
+            raise ValueError(f"no voice called {name!r}")
+        self.voice_name = name
+        try:
+            self.settings.parent.mkdir(parents=True, exist_ok=True)
+            self.settings.write_text(json.dumps({"voice": name}))
+        except OSError as error:
+            print(f"[voice] couldn't save the voice choice: {error}", flush=True)
+
+    def load(self):
+        """Get the voice ready in the background (ClaudeBot was invited)."""
+        with self.lock:
+            if self.loading:
+                return
+            self.loading = True
+        load = getattr(self.synthesize, "load", None)
+        if load is not None:
+            threading.Thread(target=self.load_quietly, args=(load,), daemon=True).start()
+
+    def load_quietly(self, load):
+        try:
+            load()
+        except Exception as error:  # the first line will try again
+            print(f"[voice] couldn't load the voice: {error}", flush=True)
+            with self.lock:
+                self.loading = False
 
     def start(self) -> bool:
         """Start answering the bot tab. False if the port is taken."""
@@ -63,15 +143,16 @@ class Voice:
                 if self.path != "/speech" or (origin and not LOCAL.match(origin)):
                     self.send_error(404)
                     return
-                pcm = voice.next_speech(WAIT)
-                self.send_response(200 if pcm else 204)
+                body = voice.next_speech(WAIT)
+                self.send_response(200 if body else 204)
                 if origin:
                     self.send_header("Access-Control-Allow-Origin", origin)
-                self.send_header("Content-Type", "application/octet-stream")
-                self.send_header("Content-Length", str(len(pcm or b"")))
+                if body:
+                    self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body or b"")))
                 self.end_headers()
                 try:
-                    self.wfile.write(pcm or b"")
+                    self.wfile.write(body or b"")
                 except OSError:
                     pass  # the tab went away
 
@@ -91,28 +172,70 @@ class Voice:
         """A bot tab is asking for things to say."""
         return self.clock() - self.last_asked < LISTENER_GONE
 
+    def fresh(self, item) -> bool:
+        return item["generation"] == self.generation and self.clock() - item["made"] <= MAX_AGE
+
     def next_speech(self, wait: float) -> bytes | None:
+        """The next item for the tab, as JSON, or None after `wait` seconds."""
         self.last_asked = self.clock()
-        try:
-            pcm = self.speech.get(timeout=wait)
-        except queue.Empty:
-            pcm = None
+        deadline = time.monotonic() + wait
+        body = None
+        while body is None:
+            try:
+                item = self.speech.get(timeout=max(0.0, deadline - time.monotonic()))
+            except queue.Empty:
+                break
+            if self.fresh(item):
+                body = json.dumps({key: item[key] for key in ("id", "kind", "text", "pcm")}).encode()
         self.last_asked = self.clock()
-        return pcm
+        return body
 
     def say(self, text: str) -> bool:
-        """Speak `text` in the call. False if no tab is there to speak it."""
+        """Speak `text` in the call. False if no tab is there to speak it.
+
+        Returns at once; the audio is made on the voice's own thread."""
+        return self.add("say", text)
+
+    def post(self, text: str) -> bool:
+        """Put `text` in the call's chat. False if no tab is there to post it."""
+        return self.add("post", text)
+
+    def add(self, kind: str, text: str) -> bool:
         if self.server is None or not self.connected():
             return False
-        try:
-            self.speech.put(self.synthesize(text))
-        except (OSError, subprocess.SubprocessError, wave.Error, EOFError) as error:
-            print(f"[voice] couldn't make speech: {error}", flush=True)
-            return False
+        self.work.put(
+            {
+                "id": next(self.ids),
+                "kind": kind,
+                "text": text,
+                "pcm": None,
+                "voice": VOICES[self.voice_name],
+                "made": self.clock(),
+                "generation": self.generation,
+            }
+        )
         return True
+
+    def make_speech(self):
+        """The voice's own thread: turns said items into audio, in order."""
+        while True:
+            item = self.work.get()
+            try:
+                if not self.fresh(item):
+                    continue
+                if item["kind"] == "say":
+                    pcm = self.synthesize(item["text"], item["voice"])
+                    item["pcm"] = base64.b64encode(pcm).decode()
+                if item["generation"] == self.generation:
+                    self.speech.put(item)
+            except Exception as error:
+                print(f"[voice] couldn't make speech: {error}", flush=True)
+            finally:
+                self.work.task_done()
 
     def forget(self):
         """Drop anything not yet spoken (Claude was dismissed)."""
+        self.generation += 1
         while True:
             try:
                 self.speech.get_nowait()

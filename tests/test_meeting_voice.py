@@ -1,6 +1,12 @@
-import urllib.request
+import base64
+import json
+import threading
+import time
 import urllib.error
+import urllib.request
+from unittest.mock import ANY
 
+import numpy as np
 import pytest
 
 import meeting_voice as mv
@@ -10,42 +16,169 @@ def test_file_paths_are_said_as_file_names():
     assert mv.speakable("See src/bot/elevenLabs.js:108 and meeting.py.") == "See elevenLabs.js and meeting.py."
 
 
-def test_say_makes_16k_speech():
-    pcm = mv.synthesize("Hello there.")
-    seconds = len(pcm) / 2 / mv.RATE
-    assert 0.3 < seconds < 5
+def test_resample_length():
+    assert len(mv.resample_24k_to_16k(np.zeros(2400, np.int16))) == 1600
+
+
+def test_resample_keeps_the_sound():
+    tone = (np.sin(np.arange(2400) / 24000 * 2 * np.pi * 440) * 10000).astype(np.int16)
+    out = mv.resample_24k_to_16k(tone)
+    assert out.dtype == np.int16
+    expected = np.sin(np.arange(1600) / 16000 * 2 * np.pi * 440) * 10000
+    assert np.abs(out[10:-10] - expected[10:-10]).max() < 300
 
 
 class Clock:
-    now = 1000.0
+    def __init__(self):
+        self.now = 1000.0
 
     def __call__(self):
         return self.now
 
-
-def test_nothing_is_spoken_without_a_tab():
-    made = []
-    voice = mv.Voice(synthesize=lambda t: made.append(t) or b"xx", clock=Clock())
-    voice.server = object()
-    assert not voice.say("hello")
-    assert made == []
+    def advance(self, seconds):
+        self.now += seconds
 
 
-def test_a_tab_that_stopped_asking_counts_as_gone():
-    clock = Clock()
-    voice = mv.Voice(synthesize=lambda t: b"xx", clock=clock)
-    voice.server = object()
-    assert voice.next_speech(0) is None
-    assert voice.say("hello")
-    clock.now += mv.LISTENER_GONE + 1
-    assert not voice.say("again")
+def fake_synthesize(text, voice):
+    return f"{voice}:{text}".encode()
 
 
 @pytest.fixture
-def served(monkeypatch):
+def clock():
+    return Clock()
+
+
+@pytest.fixture
+def voice_with_tab(tmp_path, clock):
+    voice = mv.Voice(synthesize=fake_synthesize, clock=clock, settings=tmp_path / "c.json")
+    voice.server = object()
+    assert voice.next_speech(0) is None  # a tab asked: now one is known to be there
+    return voice
+
+
+def get_speech(voice, wait=5):
+    voice.work.join()  # whatever was said has been made into audio
+    return voice.next_speech(wait)
+
+
+def test_nothing_is_spoken_without_a_tab(tmp_path, clock):
+    made = []
+    voice = mv.Voice(synthesize=lambda t, v: made.append(t) or b"xx", clock=clock, settings=tmp_path / "c.json")
+    voice.server = object()
+    assert not voice.say("hello")
+    assert not voice.post("hello")
+    voice.work.join()
+    assert made == []
+
+
+def test_a_tab_that_stopped_asking_counts_as_gone(voice_with_tab, clock):
+    assert voice_with_tab.say("hello")
+    clock.advance(mv.LISTENER_GONE + 1)
+    assert not voice_with_tab.say("again")
+
+
+def test_say_item_carries_text_and_audio(voice_with_tab):
+    voice_with_tab.say("hi")
+    item = json.loads(get_speech(voice_with_tab))
+    assert item["kind"] == "say" and item["text"] == "hi" and base64.b64decode(item["pcm"])
+
+
+def test_say_uses_the_chosen_voice(voice_with_tab):
+    voice_with_tab.set_voice("Heart")
+    voice_with_tab.say("hi")
+    item = json.loads(get_speech(voice_with_tab))
+    assert base64.b64decode(item["pcm"]) == b"af_heart:hi"
+
+
+def test_post_item_has_no_audio(voice_with_tab):
+    voice_with_tab.post("Takeaways: x")
+    item = json.loads(get_speech(voice_with_tab))
+    assert item == {"id": ANY, "kind": "post", "text": "Takeaways: x", "pcm": None}
+
+
+def test_items_keep_their_order_and_ids_grow(voice_with_tab):
+    voice_with_tab.say("one")
+    voice_with_tab.post("two")
+    first, second = json.loads(get_speech(voice_with_tab)), json.loads(get_speech(voice_with_tab))
+    assert [first["text"], second["text"]] == ["one", "two"]
+    assert second["id"] > first["id"]
+
+
+def test_stale_items_are_dropped(voice_with_tab, clock):
+    voice_with_tab.say("old")
+    clock.advance(31)
+    assert get_speech(voice_with_tab, wait=0) is None
+
+
+def test_forget_drops_what_was_not_yet_spoken(voice_with_tab):
+    voice_with_tab.say("one")
+    voice_with_tab.post("two")
+    voice_with_tab.work.join()
+    voice_with_tab.forget()
+    assert get_speech(voice_with_tab, wait=0) is None
+
+
+def test_voice_choice_persists(tmp_path):
+    mv.Voice(settings=tmp_path / "c.json").set_voice("Heart")
+    assert mv.Voice(settings=tmp_path / "c.json").voice_name == "Heart"
+    assert json.loads((tmp_path / "c.json").read_text()) == {"voice": "Heart"}
+
+
+def test_puck_is_the_default_voice(tmp_path):
+    assert mv.Voice(settings=tmp_path / "missing" / "c.json").voice_name == "Puck"
+    (tmp_path / "bad.json").write_text("{not json")
+    assert mv.Voice(settings=tmp_path / "bad.json").voice_name == "Puck"
+
+
+def test_unknown_voice_is_refused(tmp_path):
+    with pytest.raises(ValueError):
+        mv.Voice(settings=tmp_path / "c.json").set_voice("Samantha")
+
+
+def test_say_before_model_loaded_does_not_block(voice_with_tab):
+    loaded = threading.Event()
+
+    def slow_synthesize(text, voice):
+        loaded.wait(5)  # the model is still loading
+        return b"pcm"
+
+    voice_with_tab.synthesize = slow_synthesize
+    start = time.monotonic()
+    assert voice_with_tab.say("hi")
+    assert time.monotonic() - start < 0.5
+    loaded.set()
+    item = json.loads(get_speech(voice_with_tab))
+    assert base64.b64decode(item["pcm"]) == b"pcm"
+
+
+def test_load_runs_in_the_background_once(tmp_path):
+    started, release, calls = threading.Event(), threading.Event(), []
+
+    class Synth:
+        def load(self):
+            calls.append(1)
+            started.set()
+            release.wait(5)
+
+        def __call__(self, text, voice):
+            return b""
+
+    voice = mv.Voice(synthesize=Synth(), settings=tmp_path / "c.json")
+    start = time.monotonic()
+    voice.load()
+    voice.load()
+    assert time.monotonic() - start < 0.5
+    assert started.wait(5)
+    release.set()
+    voice.load()
+    assert calls == [1]
+
+
+@pytest.fixture
+def served(monkeypatch, tmp_path):
     monkeypatch.setattr(mv, "PORT", 8793)
     monkeypatch.setattr(mv, "WAIT", 0.2)
-    voice = mv.Voice(synthesize=lambda t: t.encode())
+    voice = mv.Voice(synthesize=lambda t, v: t.encode(), settings=tmp_path / "c.json")
     assert voice.start()
     yield voice
     voice.server.shutdown()
@@ -53,7 +186,7 @@ def served(monkeypatch):
 
 
 def ask(origin="http://localhost:3000"):
-    request = urllib.request.Request(f"http://127.0.0.1:8793/speech", headers={"Origin": origin})
+    request = urllib.request.Request("http://127.0.0.1:8793/speech", headers={"Origin": origin})
     return urllib.request.urlopen(request, timeout=5)
 
 
@@ -61,7 +194,9 @@ def test_the_tab_gets_what_claude_says(served):
     assert ask().status == 204  # nothing to say yet; now a tab is known to be there
     assert served.say("hello")
     reply = ask()
-    assert reply.status == 200 and reply.read() == b"hello"
+    assert reply.status == 200 and reply.headers["Content-Type"] == "application/json"
+    item = json.loads(reply.read())
+    assert item["kind"] == "say" and item["text"] == "hello" and base64.b64decode(item["pcm"]) == b"hello"
     assert reply.headers["Access-Control-Allow-Origin"] == "http://localhost:3000"
 
 
