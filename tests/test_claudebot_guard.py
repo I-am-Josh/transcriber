@@ -81,6 +81,12 @@ def test_busy_when_a_session_wrote_recently(repo, home):
     assert guard.is_busy(repo, NOW, home)
 
 
+def test_busy_when_a_subagent_wrote_recently(repo, home):
+    touch(guard.project_folder(repo, home) / "s" / "subagents" / "agent-1.jsonl", mtime=NOW - 30)
+    touch(guard.project_folder(repo, home) / "s.jsonl", mtime=NOW - 600)
+    assert guard.is_busy(repo, NOW, home)
+
+
 def test_idle_session_is_not_busy(repo, home):
     touch(guard.project_folder(repo, home) / "s.jsonl", mtime=NOW - 600)
     assert not guard.is_busy(repo, NOW, home)

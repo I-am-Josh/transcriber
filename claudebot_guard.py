@@ -1,7 +1,7 @@
 """Whether ClaudeBot may change a repo, and the checkpoint commit before its first change.
 
-Busy = a Claude Code session wrote its transcript under ~/.claude/projects/<repo folder>/
-in the last two minutes. ClaudeBot's own runs live in ~/Desktop's folder, so they never count.
+Busy = a Claude Code session (or one of its subagents) wrote its transcript under
+~/.claude/projects/<repo folder>/ in the last two minutes. ClaudeBot's own runs live in ~/Desktop's folder, so they never count.
 """
 import re
 import subprocess
@@ -26,7 +26,7 @@ def is_busy(repo: Path, now: float, home: Path, window: float = BUSY_WINDOW) -> 
     folder = project_folder(repo, home)
     if not folder.is_dir():
         return False
-    return any(now - f.stat().st_mtime < window for f in folder.glob("*.jsonl"))
+    return any(now - f.stat().st_mtime < window for f in folder.rglob("*.jsonl"))
 
 
 def _existing_dir(path: Path) -> Path:
