@@ -10,6 +10,8 @@ from pathlib import Path
 BUSY_WINDOW = 120  # seconds
 CHECKPOINT_SUBJECT = "chore: checkpoint uncommitted work before ClaudeBot task"
 PROTECTED_BRANCHES = ("main", "master")
+# Josh develops Transcriber (ClaudeBot's own app) on main, so main and master are fine there.
+TRANSCRIBER = (Path.home() / "Desktop" / "transcriber").resolve()
 FILE_TOOLS = ("Edit", "Write", "NotebookEdit")
 
 
@@ -72,7 +74,7 @@ def check(path: Path, tool: str, state: dict, now: float, home: Path, git=run_gi
     branch = git(repo, "symbolic-ref", "--short", "-q", "HEAD")
     if branch.returncode != 0:
         return False, f"{repo} is on a detached HEAD; ClaudeBot only commits on a branch"
-    if branch.stdout.strip() in PROTECTED_BRANCHES:
+    if branch.stdout.strip() in PROTECTED_BRANCHES and repo.resolve() != TRANSCRIBER:
         return False, f"{repo} is on {branch.stdout.strip()}; ClaudeBot doesn't change main or master"
     created = state.setdefault("created", [])
     if tool in FILE_TOOLS and path.exists() and str(path) not in created:

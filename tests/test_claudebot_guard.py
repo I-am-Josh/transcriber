@@ -118,6 +118,27 @@ def test_refuses_on_master(tmp_path, home):
     assert guard.check(repo / "b.txt", "Edit", {}, NOW, home)[0] is False
 
 
+def test_transcriber_is_the_desktop_checkout():
+    assert guard.TRANSCRIBER == (Path.home() / "Desktop" / "transcriber").resolve()
+
+
+@pytest.mark.parametrize("branch", ["main", "master"])
+def test_allows_main_and_master_in_transcriber(tmp_path, home, monkeypatch, branch):
+    repo = make_repo(tmp_path / "transcriber", branch)
+    monkeypatch.setattr(guard, "TRANSCRIBER", repo)
+    assert guard.check(repo / "b.txt", "Edit", {}, NOW, home) == (True, "ok")
+    modify(repo / "a.txt")
+    assert bash(repo, home, COMMIT_WITH_HEREDOC)
+
+
+@pytest.mark.parametrize("branch", ["main", "master"])
+def test_still_refuses_main_and_master_in_other_repos(tmp_path, home, monkeypatch, branch):
+    monkeypatch.setattr(guard, "TRANSCRIBER", make_repo(tmp_path / "transcriber", "main"))
+    repo = make_repo(tmp_path / "convose-web-next", branch)
+    allowed, reason = guard.check(repo / "b.txt", "Edit", {}, NOW, home)
+    assert allowed is False and branch in reason
+
+
 def test_refuses_detached_head(repo, home):
     git(repo, "checkout", "-q", "--detach")
     allowed, reason = guard.check(repo / "b.txt", "Edit", {}, NOW, home)
