@@ -4,7 +4,8 @@ Checks Edit, Write and NotebookEdit calls with claudebot_guard. Every Bash comma
 `cd <folder>` and either git (`git status/diff/log/show`, `git add`, `git commit`) or the repo's
 checks (`npm test`, `CI=true npm test`, `npm run lint` without --fix, `npx tsc --noEmit`, `uv run pytest`),
 joined with && or ;. Anything else is refused, and git adds and commits are checked with
-claudebot_guard. Prints a deny decision, or nothing to allow. Remembers per
+claudebot_guard, which never lets them change ClaudeBot's own guard files in transcriber
+(claudebot_guard.py, claudebot_hook.py, meeting_task.py). Prints a deny decision, or nothing to allow. Remembers per
 session which repos it has checkpointed and which files it created in
 ~/.claudebot/<session_id>.json. Fails closed: whatever goes wrong denies the call.
 """
@@ -176,7 +177,7 @@ def _decide(event: dict, state: dict, now: float, home: Path) -> tuple[bool, str
                            "`uv run pytest`, joined with && or ;. Change files with Edit and Write.")
         for subcommand, repo, args in calls:
             if subcommand == "commit":
-                allowed, reason = guard.check(repo, "Bash", state, now, home)
+                allowed, reason = guard.check_commit(repo, args, state, now, home)
             else:
                 allowed, reason = guard.check_add(repo, args, state, now, home)
             if not allowed:

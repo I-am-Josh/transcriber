@@ -437,3 +437,68 @@ def test_git_add_and_commit_outside_a_repo_are_refused(tmp_path, home, command):
     loose.mkdir()
     (loose / "notes.txt").write_text("mine\n")
     assert not bash(loose, home, command)
+
+
+OWN_GUARD = ("claudebot_guard.py", "claudebot_hook.py", "meeting_task.py")
+
+
+@pytest.fixture
+def transcriber(tmp_path, monkeypatch):
+    """A transcriber checkout on main, with ClaudeBot's own guard files committed."""
+    repo = make_repo(tmp_path / "transcriber", "main")
+    for name in OWN_GUARD:
+        (repo / name).write_text("# guard\n")
+    git(repo, "add", *OWN_GUARD)
+    git(repo, "commit", "-q", "-m", "guard")
+    monkeypatch.setattr(guard, "TRANSCRIBER", repo)
+    return repo
+
+
+def decision(event, home):
+    out = claudebot_hook.main(event, home=home, now=NOW)
+    return json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"] if out else None
+
+
+@pytest.mark.parametrize("name", OWN_GUARD)
+@pytest.mark.parametrize("tool, key", [("Edit", "file_path"), ("Write", "file_path"),
+                                       ("NotebookEdit", "notebook_path")])
+def test_tasks_cannot_edit_claudebots_own_guard(transcriber, home, name, tool, key):
+    reason = decision(hook_input(transcriber, tool, **{key: str(transcriber / name)}), home)
+    assert reason and "ClaudeBot doesn't change its own guard; Josh changes that" in reason
+
+
+def test_tasks_can_edit_the_rest_of_transcriber(transcriber, home):
+    assert decision(hook_input(transcriber, "Edit", file_path=str(transcriber / "a.txt")), home) is None
+
+
+def test_same_names_in_another_repo_are_not_protected(transcriber, tmp_path, home):
+    other = make_repo(tmp_path / "other", "15/dec/26")
+    (other / "claudebot_guard.py").write_text("x\n")
+    git(other, "add", "claudebot_guard.py")
+    git(other, "commit", "-q", "-m", "x")
+    assert decision(hook_input(other, "Edit", file_path=str(other / "claudebot_guard.py")), home) is None
+
+
+@pytest.mark.parametrize("name", OWN_GUARD)
+def test_tasks_cannot_add_or_commit_claudebots_own_guard(transcriber, home, name):
+    for command in (f"git add {name}", f"git commit -m x {name}", f"git commit -m x -- {name}"):
+        reason = decision(hook_input(transcriber, "Bash", command=command), home)
+        assert reason and "its own guard" in reason, command
+
+
+def test_tasks_cannot_commit_a_staged_or_swept_up_guard_change(transcriber, home):
+    state_file = home / ".claudebot" / "sess.json"
+    state_file.parent.mkdir(parents=True)
+    state_file.write_text(json.dumps({"repos": [str(transcriber)]}))  # checkpointed already
+    modify(transcriber / "claudebot_hook.py")  # Josh's change after the checkpoint
+    for command in ("git add -u", "git commit -a -m x", "git commit -am x"):
+        reason = decision(hook_input(transcriber, "Bash", command=command), home)
+        assert reason and "its own guard" in reason, command
+    git(transcriber, "add", "claudebot_hook.py")
+    reason = decision(hook_input(transcriber, "Bash", command="git commit -m x"), home)
+    assert reason and "its own guard" in reason
+
+
+def test_tasks_still_commit_other_transcriber_changes(transcriber, home):
+    modify(transcriber / "a.txt")
+    assert bash(transcriber, home, COMMIT_WITH_HEREDOC)

@@ -13,6 +13,9 @@ PROTECTED_BRANCHES = ("main", "master")
 # Josh develops Transcriber (ClaudeBot's own app) on main, so main and master are fine there.
 TRANSCRIBER = (Path.home() / "Desktop" / "transcriber").resolve()
 FILE_TOOLS = ("Edit", "Write", "NotebookEdit")
+# ClaudeBot's own safety code in transcriber: its tasks never change it.
+OWN_GUARD = ("claudebot_guard.py", "claudebot_hook.py", "meeting_task.py")
+OWN_GUARD_REFUSED = "ClaudeBot doesn't change its own guard; Josh changes that"
 
 
 def run_git(repo: Path, *args: str) -> subprocess.CompletedProcess:
@@ -43,6 +46,16 @@ def repo_of(path: Path) -> Path | None:
     return Path(result.stdout.strip()) if result.returncode == 0 else None
 
 
+def own_guard() -> set[Path]:
+    return {TRANSCRIBER / name for name in OWN_GUARD}
+
+
+def _own_guard_among(repo: Path, names: str) -> Path | None:
+    """The first of ClaudeBot's guard files among git's -z list of repo-relative names."""
+    guarded = own_guard()
+    return next((repo / n for n in names.split("\0") if n and (repo / n).resolve() in guarded), None)
+
+
 def _checkpoint(repo: Path, git) -> str | None:
     """Commits the tracked files with changes, alone. Returns an error, or None when done."""
     changed = git(repo, "diff", "HEAD", "--name-only", "-z")
@@ -62,6 +75,8 @@ def _checkpoint(repo: Path, git) -> str | None:
 def check(path: Path, tool: str, state: dict, now: float, home: Path, git=run_git) -> tuple[bool, str]:
     """(allowed, reason) for ClaudeBot's tool call touching path (a file, or the repo for a commit)."""
     path = Path(path).resolve()
+    if tool in FILE_TOOLS and path in own_guard():
+        return False, f"{path} is part of the guard; {OWN_GUARD_REFUSED}"
     repo = repo_of(path)
     if repo is None:
         if tool not in FILE_TOOLS:
@@ -112,16 +127,63 @@ def check_add(repo_dir: Path, args: list[str], state: dict, now: float, home: Pa
         if option not in ADD_OPTIONS:
             return False, f"`git add {option}` could stage files ClaudeBot didn't create; add files by name"
     if "-u" in options or "--update" in options:
+        repo = repo_of(repo_dir)
+        guarded = _own_guard_among(repo, git(repo, "diff", "--name-only", "-z").stdout) if repo else None
+        if guarded:
+            return False, f"`git add -u` would stage {guarded}; {OWN_GUARD_REFUSED}"
         return True, "ok"  # stages tracked files only
     created = state.get("created", [])
     for raw in paths:
         if any(c in raw for c in "*?[:"):
             return False, f"`git add {raw}` is a pattern; add files by name"
         path = (repo_dir / Path(raw).expanduser()).resolve()
+        if path in own_guard():
+            return False, f"{path} is part of the guard; {OWN_GUARD_REFUSED}"
         if path.is_dir():
             return False, f"`git add {raw}` adds a whole folder, untracked files too; add files by name"
         if str(path) in created:
             continue
         if git(repo_dir, "ls-files", "--error-unmatch", "--", str(path)).returncode != 0:
             return False, f"{path} is untracked and ClaudeBot didn't create it; it never commits such files"
+    return True, "ok"
+
+
+VALUE_OPTIONS = "mFcCt"  # short commit options whose value may follow in the same word
+
+
+def _commits_all(args: list[str]) -> bool:
+    """Whether `git commit <args>` sweeps in every changed tracked file (-a, --all, -am …)."""
+    for arg in args:
+        if arg == "--":
+            return False
+        if arg == "--all":
+            return True
+        if arg.startswith("-") and not arg.startswith("--"):
+            for ch in arg[1:]:
+                if ch == "a":
+                    return True
+                if ch in VALUE_OPTIONS:
+                    break
+    return False
+
+
+def check_commit(repo_dir: Path, args: list[str], state: dict, now: float, home: Path,
+                 git=run_git) -> tuple[bool, str]:
+    """(allowed, reason) for `git commit <args>` run in repo_dir: as for any change, and in
+    transcriber never with ClaudeBot's own guard files in it."""
+    allowed, reason = check(repo_dir, "Bash", state, now, home, git)
+    if not allowed:
+        return allowed, reason
+    repo_dir = Path(repo_dir).resolve()
+    repo = repo_of(repo_dir)
+    if repo is None or repo.resolve() != TRANSCRIBER:
+        return True, "ok"
+    for raw in args:
+        if (repo_dir / Path(raw).expanduser()).resolve() in own_guard():
+            return False, f"`git commit` names {raw}; {OWN_GUARD_REFUSED}"
+    guarded = _own_guard_among(repo, git(repo, "diff", "--cached", "--name-only", "-z").stdout)
+    if guarded is None and _commits_all(args):
+        guarded = _own_guard_among(repo, git(repo, "diff", "--name-only", "-z").stdout)
+    if guarded:
+        return False, f"the commit would include {guarded}; {OWN_GUARD_REFUSED}"
     return True, "ok"
