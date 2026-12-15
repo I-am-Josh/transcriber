@@ -218,3 +218,16 @@ def test_after_stop_the_report_goes_to_late_say_not_say(slow_run):
 def test_prompt_says_to_cd_into_the_repo_in_the_same_bash_call():
     prompt = mt.task_prompt("x", "")
     assert "cd convose-web-next && git add" in prompt and "git -C" in prompt
+
+
+def test_command_disallows_shell_file_commands():
+    cmd = mt.task_command("claude", Path("/s.json"))
+    disallowed = cmd[cmd.index("--disallowedTools") + 1]
+    for tool in ("rm", "mv", "cp", "sed", "touch", "mkdir", "rmdir", "ln", "tee", "npm run lint:fix"):
+        assert f"Bash({tool}:*)" in disallowed
+
+
+def test_prompt_says_to_change_files_with_edit_and_write_and_run_cra_tests_once():
+    prompt = mt.task_prompt("x", "")
+    assert "Edit or Write" in prompt and "never use shell" in prompt
+    assert "CI=true npm test -- <path>" in prompt

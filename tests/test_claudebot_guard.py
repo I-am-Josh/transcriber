@@ -211,12 +211,37 @@ def test_hook_checks_git_commit_in_the_cd_target(repo, home):
     assert claudebot_hook.main(event, home=home, now=NOW) != ""
 
 
-@pytest.mark.parametrize("command", ["npm test", "uv run pytest -q", "ls ~/.gitconfig-like"])
-def test_hook_lets_bash_without_git_through(tmp_path, home, command):
-    repo = make_repo(tmp_path / "r", "main")  # on main and busy, but nothing touches git
+@pytest.mark.parametrize("command", [
+    "npm test", "CI=true npm test -- src/x", "npx tsc --noEmit", "uv run pytest -q",
+    "npm run lint", "npm run lint -- src/x.ts", "cd {repo} && CI=true npm test -- src/x 2>&1",
+])
+def test_hook_lets_the_repos_checks_through(tmp_path, home, command):
+    repo = make_repo(tmp_path / "r", "main")  # on main and busy, but checks don't change files
     touch(guard.project_folder(repo, home) / "s.jsonl", mtime=NOW)
-    event = hook_input(repo, "Bash", command=command)
+    event = hook_input(repo, "Bash", command=command.replace("{repo}", str(repo)))
     assert claudebot_hook.main(event, home=home, now=NOW) == ""
+
+
+@pytest.mark.parametrize("command", [
+    "rm secrets.json", "sed -i '' s/a/b/ a.txt", "mv secrets.json x.json", "cp a.txt secrets.json",
+    "npm run lint -- --fix", "npm run lint:fix", "npm run lint --fix", "npm run lint:js",
+    "touch x.txt", "mkdir x", "rmdir x", "ln -s a.txt l", "echo x | tee a.txt", "echo x > a.txt",
+    "ls ~/.gitconfig-like", "cat a.txt", "npm test -- -u", "CI=true npm test -- --updateSnapshot",
+    "CI=true rm a.txt", "CI=false npm test", "npm install", "npx prettier --write .",
+    "cd {repo} && rm a.txt", "npm test; rm a.txt", "uv run pytest && cp a.txt b.txt",
+    "npm test -m \"$(cat <<'EOF'\n-u\nEOF\n)\"",
+])
+def test_hook_refuses_every_other_bash_command(repo_on_main, home, command):
+    (repo_on_main / "secrets.json").write_text("{}")
+    touch(guard.project_folder(repo_on_main, home) / "s.jsonl", mtime=NOW)
+    assert not bash(repo_on_main, home, command.replace("{repo}", str(repo_on_main)))
+    assert (repo_on_main / "secrets.json").exists()
+
+
+def test_refusal_says_to_change_files_with_edit_and_write(repo, home):
+    out = claudebot_hook.main(hook_input(repo, "Bash", command="rm a.txt"), home=home, now=NOW)
+    reason = json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "`rm a.txt`" in reason and "Edit and Write" in reason
 
 
 def test_hook_runs_as_a_script_from_anywhere(repo, home, tmp_path):

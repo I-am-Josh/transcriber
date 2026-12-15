@@ -1,8 +1,10 @@
 """ClaudeBot's PreToolUse hook: `python claudebot_hook.py` with Claude Code's hook JSON on stdin.
 
-Checks Edit, Write and NotebookEdit calls with claudebot_guard. A Bash command that mentions git
-must be only `cd <path>`, `git status/diff/log/show`, `git add` and `git commit`, joined with &&
-or ; (anything else is refused), and its adds and commits are checked with claudebot_guard. Prints a deny decision, or nothing to allow. Remembers per
+Checks Edit, Write and NotebookEdit calls with claudebot_guard. Every Bash command must be only
+`cd <folder>` and either git (`git status/diff/log/show`, `git add`, `git commit`) or the repo's
+checks (`npm test`, `CI=true npm test`, `npm run lint` without --fix, `npx tsc`, `uv run pytest`),
+joined with && or ;. Anything else is refused, and git adds and commits are checked with
+claudebot_guard. Prints a deny decision, or nothing to allow. Remembers per
 session which repos it has checkpointed and which files it created in
 ~/.claudebot/<session_id>.json. Fails closed: whatever goes wrong denies the call.
 """
@@ -20,17 +22,17 @@ except Exception as error:  # a hook that exits 1 would let the call through; se
     guard = None
     GUARD_IMPORT_ERROR = error
 
-GIT_WORD = re.compile(r"\bgit\b")
 # Claude's usual commit message: -m "$(cat <<'EOF' … EOF\n)". Its text is never shell syntax here.
 COMMIT_MESSAGE = re.compile(r'-m\s+"\$\(cat\s+<<-?\s*\'(\w+)\'\n.*?\n\s*\1\s*\n\s*\)"', re.DOTALL)
 MESSAGE = "__claudebot_commit_message__"
 REDIRECTS = re.compile(r"\s*(?:2>&1|&>\s*/dev/null|[12]?>\s*/dev/null)(?=\s|;|&&|$)")
 READ_ONLY = ("status", "diff", "log", "show")
 COMMIT_REFUSED = ("--no-verify", "--amend")
+SNAPSHOT_UPDATES = ("-u", "--updateSnapshot")  # Jest would rewrite snapshot files
 
 
 class Unclear(Exception):
-    """The command isn't one of the plain git commands the guard understands."""
+    """The command isn't one of the plain commands the guard understands."""
 
 
 def _segments(command: str) -> list[str]:
@@ -66,16 +68,29 @@ def _folder(base: Path, raw: str) -> Path:
     return (base / Path(raw).expanduser()).resolve()
 
 
-def git_calls(command: str, cwd: Path) -> list[tuple[str, Path, list[str]]]:
-    """The `git add`/`git commit` calls in a Bash command that mentions git: (subcommand, folder,
-    args). Raises Unclear unless every part is `cd <path>`, a read-only git command, a plain
-    `git add` or a `git commit`."""
-    if not GIT_WORD.search(command):
-        return []
+def _check_command(words: list[str]) -> bool:
+    """Whether `words` is one of the repo's checks ClaudeBot may run: tests, lint, type checks."""
+    if words[:1] == ["CI=true"]:
+        words = words[1:]
+        if words[:2] != ["npm", "test"]:
+            return False
+    if words[:2] == ["npm", "test"]:
+        return not any(w in SNAPSHOT_UPDATES for w in words[2:])
+    if words[:2] == ["npx", "tsc"] or words[:3] == ["uv", "run", "pytest"]:
+        return True
+    if words[:3] == ["npm", "run", "lint"]:
+        return not any(w.startswith("--fix") for w in words[3:])
+    return False
+
+
+def bash_calls(command: str, cwd: Path) -> list[tuple[str, Path, list[str]]]:
+    """The `git add`/`git commit` calls in a Bash command: (subcommand, folder, args). Raises
+    Unclear unless every part is `cd <folder>`, a read-only git command, a plain `git add` or a
+    `git commit`, or else every part is `cd <folder>` or one of the repo's checks."""
     if MESSAGE in command:
         raise Unclear("the guard's own placeholder")
     text = REDIRECTS.sub("", COMMIT_MESSAGE.sub(f"-m {MESSAGE}", command.replace("\\\n", " ")))
-    calls, folder = [], cwd
+    calls, folder, kinds = [], cwd, set()
     for segment in _segments(text):
         words = shlex.split(segment)
         if words[0] == "cd":
@@ -83,27 +98,39 @@ def git_calls(command: str, cwd: Path) -> list[tuple[str, Path, list[str]]]:
                 raise Unclear("a `cd` that isn't `cd <path>`")
             folder = _folder(folder, words[1])
             continue
-        if words[0] != "git":
-            raise Unclear(f"`{words[0]}` alongside git")
-        repo, i = folder, 1
-        while i + 1 < len(words) and words[i] == "-C":
-            repo, i = _folder(repo, words[i + 1]), i + 2
-        sub, args = (words[i] if i < len(words) else ""), words[i + 1:]
-        if MESSAGE in words and sub != "commit":
+        if words[0] != "git" and MESSAGE in words:
             raise Unclear("a commit message outside `git commit`")
-        if sub in READ_ONLY:
-            if any(a.startswith("--output") for a in args):
-                raise Unclear(f"`git {sub} --output`")
-        elif sub == "commit":
-            refused = [a for a in args if a in COMMIT_REFUSED or re.match(r"^-[a-zA-Z]*n", a)]
-            if refused:
-                raise Unclear(f"`git commit {refused[0]}`")
-            calls.append((sub, repo, args))
-        elif sub == "add":
-            calls.append((sub, repo, args))
+        if _check_command(words):
+            kinds.add("check")
+        elif words[0] == "git":
+            kinds.add("git")
+            calls += _git_call(words, folder)
         else:
-            raise Unclear(f"`git {sub}`" if sub else "`git` without a subcommand")
+            raise Unclear(f"`{' '.join(words[:3])}`")
+        if len(kinds) > 1:
+            raise Unclear("git and the repo's checks in one call; run them in separate calls")
     return calls
+
+
+def _git_call(words: list[str], folder: Path) -> list[tuple[str, Path, list[str]]]:
+    repo, i = folder, 1
+    while i + 1 < len(words) and words[i] == "-C":
+        repo, i = _folder(repo, words[i + 1]), i + 2
+    sub, args = (words[i] if i < len(words) else ""), words[i + 1:]
+    if MESSAGE in words and sub != "commit":
+        raise Unclear("a commit message outside `git commit`")
+    if sub in READ_ONLY:
+        if any(a.startswith("--output") for a in args):
+            raise Unclear(f"`git {sub} --output`")
+        return []
+    if sub == "commit":
+        refused = [a for a in args if a in COMMIT_REFUSED or re.match(r"^-[a-zA-Z]*n", a)]
+        if refused:
+            raise Unclear(f"`git commit {refused[0]}`")
+        return [(sub, repo, args)]
+    if sub == "add":
+        return [(sub, repo, args)]
+    raise Unclear(f"`git {sub}`" if sub else "`git` without a subcommand")
 
 
 def file_target(tool_input: dict, cwd: Path) -> Path | None:
@@ -128,11 +155,13 @@ def _decide(event: dict, state: dict, now: float, home: Path) -> tuple[bool, str
         return guard.check(path, tool, state, now, home) if path else (True, "no file")
     if tool == "Bash":
         try:
-            calls = git_calls(tool_input.get("command", ""), cwd)
+            calls = bash_calls(tool_input.get("command", ""), cwd)
         except Unclear as error:
-            return False, (f"ClaudeBot only runs plain git commands, and this has {error}; use "
-                           "`cd <path>`, `git status/diff/log/show`, `git add <files>` and "
-                           "`git commit`, joined with && or ;")
+            return False, (f"ClaudeBot only runs plain git commands and the repo's checks, and "
+                           f"this has {error}; use `cd <path>` with `git status/diff/log/show`, "
+                           "`git add <files>` and `git commit`, or with `npm test`, "
+                           "`CI=true npm test`, `npm run lint` (no --fix), `npx tsc` or "
+                           "`uv run pytest`, joined with && or ;. Change files with Edit and Write.")
         for subcommand, repo, args in calls:
             if subcommand == "commit":
                 allowed, reason = guard.check(repo, "Bash", state, now, home)

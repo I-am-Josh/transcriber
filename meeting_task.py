@@ -28,7 +28,9 @@ ALLOWED = (
 )
 DISALLOWED = (
     "Bash(git push:*) Bash(git checkout:*) Bash(git switch:*) Bash(git branch:*) "
-    "Bash(git reset:*) Bash(npm install:*)"
+    "Bash(git reset:*) Bash(npm install:*) "
+    "Bash(rm:*) Bash(mv:*) Bash(cp:*) Bash(sed:*) Bash(touch:*) Bash(mkdir:*) Bash(rmdir:*) "
+    "Bash(ln:*) Bash(tee:*) Bash(npm run lint:fix:*)"
 )
 STILL_BUSY = "I'm still on the last task."
 
@@ -60,8 +62,11 @@ call as git, as in "cd convose-web-next && git add ...", never git -C.
 - Never edit or commit files that were already untracked; you may create new files.
 - Leftover uncommitted changes are checkpointed for you before your first edit; \
 don't commit them yourself.
-- You may run the repo's tests, lint and type checks. Never start or stop dev \
-servers and never install packages.
+- Make every file change with Edit or Write, deleting content too; never use shell \
+file commands (rm, mv, cp, sed, touch, mkdir, tee, redirects into files).
+- You may run the repo's tests, lint and type checks: npm test, npm run lint (never \
+with --fix), npx tsc, uv run pytest. Run CRA tests as `CI=true npm test -- <path>` \
+so they don't start watch mode. Never start or stop dev servers and never install packages.
 - If the ClaudeBot guard refuses an edit or commit (for example because another \
 Claude session is working in that repo), stop there: don't work around it.
 
