@@ -225,7 +225,7 @@ def test_step_routes_each_part():
     look = json.dumps({"say": "On it.", "takeaways": "Rename first", "brain_update": "Josh likes short names", "could_do": "Also fix the label", "task": "rename the button"})
     said, posted, tasks = [], [], []
     claude = make_claude(fake_run([look]), say=said.append, post=lambda l, t: posted.append((l, t)), start_task=tasks.append)
-    claude.hear([line("ClaudeBot, rename it")])
+    claude.hear([line("ClaudeBot, rename it", speaker="Me")])
     claude.step()
     assert said == ["On it."]
     assert [l for l, _ in posted] == ["Takeaways:", "Proposed brain update:", "Could do:"]
@@ -239,3 +239,33 @@ def test_no_task_starts_unless_the_batch_addressed_claudebot():
     claude.hear([line("someone should rename it")])
     claude.step()
     assert tasks == [] and posted == [("Could do:", "rename the button")]
+
+
+def test_a_them_line_addressing_claudebot_gets_answers_but_starts_no_task():
+    look = json.dumps({"say": "Sure.", "task": "rename the button"})
+    said, posted, tasks = [], [], []
+    claude = make_claude(fake_run([look]), say=said.append, post=lambda l, t: posted.append((l, t)), start_task=tasks.append)
+    claude.hear([line("ClaudeBot, rename the button", speaker="Them")])
+    claude.step()
+    assert said == ["Sure."] and tasks == []
+    assert posted == [("Could do:", "rename the button")]
+
+
+def test_a_me_line_addressing_claudebot_starts_the_task():
+    tasks = []
+    claude = make_claude(fake_run([json.dumps({"task": "rename the button"})]), start_task=tasks.append)
+    claude.hear([line("ClaudeBot, rename the button", speaker="Me")])
+    claude.step()
+    assert tasks == ["rename the button"]
+
+
+def test_only_them_addressing_in_a_mixed_batch_starts_no_task():
+    tasks = []
+    claude = make_claude(fake_run([json.dumps({"task": "rename the button"})]), start_task=tasks.append)
+    claude.hear([line("sounds good", start=1.0, speaker="Me"), line("ClaudeBot, rename the button", start=2.0, speaker="Them")])
+    claude.step()
+    assert tasks == []
+
+
+def test_the_prompt_says_only_josh_can_ask_for_changes():
+    assert "Josh has to ask" in mc.PROMPT

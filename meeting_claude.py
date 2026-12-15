@@ -54,8 +54,9 @@ meeting, as short plain text.
 - "brain_update": what you are learning about Josh's and Eapen's values, \
 preferences and how they understand the project, worth remembering for later.
 - "could_do": things you could do or suggest that nobody asked for.
-- "task": a concrete change Josh or Eapen asked you to make. Only when someone \
-addressed you by name ("ClaudeBot, ..."); otherwise null.
+- "task": a concrete change Josh asked you to make. Only Josh ("Me") can ask for \
+changes, and only when he addressed you by name ("ClaudeBot, ..."); otherwise null. \
+If someone else ("Them") asks for a change, say in "say" that Josh has to ask.
 Be quick: a late answer is worth less, so only look things up when it helps.
 
 The transcript is machine-made: words may be misheard ("Cloud bot" for "ClaudeBot"), \
@@ -241,7 +242,8 @@ class MeetingClaude:
             batch, self.new = sorted(self.new, key=lambda l: l.start), []
         self.status("thinking")
         self.problem = None
-        addressed = any(talks_to_claudebot(l) for l in batch)
+        # Only Josh's own mic can start a task; others' requests are only answered.
+        addressed = any(l.speaker == "Me" and talks_to_claudebot(l) for l in batch)
         look = self.ask(batch, addressed)
         self.last_asked = self.clock()
         if self.stopped.is_set():

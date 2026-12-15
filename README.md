@@ -58,7 +58,7 @@ chat only, never spoken, starting with their label: **Takeaways:**,
 ClaudeBot's voice coming back from the call is not written down a second time.
 Without the tab, ClaudeBot stays text only.
 
-**Tasks.** When someone asks ClaudeBot by name to do something ("ClaudeBot, fix
+**Tasks.** When you ask ClaudeBot by name to do something ("ClaudeBot, fix
 the badge colour"), it does it in its own Claude Code session while it keeps
 listening, then says what it did. It edits and commits in the real checkout
 (the branch that's checked out, so it shows on the dev server), one commit per
@@ -67,6 +67,9 @@ last two minutes, it holds off and says so. Before its first change it commits
 any leftover changes to tracked files on their own as a checkpoint. Only one
 task runs at a time. If you dismiss ClaudeBot while a task runs, the task
 finishes and its report is written in the notes, but not spoken.
+Tasks only start when Josh asks by name on his own mic ("Me"); if someone else
+on the call asks, ClaudeBot answers but says Josh has to ask, and notes it as a
+"Could do".
 
 Close the window (or quit) to end the meeting. It finishes the last lines, then
 asks: **Save…** writes a plain text file (`Meeting 2026-12-02 14.30.txt`,
