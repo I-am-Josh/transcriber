@@ -62,7 +62,9 @@ def check(path: Path, tool: str, state: dict, now: float, home: Path, git=run_gi
     path = Path(path).resolve()
     repo = repo_of(path)
     if repo is None:
-        if tool in FILE_TOOLS and path.exists():
+        if tool not in FILE_TOOLS:
+            return False, f"{path} isn't in a git repo, so there's nothing to add or commit"
+        if path.exists():
             return False, f"{path} is outside any git repo; ClaudeBot only creates new files there"
         return True, "not in a git repo"
     if is_busy(repo, now, home):

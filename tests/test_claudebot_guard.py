@@ -395,3 +395,16 @@ def test_hook_fails_closed_when_the_guard_cannot_load(tmp_path):
                             input=hook_input(tmp_path, "Edit", file_path=str(tmp_path / "x")))
     assert result.returncode == 2
     assert "claudebot_guard" in result.stderr
+
+
+@pytest.mark.parametrize("command", ["cd nowhere && npm test", "cd a.txt && git status"])
+def test_cd_to_a_folder_that_does_not_exist_is_refused(repo, home, command):
+    assert not bash(repo, home, command)
+
+
+@pytest.mark.parametrize("command", ["git add notes.txt", "git commit -m x", "git add -u"])
+def test_git_add_and_commit_outside_a_repo_are_refused(tmp_path, home, command):
+    loose = tmp_path / "loose"
+    loose.mkdir()
+    (loose / "notes.txt").write_text("mine\n")
+    assert not bash(loose, home, command)

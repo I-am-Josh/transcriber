@@ -97,6 +97,8 @@ def bash_calls(command: str, cwd: Path) -> list[tuple[str, Path, list[str]]]:
             if len(words) != 2 or words[1].startswith("-"):
                 raise Unclear("a `cd` that isn't `cd <path>`")
             folder = _folder(folder, words[1])
+            if not folder.is_dir():
+                raise Unclear(f"a `cd` to {folder}, which isn't a folder")
             continue
         if words[0] != "git" and MESSAGE in words:
             raise Unclear("a commit message outside `git commit`")
