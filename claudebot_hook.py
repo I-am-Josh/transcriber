@@ -2,7 +2,7 @@
 
 Checks Edit, Write and NotebookEdit calls with claudebot_guard. Every Bash command must be only
 `cd <folder>` and either git (`git status/diff/log/show`, `git add`, `git commit`) or the repo's
-checks (`npm test`, `CI=true npm test`, `npm run lint` without --fix, `npx tsc`, `uv run pytest`),
+checks (`npm test`, `CI=true npm test`, `npm run lint` without --fix, `npx tsc --noEmit`, `uv run pytest`),
 joined with && or ;. Anything else is refused, and git adds and commits are checked with
 claudebot_guard. Prints a deny decision, or nothing to allow. Remembers per
 session which repos it has checkpointed and which files it created in
@@ -76,11 +76,21 @@ def _check_command(words: list[str]) -> bool:
             return False
     if words[:2] == ["npm", "test"]:
         return not any(w in SNAPSHOT_UPDATES for w in words[2:])
-    if words[:2] == ["npx", "tsc"] or words[:3] == ["uv", "run", "pytest"]:
+    if words[:2] == ["npx", "tsc"]:
+        return _no_emit(words[2:])
+    if words[:3] == ["uv", "run", "pytest"]:
         return True
     if words[:3] == ["npm", "run", "lint"]:
         return not any(w.startswith("--fix") for w in words[3:])
     return False
+
+
+def _no_emit(args: list[str]) -> bool:
+    """Whether `tsc <args>` only type-checks: --noEmit (not `--noEmit false`), no build mode."""
+    if "--noEmit" not in args or any(a in ("-b", "--build") for a in args):
+        return False
+    after = args.index("--noEmit") + 1
+    return after == len(args) or args[after] != "false"
 
 
 def bash_calls(command: str, cwd: Path) -> list[tuple[str, Path, list[str]]]:
@@ -162,7 +172,7 @@ def _decide(event: dict, state: dict, now: float, home: Path) -> tuple[bool, str
             return False, (f"ClaudeBot only runs plain git commands and the repo's checks, and "
                            f"this has {error}; use `cd <path>` with `git status/diff/log/show`, "
                            "`git add <files>` and `git commit`, or with `npm test`, "
-                           "`CI=true npm test`, `npm run lint` (no --fix), `npx tsc` or "
+                           "`CI=true npm test`, `npm run lint` (no --fix), `npx tsc --noEmit` or "
                            "`uv run pytest`, joined with && or ;. Change files with Edit and Write.")
         for subcommand, repo, args in calls:
             if subcommand == "commit":

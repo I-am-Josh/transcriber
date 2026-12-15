@@ -232,6 +232,7 @@ def test_prompt_says_to_change_files_with_edit_and_write_and_run_cra_tests_once(
     prompt = mt.task_prompt("x", "")
     assert "Edit or Write" in prompt and "never use shell" in prompt
     assert "CI=true npm test -- <path>" in prompt
+    assert "npx tsc --noEmit" in prompt
 
 
 def test_a_second_runner_waits_for_the_first_runners_task(slow_run, fake_run, calls):

@@ -220,6 +220,7 @@ def test_hook_checks_git_commit_in_the_cd_target(repo, home):
 @pytest.mark.parametrize("command", [
     "npm test", "CI=true npm test -- src/x", "npx tsc --noEmit", "uv run pytest -q",
     "npm run lint", "npm run lint -- src/x.ts", "cd {repo} && CI=true npm test -- src/x 2>&1",
+    "npx tsc --noEmit -p tsconfig.json", "npx tsc -p . --noEmit",
 ])
 def test_hook_lets_the_repos_checks_through(tmp_path, home, command):
     repo = make_repo(tmp_path / "r", "main")  # on main and busy, but checks don't change files
@@ -236,6 +237,7 @@ def test_hook_lets_the_repos_checks_through(tmp_path, home, command):
     "CI=true rm a.txt", "CI=false npm test", "npm install", "npx prettier --write .",
     "cd {repo} && rm a.txt", "npm test; rm a.txt", "uv run pytest && cp a.txt b.txt",
     "npm test -m \"$(cat <<'EOF'\n-u\nEOF\n)\"",
+    "npx tsc", "npx tsc -p .", "npx tsc --outDir out", "npx tsc --noEmit false", "npx tsc -b --noEmit",
 ])
 def test_hook_refuses_every_other_bash_command(repo_on_main, home, command):
     (repo_on_main / "secrets.json").write_text("{}")
