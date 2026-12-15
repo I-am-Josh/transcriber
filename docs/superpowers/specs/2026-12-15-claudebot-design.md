@@ -55,10 +55,12 @@ conversations and games, checking English). Not now.
   change appears on Josh's running dev server. One commit per change, never a
   push. It reports what it did (which commit, where to look) via the
   speak-or-post path.
-- **Busy check:** before changing a repo, it checks whether someone else is
-  working there: uncommitted changes in that repo that it didn't make. If busy, it doesn't edit; it says
-  so and posts what it would have done. This is enforced in code (e.g. a
-  PreToolUse hook on Edit/Write/commit), not only by the prompt.
+- **Busy check:** before changing a repo, it checks whether a Claude Code
+  session is actively working there (see "Settled with Josh"). If one is, it
+  doesn't edit; it says so and posts what it would have done. Otherwise it
+  first checkpoints any leftover uncommitted changes, then does its work.
+  Enforced in code (e.g. a PreToolUse hook on Edit/Write/commit), not only
+  by the prompt.
 
 ## Non-goals
 
@@ -141,9 +143,8 @@ conversations and games, checking English). Not now.
   pattern is therefore a safety boundary: test misheard variants and that
   plain "Claude" does not match.
 - **Busy check runs before every edit and commit**, not only at task start.
-  ClaudeBot's own uncommitted edits from the current task don't count as
-  busy. A folder that merely contains the repo (like `~/Desktop`, where the
-  looks run) doesn't count as "inside" it.
+  ClaudeBot's own sessions never count as busy. Sessions whose folder merely
+  contains the repo (like `~/Desktop`, where the looks run) don't count.
 - **Branches:** commit on whatever branch is checked out (dated branches
   included); refuse on `main`/`master` and on a detached HEAD. Repo commit
   hooks run; if one fails, stop and report, don't retry or skip hooks.
@@ -162,8 +163,7 @@ conversations and games, checking English). Not now.
   `takeaways`, `brain_updates`, `could_do`, `task`) and the prompt wording.
 - How a task runs alongside the looks (separate `claude -p` session / thread,
   its permissions and allowed Bash commands, its timeout).
-- Which uncommitted changes count (untracked files too?): pick the safe
-  side, and how ClaudeBot remembers which changes are its own.
+- How ClaudeBot tells its own session transcripts from other sessions'.
 - Where Kokoro runs (inside Transcriber's venv via `uv add mlx-audio
   misaki[en]`) and keeping the model loaded for the meeting.
 - How the tab sends a chat message using the existing app code.
@@ -175,6 +175,13 @@ conversations and games, checking English). Not now.
   checkpoint (94c9f887b, 69e98d71d); ClaudeBot builds on top of it.
   `loadtest/` stays untracked. Transcriber's `words.txt` change is Josh's and
   is left alone.
-- **Busy means the repo has uncommitted changes ClaudeBot didn't make.** An
-  open but idle Claude session doesn't count (Josh nearly always has some
-  open, and he micro-commits). Detecting other Claude processes is dropped.
+- **Busy means a Claude session is actively working in that repo**: a
+  session other than ClaudeBot's own has written to its transcript under
+  `~/.claude/projects/<that repo's folder>/` in the last 2 minutes. An open
+  but idle session doesn't count (Josh nearly always has some open).
+- **Leftover uncommitted changes get a checkpoint commit first** when the
+  repo isn't busy (Josh micro-commits anyway): a separate commit of the
+  *tracked* modified files only ("chore: checkpoint uncommitted work before
+  ClaudeBot task", listing them), then ClaudeBot's change in its own commit.
+  Untracked files are never committed or edited by ClaudeBot: they may hold
+  secrets (e.g. `convose-web/loadtest/accounts.json`).
