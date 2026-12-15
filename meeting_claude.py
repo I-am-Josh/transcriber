@@ -89,6 +89,8 @@ class Look(NamedTuple):
 
 KEYS = {"say", "takeaways", "brain_update", "could_do", "task"}
 FENCE = re.compile(r"^```[a-zA-Z]*\s*(.*?)\s*```$", re.DOTALL)
+KEY = re.compile(r'"(?:say|takeaways|brain_update|could_do|task)"\s*:')
+SAY = re.compile(r'"say"\s*:\s*("(?:[^"\\\n]|\\.)*")')
 
 
 def _text(value) -> str | None:
@@ -120,15 +122,28 @@ def _object_in(text: str) -> dict | None:
     return None
 
 
+def _salvaged(text: str) -> Look | None:
+    """A look whose JSON doesn't parse: only its "say" string, if that much is readable."""
+    print(f"[claude] malformed look: {text!r}", flush=True)
+    found = SAY.search(text)
+    try:
+        say = _text(json.loads(found.group(1))) if found else None
+    except ValueError:
+        say = None
+    return Look(say, None, None, None, None) if say else None
+
+
 def parse_look(result: str | None, addressed: bool) -> Look | None:
-    """What Claude's look says, or None for nothing. Anything that isn't a
-    JSON object is taken as plain words to say."""
+    """What Claude's look says, or None for nothing. Text that isn't a JSON
+    object is taken as plain words to say, unless it looks like a broken one."""
     text = (result or "").strip()
     fenced = FENCE.match(text)
     if fenced:
         text = fenced.group(1)
     data = _object_in(text)
     if data is None:
+        if text.startswith("{") or KEY.search(text):
+            return _salvaged(text)
         say = _text(text)
         return Look(say, None, None, None, None) if say else None
     say, takeaways, brain, could_do, task = (

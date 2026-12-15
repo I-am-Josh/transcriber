@@ -64,8 +64,21 @@ def test_prose_becomes_a_say_line():
     assert mc.parse_look("The gate waits 3 s.", addressed=True) == mc.Look("The gate waits 3 s.", None, None, None, None)
 
 
-def test_malformed_json_is_said_not_crashed_on():
-    assert mc.parse_look('{"say": "Hi"', addressed=False).say == '{"say": "Hi"'
+@pytest.mark.parametrize("text", [
+    '{"say": "Hi", "takeaways": }', '```json\n{"say": "Hi",}\n```', '{"say": "Hi"',
+    'Here: {"say": "Hi", "task": oops}',
+])
+def test_malformed_look_keeps_only_its_say(text):
+    assert mc.parse_look(text, addressed=False) == mc.Look("Hi", None, None, None, None)
+
+
+@pytest.mark.parametrize("text", ['{"takeaways": "x",}', '{"say": nope}', "{not json at all", '"could_do": 1'])
+def test_malformed_look_without_a_say_is_nothing(text, capsys):
+    assert mc.parse_look(text, addressed=False) is None
+    assert "malformed" in capsys.readouterr().out
+
+
+def test_other_malformed_json_is_said_not_crashed_on():
     assert mc.parse_look("[1, 2]", addressed=False).say == "[1, 2]"
 
 
