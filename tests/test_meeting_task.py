@@ -121,6 +121,7 @@ def test_settings_file_registers_the_hook_and_is_removed_after(fake_run, calls):
     assert entry["matcher"] == "Edit|Write|NotebookEdit|Bash"
     [hook] = entry["hooks"]
     assert hook["type"] == "command"
+    assert hook["timeout"] == 120
     transcriber = Path(mt.__file__).resolve().parent
     assert str(transcriber / ".venv/bin/python") in hook["command"]
     assert str(transcriber / "claudebot_hook.py") in hook["command"]

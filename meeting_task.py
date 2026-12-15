@@ -1,9 +1,14 @@
 """ClaudeBot doing a task it was asked for in the meeting: a code change, in
 its own `claude -p` session on its own thread, so the looks keep going.
 
-Every Edit, Write and git commit it makes goes through claudebot_hook.py
+Every Edit, Write and Bash call it makes goes through claudebot_hook.py
 (a PreToolUse hook), which refuses when another Claude session is working in
 the repo and checkpoints leftover changes before ClaudeBot's first one.
+
+The hook fails closed when it crashes or can't load its guard (exit 2), but
+Claude Code lets the call through when the hook can't run at all (the venv's
+python is missing) or runs past HOOK_TIMEOUT (say a slow pre-commit hook
+during the checkpoint commit). HOOK_TIMEOUT is generous to make the latter rare.
 """
 import json
 import os
@@ -18,6 +23,7 @@ from pathlib import Path
 from meeting_claude import FOLDER, MODEL, find_claude
 
 TIMEOUT = 900  # seconds
+HOOK_TIMEOUT = 120  # seconds for one guard check, checkpoint commit included
 CONTEXT_LINES = 40  # of the transcript, sent with the request
 TRANSCRIBER = Path(__file__).resolve().parent
 HOOK = f"{shlex.quote(str(TRANSCRIBER / '.venv/bin/python'))} {shlex.quote(str(TRANSCRIBER / 'claudebot_hook.py'))}"
@@ -95,7 +101,7 @@ def task_command(claude: str, settings_path: Path) -> list[str]:
 def hook_settings() -> dict:
     return {"hooks": {"PreToolUse": [{
         "matcher": "Edit|Write|NotebookEdit|Bash",
-        "hooks": [{"type": "command", "command": HOOK}],
+        "hooks": [{"type": "command", "command": HOOK, "timeout": HOOK_TIMEOUT}],
     }]}}
 
 
