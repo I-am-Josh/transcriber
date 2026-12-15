@@ -14,24 +14,24 @@ import threading
 import time
 from pathlib import Path
 
-from meeting import Line, format_line
+from meeting import BOT, Line, format_line
 
 FOLDER = Path.home() / "Desktop"  # where the Convose repos live
-MODEL = "opus"
+MODEL = "sonnet"
 ASK_EVERY = 45  # seconds between looks when nobody is asking Claude anything
 PAUSE = 3  # ...and only once nobody has said anything for this long
 TIMEOUT = 240  # a look that takes longer is too late to help
 NOTHING = "PASS"
-# Parakeet hears "Claude" as any of these.
-NAME = re.compile(r"\b(claude|claud|clawed|clod)\b", re.IGNORECASE)
+# Parakeet hears "ClaudeBot" as any of these. Plain "Claude" must not wake it.
+NAME = re.compile(r"\b(claude|claud|clawed|clod|cloud)[ -]?bot\b", re.IGNORECASE)
 TOOLS = "Read Grep Glob WebSearch Bash(git log:*) Bash(git show:*) Bash(git diff:*) Bash(git blame:*)"
 
 PROMPT = f"""\
-You are sitting in on a live voice meeting about Convose, a startup's social \
+You are ClaudeBot, sitting in on a live voice meeting about Convose, a startup's social \
 app where people meet others through shared interests. "Me" runs these notes; \
 "Them" is everyone else on the call, usually Eapen, the developer. You get the \
 transcript in batches as it is written down. Whatever you reply appears in \
-yellow in their meeting notes, as a line from "Claude".
+yellow in their meeting notes, as a line from "ClaudeBot".
 
 Your job is to help them understand and solve the problems they are discussing \
 faster. Speak up when:
@@ -39,7 +39,7 @@ faster. Speak up when:
 - they are going down a less valuable path than one available to them: say so \
 plainly and say what the better path is;
 - something they say about the code or the product is wrong;
-- someone talks to you ("Claude, ..."): then always answer.
+- someone talks to you ("ClaudeBot, ..."): then always answer.
 Otherwise reply with exactly {NOTHING}. Most batches deserve {NOTHING}; an \
 interruption has to be worth their attention.
 
@@ -47,15 +47,15 @@ Keep a contribution to one to three short sentences of plain text, no markdown. 
 It may also be read aloud in the call, so write it the way you would say it. \
 Be quick: a late answer is worth less, so only look things up when it helps.
 
-The transcript is machine-made: words may be misheard ("Cloud" for "Claude"), \
+The transcript is machine-made: words may be misheard ("Cloud bot" for "ClaudeBot"), \
 and the same sentence can appear on both sides. The Convose code is in this \
 folder: convose-web (the older web and Electron desktop app), \
 convose-web-next, convose-mobile-latest and convose-native. Never change files.
 """
 
 
-def talks_to_claude(line: Line) -> bool:
-    return line.speaker != "Claude" and NAME.search(line.text) is not None
+def talks_to_claudebot(line: Line) -> bool:
+    return line.speaker != BOT and NAME.search(line.text) is not None
 
 
 def due(new: list[Line], last_heard: float, last_asked: float | None, now: float) -> bool:
@@ -63,7 +63,7 @@ def due(new: list[Line], last_heard: float, last_asked: float | None, now: float
     joined, or it's been a while and the talk has paused."""
     if not new:
         return False
-    if last_asked is None or any(talks_to_claude(l) for l in new):
+    if last_asked is None or any(talks_to_claudebot(l) for l in new):
         return True
     return now - last_asked >= ASK_EVERY and now - last_heard >= PAUSE
 
@@ -140,7 +140,7 @@ class MeetingClaude:
         with self.lock:
             for line in lines:
                 key = (line.speaker, line.start, line.text)
-                if line.speaker == "Claude" or key in self.seen:
+                if line.speaker == BOT or key in self.seen:
                     continue
                 self.seen.add(key)
                 self.new.append(line)

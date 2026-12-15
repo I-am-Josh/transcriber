@@ -1,8 +1,10 @@
 import json
 import subprocess
 
+import pytest
+
 import meeting_claude as mc
-from meeting import Line
+from meeting import BOT, Line
 
 
 def line(text, start=0.0, speaker="Them"):
@@ -18,16 +20,25 @@ def test_due_at_once_after_joining():
 
 
 def test_due_at_once_when_spoken_to():
-    assert mc.due([line("Claude, what does the gate do?")], 99.9, 99, 100)
+    assert mc.due([line("ClaudeBot, what does the gate do?")], 99.9, 99, 100)
 
 
-def test_misheard_name_still_counts():
-    assert mc.talks_to_claude(line("Hey clawed, can you check"))
+@pytest.mark.parametrize("text", ["ClaudeBot, check this", "hey claude bot can you", "Clawed bot?", "cloud bot, look", "clod-bot please"])
+def test_claudebot_wakes_it(text):
+    assert mc.talks_to_claudebot(line(text))
 
 
-def test_cloud_alone_does_not_count():
-    """Cloud is a word they use about servers too."""
-    assert not mc.talks_to_claude(line("it runs in the cloud"))
+@pytest.mark.parametrize("text", ["Claude, what does the gate do?", "we use Claude Code", "the bot is slow", "it runs in the cloud"])
+def test_plain_claude_or_bot_does_not(text):
+    assert not mc.talks_to_claudebot(line(text))
+
+
+def test_its_own_lines_never_wake_it():
+    assert not mc.talks_to_claudebot(line("ClaudeBot here", speaker=BOT))
+
+
+def test_runs_on_sonnet():
+    assert "sonnet" in mc.command("claude", None)
 
 
 def test_waits_between_looks():
@@ -117,7 +128,7 @@ def test_a_line_heard_twice_is_sent_once():
 def test_its_own_lines_are_not_sent_back():
     calls = []
     claude, *_ = make(["PASS"], calls)
-    claude.hear([line("hello", 1), line("I said this", 2, "Claude")])
+    claude.hear([line("hello", 1), line("I said this", 2, BOT)])
     claude.step()
     assert "I said this" not in calls[0][1]
 
@@ -128,7 +139,7 @@ def test_a_failed_look_says_so_and_the_next_one_clears_it():
     claude.hear([line("hello", 1)])
     claude.step()
     assert "couldn't answer" in statuses[-1]
-    claude.hear([line("Claude?", 2)])
+    claude.hear([line("ClaudeBot?", 2)])
     claude.step()
     assert statuses[-1] == "listening"
 

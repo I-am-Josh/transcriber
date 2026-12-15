@@ -7,6 +7,7 @@ import numpy as np
 
 import dictate
 from dictate import FLUSH, FLUSHED, Meeting
+from meeting import BOT
 from speech import SAMPLE_RATE, Utterance
 
 T0 = 1_700_000_000.0
@@ -365,9 +366,9 @@ def test_invited_claude_catches_up_and_its_lines_are_written_down(monkeypatch):
     assert meeting.dictation.events.get_nowait() == "meeting"
     new = meeting.write_down(None, "")
     meeting.show_lines(new)
-    assert [l.speaker for l in window.inserted] == ["Claude"]
-    assert [l.speaker for l in meeting.transcript.lines] == ["Them", "Claude"]
-    assert claude.heard[-1].speaker == "Claude"  # it's told, and MeetingClaude skips its own
+    assert [l.speaker for l in window.inserted] == [BOT]
+    assert [l.speaker for l in meeting.transcript.lines] == ["Them", BOT]
+    assert claude.heard[-1].speaker == BOT  # it's told, and MeetingClaude skips its own
 
     meeting.toggle_claude()
     assert claude.stopped and meeting.claude is None and window.claude is None
@@ -387,7 +388,7 @@ def test_claude_voice_in_the_call_is_spoken_and_not_written_down_twice(monkeypat
     meeting.write_down(heard, "The watchdog only exempts bots so check the sender first.")
     meeting.write_down(Utterance("Them", 112.0, 113.0, None), "Okay, checking the sender now.")
     assert [(l.speaker, l.text) for l in meeting.transcript.lines] == [
-        ("Claude", "The watchdog only exempts bots, so check the sender first."),
+        (BOT, "The watchdog only exempts bots, so check the sender first."),
         ("Them", "Okay, checking the sender now."),
     ]
 
@@ -400,4 +401,4 @@ def test_without_a_tab_nothing_is_dropped(monkeypatch):
     meeting.claude.say("The watchdog only exempts bots, so check the sender first.")
     meeting.pending = 1
     meeting.write_down(Utterance("Them", 105.0, 109.0, None), "The watchdog only exempts bots so check the sender first.")
-    assert [l.speaker for l in meeting.transcript.lines] == ["Claude", "Them"]  # Eapen reading it out
+    assert [l.speaker for l in meeting.transcript.lines] == [BOT, "Them"]  # Eapen reading it out

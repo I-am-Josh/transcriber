@@ -11,7 +11,7 @@ import AppKit
 import objc
 import Quartz
 
-from meeting import Line, default_file_name, format_line
+from meeting import BOT, Line, default_file_name, format_line
 
 PAD = 18  # around the transcript, like the dictation box
 FOLLOW_SLACK = 20  # pt from the end that still counts as "at the bottom"
@@ -126,7 +126,7 @@ class MeetingWindow:
         # followed by a tab), and wrapped lines start under them too.
         indent = (
             AppKit.NSAttributedString.alloc()
-            .initWithString_attributes_("[00:00] Claude: ", {AppKit.NSFontAttributeName: font})
+            .initWithString_attributes_("[00:00] ClaudeBot: ", {AppKit.NSFontAttributeName: font})
             .size()
             .width
         )
@@ -154,7 +154,7 @@ class MeetingWindow:
         view.addSubview_(self.status)
 
         self.claude_button = AppKit.NSButton.buttonWithTitle_target_action_(
-            "Invite Claude", self.delegate, "claudeClicked:"
+            "Invite ClaudeBot", self.delegate, "claudeClicked:"
         )
         self.claude_button.setHidden_(on_claude is None)
         view.addSubview_(self.claude_button)
@@ -210,7 +210,7 @@ class MeetingWindow:
 
         paragraph = AppKit.NSAttributedString.alloc().initWithString_attributes_(
             format_line(line, tab=True) + "\n",
-            self.claude_attributes if line.speaker == "Claude" else self.attributes,
+            self.claude_attributes if line.speaker == BOT else self.attributes,
         )
         offset = sum(self.lengths[:index])
         # NSTextView moves the selection along by itself when text goes in before it.
@@ -251,7 +251,7 @@ class MeetingWindow:
     def set_claude(self, state: str | None, voice: bool = False) -> None:
         """None: not invited. "listening" or "thinking", or a problem to show.
         `voice`: a bot tab in the call is speaking its lines."""
-        self.claude_button.setTitle_("Invite Claude" if state is None else "Dismiss Claude")
+        self.claude_button.setTitle_("Invite ClaudeBot" if state is None else "Dismiss ClaudeBot")
         text = CLAUDE_STATES.get(state, state or "")
         self.claude_label.setStringValue_(text + " · voice on" if voice and state in CLAUDE_STATES else text)
         self.claude_label.setHidden_(state is None)
@@ -378,7 +378,7 @@ if __name__ == "__main__":
         if n % 7 == 6:  # an older line turning up late goes in at the top
             line, index = Line("Me", started.timestamp() - 60, started.timestamp() - 58, f"(late) line {n}"), 0
         elif invited and n % 5 == 4:
-            line, index = Line("Claude", now, now, f"line {n}: the release notes can wait; the numbers can't."), n
+            line, index = Line(BOT, now, now, f"line {n}: the release notes can wait; the numbers can't."), n
         else:
             text = f"line {n}: " + " ".join(words[: 4 + n * 3 % len(words)])
             line, index = Line(("Me", "Them")[n % 2], now, now + 2, text), n

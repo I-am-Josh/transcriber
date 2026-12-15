@@ -31,7 +31,7 @@ from parakeet_mlx import from_pretrained
 from parakeet_mlx.audio import get_logmel
 from PyObjCTools import AppHelper
 
-from meeting import Line, SilenceWatch, Transcript, default_file_name, is_claude_voice
+from meeting import BOT, Line, SilenceWatch, Transcript, default_file_name, is_claude_voice
 from meeting_claude import MeetingClaude
 from meeting_voice import Voice
 from meeting_window import MeetingWindow
@@ -879,7 +879,7 @@ class Meeting:
     # Claude's thread
     def claude_says(self, text):
         now = time.time()
-        line = Line("Claude", now, now, text)
+        line = Line(BOT, now, now, text)
         voice = self.dictation.voice
         with self.lock:
             self.claude_said.append(line)

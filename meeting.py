@@ -18,8 +18,12 @@ ECHO_MIN_WORDS = 3
 SILENCE_WARN_SECONDS = 60
 
 
+# The speaker label of the meeting helper (Claude Code, invited into the notes).
+BOT = "ClaudeBot"
+
+
 class Line(NamedTuple):
-    speaker: str  # "Me", "Them", or "Claude" (invited into the notes)
+    speaker: str  # "Me", "Them", or BOT (invited into the notes)
     start: float  # Unix time
     end: float
     text: str
