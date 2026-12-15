@@ -71,7 +71,9 @@ last two minutes, it holds off and says so. Before its first change it commits
 any leftover changes to tracked files on their own as a checkpoint. Only one
 task runs at a time. If you dismiss ClaudeBot while a task runs, the task
 finishes and its report is written in the notes, but not spoken.
-Tasks only start when Josh asks by name on his own mic ("Me"); if someone else
+Tasks only start when Josh asks by name on his own mic ("Me"), or answers
+ClaudeBot within 30 seconds of it speaking ("Okay, do that") without saying its
+name again; that answer also gets ClaudeBot to look at once. If someone else
 on the call asks, ClaudeBot answers but says Josh has to ask, and notes it as a
 "Could do".
 

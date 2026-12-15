@@ -284,3 +284,52 @@ def test_the_prompt_tells_claudebot_about_its_own_code_and_voice():
     assert "meeting_voice.py" in mc.PROMPT
     assert "Puck" in mc.PROMPT and "Heart" in mc.PROMPT and "Voice menu" in mc.PROMPT
     assert "convose-native and transcriber" in mc.PROMPT
+
+
+def test_josh_answering_soon_after_claudebot_spoke_is_due_at_once():
+    follow_up = line("Okay, do it", start=110, speaker="Me")
+    assert mc.due([follow_up], 110, 105, 110.5, last_said=100)
+    assert not mc.due([follow_up], 110, 105, 110.5, last_said=None)
+    late = line("Okay, do it", start=100 + mc.FOLLOW_UP + 1, speaker="Me")
+    assert not mc.due([late], late.start, late.start - 5, late.start + 0.5, last_said=100)
+    them = line("Okay, do it", start=110, speaker="Them")
+    assert not mc.due([them], 110, 105, 110.5, last_said=100)
+
+
+def follow_up_after_a_say(seconds, speaker):
+    """ClaudeBot answers Josh by name, then `speaker` says something `seconds` later
+    without its name. Returns (calls, tasks, posted, clock, claude)."""
+    calls, tasks, posted, clock = [], [], [], Clock()
+    run = fake_claude([json.dumps({"say": "Yes, that works."}),
+                       json.dumps({"say": "On it.", "task": "add an instant filler"})], calls)
+    claude = mc.MeetingClaude(lambda t: None, lambda t: None, post=lambda l, t: posted.append((l, t)),
+                              start_task=tasks.append, run=run, clock=clock, claude="claude")
+    claude.hear([line("ClaudeBot, can you answer quicker?", start=clock.now, speaker="Me")])
+    claude.step()
+    clock.now += seconds
+    claude.hear([line("Okay, so you can directly make that change.", start=clock.now, speaker=speaker)])
+    claude.step()
+    return calls, tasks, posted, clock, claude
+
+
+def test_josh_answering_10s_after_a_say_is_talking_to_claudebot():
+    calls, tasks, posted, *_ = follow_up_after_a_say(10, "Me")
+    assert len(calls) == 2  # looked at once, without waiting for the usual 45 s
+    assert tasks == ["add an instant filler"]
+
+
+def test_josh_speaking_45s_after_a_say_is_not():
+    calls, tasks, posted, clock, claude = follow_up_after_a_say(45, "Me")
+    clock.now += mc.PAUSE
+    claude.step()
+    assert len(calls) == 2
+    assert tasks == [] and posted == [("Could do:", "add an instant filler")]
+
+
+def test_them_answering_soon_after_a_say_is_not():
+    calls, tasks, posted, clock, claude = follow_up_after_a_say(10, "Them")
+    assert len(calls) == 1  # not looked at at once
+    clock.now += mc.ASK_EVERY
+    claude.step()
+    assert len(calls) == 2
+    assert tasks == [] and posted == [("Could do:", "add an instant filler")]

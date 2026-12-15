@@ -21,6 +21,7 @@ FOLDER = Path.home() / "Desktop"  # where the Convose repos live
 MODEL = "sonnet"
 ASK_EVERY = 45  # seconds between looks when nobody is asking Claude anything
 PAUSE = 3  # ...and only once nobody has said anything for this long
+FOLLOW_UP = 30  # seconds after ClaudeBot speaks in which Josh's next words are to it
 TIMEOUT = 240  # a look that takes longer is too late to help
 NOTHING = "PASS"
 # Parakeet hears "ClaudeBot" as any of these. Plain "Claude" must not wake it.
@@ -40,7 +41,9 @@ faster. Speak up when:
 - they are going down a less valuable path than one available to them: say so \
 plainly and say what the better path is;
 - something they say about the code or the product is wrong;
-- someone talks to you ("ClaudeBot, ..."): then always answer.
+- someone talks to you ("ClaudeBot, ..."): then always answer. When Josh ("Me") \
+speaks within {FOLLOW_UP} seconds after you said something, he is answering you, even \
+without your name: answer him too.
 Otherwise reply with exactly {NOTHING}. Most batches deserve {NOTHING}; an \
 interruption has to be worth their attention.
 
@@ -55,7 +58,8 @@ meeting, as short plain text.
 preferences and how they understand the project, worth remembering for later.
 - "could_do": things you could do or suggest that nobody asked for.
 - "task": a concrete change Josh asked you to make. Only Josh ("Me") can ask for \
-changes, and only when he addressed you by name ("ClaudeBot, ..."); otherwise null. \
+changes, and only when he addressed you by name ("ClaudeBot, ...") or answered you \
+within {FOLLOW_UP} seconds of your last "say"; otherwise null. \
 If someone else ("Them") asks for a change, say in "say" that Josh has to ask.
 Be quick: a late answer is worth less, so only look things up when it helps.
 
@@ -84,12 +88,24 @@ def talks_to_claudebot(line: Line) -> bool:
     return line.speaker != BOT and NAME.search(line.text) is not None
 
 
-def due(new: list[Line], last_heard: float, last_asked: float | None, now: float) -> bool:
-    """Time for Claude to look at `new`: someone spoke to it, it has just
-    joined, or it's been a while and the talk has paused."""
+def answers_claudebot(line: Line, last_said: float | None) -> bool:
+    """Josh ("Me") speaking within FOLLOW_UP seconds after ClaudeBot last said
+    something: he's answering it, name or not. Others never count this way."""
+    return (line.speaker == "Me" and last_said is not None
+            and 0 <= line.start - last_said <= FOLLOW_UP)
+
+
+def addressed_to_claudebot(line: Line, last_said: float | None = None) -> bool:
+    return talks_to_claudebot(line) or answers_claudebot(line, last_said)
+
+
+def due(new: list[Line], last_heard: float, last_asked: float | None, now: float,
+        last_said: float | None = None) -> bool:
+    """Time for Claude to look at `new`: someone spoke to it (or Josh answered
+    it), it has just joined, or it's been a while and the talk has paused."""
     if not new:
         return False
-    if last_asked is None or any(talks_to_claudebot(l) for l in new):
+    if last_asked is None or any(addressed_to_claudebot(l, last_said) for l in new):
         return True
     return now - last_asked >= ASK_EVERY and now - last_heard >= PAUSE
 
@@ -218,6 +234,7 @@ class MeetingClaude:
         self.seen: set[tuple] = set()
         self.last_heard = 0.0
         self.last_asked: float | None = None  # None until its first look
+        self.last_said: float | None = None  # when it last said a "say" line
         self.session: str | None = None
         self.problem: str | None = None  # why the last look failed
         self.stopped = threading.Event()
@@ -251,19 +268,20 @@ class MeetingClaude:
 
     def step(self):
         with self.lock:
-            if not due(self.new, self.last_heard, self.last_asked, self.clock()):
+            if not due(self.new, self.last_heard, self.last_asked, self.clock(), self.last_said):
                 return
             batch, self.new = sorted(self.new, key=lambda l: l.start), []
         self.status("thinking")
         self.problem = None
         # Only Josh's own mic can start a task; others' requests are only answered.
-        addressed = any(l.speaker == "Me" and talks_to_claudebot(l) for l in batch)
+        addressed = any(l.speaker == "Me" and addressed_to_claudebot(l, self.last_said) for l in batch)
         look = self.ask(batch, addressed)
         self.last_asked = self.clock()
         if self.stopped.is_set():
             return
         if look:
             if look.say:
+                self.last_said = self.clock()
                 self.say(look.say)
             for label, text in (
                 ("Takeaways:", look.takeaways),
