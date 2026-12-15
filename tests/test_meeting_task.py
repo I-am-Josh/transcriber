@@ -232,3 +232,19 @@ def test_prompt_says_to_change_files_with_edit_and_write_and_run_cra_tests_once(
     prompt = mt.task_prompt("x", "")
     assert "Edit or Write" in prompt and "never use shell" in prompt
     assert "CI=true npm test -- <path>" in prompt
+
+
+def test_a_second_runner_waits_for_the_first_runners_task(slow_run, fake_run, calls):
+    first_said, second_said = [], []
+    first = mt.TaskRunner(first_said.append, run=slow_run, claude="claude", late_say=first_said.append)
+    second = runner(second_said, fake_run)
+    assert first.start("a", "")
+    first.stop()  # dismissed: its task keeps running
+    assert not second.start("b", "")
+    assert second_said == ["I'm still on the last task."] and calls == []
+    slow_run.release.set()
+    first.join()
+    assert first_said == ["Done."]
+    assert second.start("b", "")
+    second.join()
+    assert len(calls) == 1

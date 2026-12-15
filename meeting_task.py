@@ -112,7 +112,14 @@ def task_prompt(request: str, transcript: str) -> str:
 
 class TaskRunner:
     """One task at a time, each on its own thread. `say(text)` is called from that
-    thread. After `stop()` the report goes to `late_say(text)` instead (if given)."""
+    thread. After `stop()` the report goes to `late_say(text)` instead (if given).
+
+    One at a time across every runner too: a task left running by a dismissed
+    ClaudeBot or an ended meeting holds off the next invitation's, so two never
+    work (and checkpoint each other's changes) at once."""
+
+    _all_lock = threading.Lock()
+    _running: threading.Thread | None = None  # the newest task of any runner
 
     def __init__(self, say, run=subprocess.run, claude=None, late_say=None):
         self._say = say
@@ -131,14 +138,14 @@ class TaskRunner:
         if self.claude is None:
             self.say("Claude Code isn't installed, so I can't do tasks.")
             return False
-        with self.lock:
-            if self.thread is not None and self.thread.is_alive():
-                running = True
-            else:
-                running = False
+        with TaskRunner._all_lock, self.lock:
+            last = TaskRunner._running
+            running = last is not None and last.is_alive()
+            if not running:
                 settings = self._write_settings()
                 self.thread = threading.Thread(
                     target=self._work, args=(request, transcript, settings), daemon=True)
+                TaskRunner._running = self.thread
                 self.thread.start()
         if running:
             self.say(STILL_BUSY)

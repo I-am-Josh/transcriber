@@ -457,6 +457,22 @@ def test_task_gets_the_transcript_and_a_fresh_runner_each_invitation(monkeypatch
     assert len(FakeRunner.made) == 2 and FakeRunner.made[1] is not FakeRunner.made[0]
 
 
+def test_a_dismissed_claudebots_task_request_is_ignored(monkeypatch):
+    monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
+    monkeypatch.setattr(dictate, "TaskRunner", FakeRunner)
+    FakeRunner.made = []
+    meeting = Meeting(FakeDictation(), FakeWindow())
+    meeting.toggle_claude()
+    old = meeting.claude
+    meeting.toggle_claude()
+    old.start_task("fix the badge")  # its last look, finishing after Dismiss
+    meeting.toggle_claude()
+    old.start_task("fix the badge")
+    assert all(r.started == [] for r in FakeRunner.made)
+    meeting.claude.start_task("fix the badge")
+    assert [len(r.started) for r in FakeRunner.made] == [0, 1]
+
+
 def test_task_report_is_spoken_while_invited_and_only_written_after_dismiss(monkeypatch):
     monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
     monkeypatch.setattr(dictate, "TaskRunner", FakeRunner)

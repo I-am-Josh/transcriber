@@ -875,11 +875,11 @@ class Meeting:
             return
         self.dictation.voice.start()
         self.dictation.voice.load()
-        self.tasks = TaskRunner(say=self.claude_says, late_say=self.claude_notes)
+        tasks = self.tasks = TaskRunner(say=self.claude_says, late_say=self.claude_notes)
         claude = MeetingClaude(
             say=self.claude_says,
             post=self.claudebot_posts,
-            start_task=self.start_task,
+            start_task=lambda request: self.start_task(claude, tasks, request),
             status=lambda text: self.dictation.ui(self.show_claude, claude, text),
         )
         self.claude = claude
@@ -912,11 +912,15 @@ class Meeting:
         self.claude_notes(message)
         self.dictation.voice.post(message)
 
-    # Claude's thread: it was asked by name to do something
-    def start_task(self, request):
+    # Claude's thread: it was asked by name to do something. A dismissed
+    # ClaudeBot's last look may still ask; it's ignored.
+    def start_task(self, claude, tasks, request):
+        if claude is not self.claude or self.ended:
+            print(f"[task] ignored, ClaudeBot was dismissed: {request}", flush=True)
+            return
         with self.lock:
             transcript = "\n".join(format_line(line) for line in self.transcript.lines)
-        self.tasks.start(request, transcript)
+        tasks.start(request, transcript)
 
     # Main thread
     def show_claude(self, claude, state):
