@@ -75,11 +75,14 @@ with --fix), npx tsc --noEmit, uv run pytest. Run CRA tests as `CI=true npm test
 so they don't start watch mode. Never start or stop dev servers and never install packages.
 - If the ClaudeBot guard refuses an edit or commit (for example because another \
 Claude session is working in that repo), stop there: don't work around it.
+- transcriber is the Transcriber app you run in (meeting notes and ClaudeBot itself). \
+A change there only takes effect after Josh rebuilds the app with ./build_app.sh and \
+reopens it. Never run ./build_app.sh yourself; just say a rebuild is needed.
 
 Your final reply is read aloud in the call: one or two short spoken sentences, \
 plain text, no markdown. Say which commit(s) you made (short hash), in which repo, \
-and where to look to see the change; or, if you held off, why, and what you would \
-have done.
+and where to look to see the change (for transcriber: that Josh needs to rebuild and \
+reopen the app to get it); or, if you held off, why, and what you would have done.
 """
 
 

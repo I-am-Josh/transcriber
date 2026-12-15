@@ -269,3 +269,18 @@ def test_only_them_addressing_in_a_mixed_batch_starts_no_task():
 
 def test_the_prompt_says_only_josh_can_ask_for_changes():
     assert "Josh has to ask" in mc.PROMPT
+
+
+def test_the_prompt_says_changes_go_through_a_task():
+    assert "Never change files" not in mc.PROMPT
+    assert '"task"' in mc.PROMPT
+    assert "separate ClaudeBot session" in mc.PROMPT
+    assert "commits" in mc.PROMPT
+    assert "never tell Josh you can't make a change" in mc.PROMPT
+
+
+def test_the_prompt_tells_claudebot_about_its_own_code_and_voice():
+    assert "Transcriber" in mc.PROMPT and "~/Desktop/transcriber" in mc.PROMPT
+    assert "meeting_voice.py" in mc.PROMPT
+    assert "Puck" in mc.PROMPT and "Heart" in mc.PROMPT and "Voice menu" in mc.PROMPT
+    assert "convose-native and transcriber" in mc.PROMPT
