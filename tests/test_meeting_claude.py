@@ -79,6 +79,11 @@ def test_json_inside_a_chatty_reply_is_found():
     assert mc.parse_look("Use {braces} like so.", addressed=False).say == "Use {braces} like so."
 
 
+@pytest.mark.parametrize("text", ["Run {} to start.", 'Here: {"foo": 1} and that is all.'])
+def test_braces_without_look_keys_stay_spoken(text):
+    assert mc.parse_look(text, addressed=False).say == text
+
+
 def test_unasked_task_joins_an_existing_idea():
     look = mc.parse_look('{"could_do": "fix label", "task": "rename it"}', addressed=False)
     assert look.could_do == "fix label rename it" and look.task is None

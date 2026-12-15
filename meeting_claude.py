@@ -87,6 +87,7 @@ class Look(NamedTuple):
     task: str | None
 
 
+KEYS = {"say", "takeaways", "brain_update", "could_do", "task"}
 FENCE = re.compile(r"^```[a-zA-Z]*\s*(.*?)\s*```$", re.DOTALL)
 
 
@@ -100,14 +101,21 @@ def _text(value) -> str | None:
 
 
 def _object_in(text: str) -> dict | None:
-    """The first JSON object in `text`, even with chatter around it."""
+    """The look's JSON object: the whole text, or else the first object with
+    one of the look's keys inside chatter."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = None
+    if isinstance(data, dict):
+        return data
     decoder = json.JSONDecoder()
     for start in (i for i, c in enumerate(text) if c == "{"):
         try:
             data, _ = decoder.raw_decode(text, start)
         except ValueError:
             continue
-        if isinstance(data, dict):
+        if isinstance(data, dict) and KEYS & data.keys():
             return data
     return None
 
