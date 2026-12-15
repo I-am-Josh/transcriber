@@ -18,9 +18,22 @@ class FakeDictation:
         self.events = queue.Queue()
         self.calls = []  # (method name, args) the meeting asked the main thread to run
         self.voice = FakeVoice()
+        self.dev_server = FakeDevServer()
 
     def ui(self, method, *args):
         self.calls.append((method.__name__, args))
+
+
+class FakeDevServer:
+    def __init__(self):
+        self.ensured = []
+        self.stops = 0
+
+    def ensure(self, status):
+        self.ensured.append(status)
+
+    def stop(self, wait=False):
+        self.stops += 1
 
 
 class FakeVoice:
@@ -488,3 +501,21 @@ def test_task_report_is_spoken_while_invited_and_only_written_after_dismiss(monk
     assert meeting.dictation.voice.said == ["Done, commit abc123."]  # not spoken again
     assert [l.text for l in meeting.claude_said] == ["Done, commit abc123.", "Done later, commit def456."]
     assert all(l.speaker == BOT for l in meeting.claude_said)
+
+
+def test_inviting_starts_the_dev_server_and_dismissing_or_ending_stops_it(monkeypatch):
+    monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
+    dictation = FakeDictation()
+    meeting = Meeting(dictation, FakeWindow())
+    meeting.toggle_claude()
+    assert len(dictation.dev_server.ensured) == 1 and dictation.dev_server.stops == 0
+    dictation.dev_server.ensured[0]("starting dev server…")
+    dictation.dev_server.ensured[0](None)
+    assert [args[1:] for name, args in dictation.calls if name == "show_claude"] == [
+        ("starting dev server…",), ("listening",)]
+    meeting.toggle_claude()
+    assert dictation.dev_server.stops == 1
+    meeting.thread = threading.Thread(target=lambda: None)
+    meeting.thread.start()
+    meeting.end()
+    assert dictation.dev_server.stops == 2

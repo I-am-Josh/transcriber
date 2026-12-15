@@ -32,6 +32,7 @@ from parakeet_mlx.audio import get_logmel
 from PyObjCTools import AppHelper
 
 from meeting import BOT, Line, format_line, SilenceWatch, Transcript, default_file_name, is_claude_voice
+from dev_server import DevServer
 from meeting_claude import MeetingClaude
 from meeting_task import TaskRunner
 from meeting_voice import VOICES, Voice
@@ -849,6 +850,7 @@ class Meeting:
         if self.claude is not None:
             self.claude.stop()
             self.tasks.stop()
+        self.dictation.dev_server.stop()
         self.system_audio.stop()
         self.raw.put(None)
         self.thread.join()
@@ -871,6 +873,7 @@ class Meeting:
             self.tasks.stop()  # a running task still writes its report in the notes
             self.claude = None
             self.dictation.voice.forget()
+            self.dictation.dev_server.stop()
             self.window.set_claude(None)
             return
         self.dictation.voice.start()
@@ -886,6 +889,9 @@ class Meeting:
         with self.lock:
             claude.hear(list(self.transcript.lines))  # it catches up on what's been said
         claude.start()
+        # None means the server is up: back to the plain "listening"
+        self.dictation.dev_server.ensure(
+            lambda text: self.dictation.ui(self.show_claude, claude, text or "listening"))
 
     # Claude's thread
     def claude_says(self, text):
@@ -978,6 +984,7 @@ class Dictation:
         self.idle_levels = collections.deque(maxlen=NOISE_SECONDS * SAMPLE_RATE // MIC_BLOCK)
         self.meeting = None  # set and cleared on the main thread; others take a copy once
         self.voice = Voice()  # Claude's, in the call; only answers while it's invited
+        self.dev_server = DevServer()  # convose-web's, for the voice tab; one per app
         self.notes_window = None  # made the first time it's needed, then reused
         # The worker can't write anything down: waiting for Accessibility, or stopped by an error.
         self.stuck = False
@@ -1382,9 +1389,11 @@ class Dictation:
     def should_quit(self):
         """Quitting during a meeting asks about its notes first."""
         if self.meeting is None:
+            self.dev_server.stop(wait=True)
             return AppKit.NSTerminateNow
         self.close_meeting()
         if self.meeting is None:  # closed straight away: nothing to save
+            self.dev_server.stop(wait=True)
             return AppKit.NSTerminateNow
         self.quitting = True
         return AppKit.NSTerminateLater

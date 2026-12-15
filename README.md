@@ -57,6 +57,10 @@ chat only, never spoken, starting with their label: **Takeaways:**,
 **Proposed brain update:** and **Could do:**. They also show in the notes.
 ClaudeBot's voice coming back from the call is not written down a second time.
 Without the tab, ClaudeBot stays text only.
+Inviting ClaudeBot also starts convose-web's dev server on port 3001 if nothing
+is listening there yet (`npm start` in `~/Desktop/convose-web`; its output goes
+to `~/Library/Logs/Transcriber-devserver.log`). Dismissing ClaudeBot, ending the
+meeting or quitting stops it, but only a server Transcriber started itself.
 
 **Tasks.** When you ask ClaudeBot by name to do something ("ClaudeBot, fix
 the badge colour"), it does it in its own Claude Code session while it keeps
