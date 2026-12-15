@@ -86,3 +86,38 @@ def check(path: Path, tool: str, state: dict, now: float, home: Path, git=run_gi
     if tool in FILE_TOOLS and not path.exists():
         created.append(str(path))  # ClaudeBot's own new file: it may edit it again
     return True, "ok"
+
+
+ADD_OPTIONS = ("-u", "--update", "-v", "--verbose")
+
+
+def check_add(repo_dir: Path, args: list[str], state: dict, now: float, home: Path,
+              git=run_git) -> tuple[bool, str]:
+    """(allowed, reason) for `git add <args>` run in repo_dir: only tracked files or ClaudeBot's own."""
+    allowed, reason = check(repo_dir, "Bash", state, now, home, git)
+    if not allowed:
+        return allowed, reason
+    repo_dir = Path(repo_dir).resolve()
+    options, paths = [], []
+    for i, arg in enumerate(args):
+        if arg == "--":
+            paths += args[i + 1:]
+            break
+        (options if arg.startswith("-") else paths).append(arg)
+    for option in options:
+        if option not in ADD_OPTIONS:
+            return False, f"`git add {option}` could stage files ClaudeBot didn't create; add files by name"
+    if "-u" in options or "--update" in options:
+        return True, "ok"  # stages tracked files only
+    created = state.get("created", [])
+    for raw in paths:
+        if any(c in raw for c in "*?[:"):
+            return False, f"`git add {raw}` is a pattern; add files by name"
+        path = (repo_dir / Path(raw).expanduser()).resolve()
+        if path.is_dir():
+            return False, f"`git add {raw}` adds a whole folder, untracked files too; add files by name"
+        if str(path) in created:
+            continue
+        if git(repo_dir, "ls-files", "--error-unmatch", "--", str(path)).returncode != 0:
+            return False, f"{path} is untracked and ClaudeBot didn't create it; it never commits such files"
+    return True, "ok"

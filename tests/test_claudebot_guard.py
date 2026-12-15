@@ -237,3 +237,95 @@ def test_outside_a_repo_only_new_files_are_allowed(tmp_path, home):
     (tmp_path / "loose" / "notes.txt").write_text("mine\n")
     assert guard.check(tmp_path / "loose" / "notes.txt", "Edit", {}, NOW, home)[0] is False
     assert guard.check(tmp_path / "loose" / "new.txt", "Write", {}, NOW, home)[0]
+
+
+def bash(repo, home, command, cwd=None):
+    """The hook's decision for a Bash command: True when allowed."""
+    out = claudebot_hook.main(hook_input(cwd or repo, "Bash", command=command), home=home, now=NOW)
+    return out == ""
+
+
+COMMIT_WITH_HEREDOC = """git add a.txt && git commit -m "$(cat <<'EOF'
+fix: it's ClaudeBot's change; git add . && git commit -a
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+EOF
+)\""""
+
+
+@pytest.mark.parametrize("command", [
+    "git add -A && git commit -m x",
+    "cd {repo} && git add a.txt && git commit -m x",
+    "git add . ; git commit -m x",
+    "git -C {repo} commit -m x",
+    "git status\ngit commit -m x",
+    "true || git commit -m x",
+    COMMIT_WITH_HEREDOC,
+])
+def test_hook_checks_a_commit_anywhere_in_the_command(tmp_path, home, command):
+    repo = make_repo(tmp_path / "r", "main")  # on main and busy: every form must be refused
+    touch(guard.project_folder(repo, home) / "s.jsonl", mtime=NOW)
+    cwd = tmp_path if "{repo}" in command else repo
+    assert not bash(repo, home, command.replace("{repo}", str(repo)), cwd=cwd)
+
+
+def test_hook_allows_the_usual_commit_on_an_idle_branch(repo, home):
+    modify(repo / "a.txt")
+    assert bash(repo, home, COMMIT_WITH_HEREDOC)
+
+
+def test_git_c_targets_that_repo_not_the_cwd(tmp_path, repo, home):
+    other = make_repo(tmp_path / "other", "15/dec/26")
+    touch(guard.project_folder(other, home) / "s.jsonl", mtime=NOW)
+    assert bash(repo, home, f"git -C {repo} commit -m x", cwd=other)
+    assert not bash(repo, home, f"git -C {other} commit -m x", cwd=repo)
+
+
+@pytest.mark.parametrize("command", [
+    "git add -A", "git add --all", "git add .", "git add src", "git add -f a.txt",
+    "git add '*.txt'", "git add secrets.json", "git add a.txt secrets.json",
+    "git add -- secrets.json",
+])
+def test_git_add_refuses_untracked_or_sweeping_adds(repo, home, command):
+    (repo / "src").mkdir()
+    (repo / "src" / "x.txt").write_text("x")
+    (repo / "secrets.json").write_text("{}")
+    assert not bash(repo, home, command)
+
+
+@pytest.mark.parametrize("command", ["git add a.txt", "git add a.txt b.txt", "git add -u", "git add -u ."])
+def test_git_add_allows_tracked_files(repo, home, command):
+    (repo / "secrets.json").write_text("{}")
+    assert bash(repo, home, command)
+
+
+def test_git_add_allows_files_claudebot_created(repo, home):
+    write = hook_input(repo, "Write", file_path=str(repo / "new.txt"))
+    assert claudebot_hook.main(write, home=home, now=NOW) == ""
+    (repo / "new.txt").write_text("new\n")
+    assert bash(repo, home, "git add new.txt && git commit -m 'feat: new'")
+
+
+def test_git_add_is_refused_in_a_busy_repo(repo, home):
+    touch(guard.project_folder(repo, home) / "s.jsonl", mtime=NOW)
+    assert not bash(repo, home, "git add a.txt")
+
+
+@pytest.mark.parametrize("command", [
+    "echo \"$(git commit -m x)\"", "env git commit -m x", "git --git-dir=/x commit -m x",
+    "cd $REPO && git commit -m x", "git commit -m 'unclosed",
+])
+def test_unreadable_commits_are_refused(repo, home, command):
+    assert not bash(repo, home, command)
+
+
+def test_hook_fails_closed_when_the_guard_cannot_load(tmp_path):
+    lonely = tmp_path / "lonely"
+    lonely.mkdir()
+    (lonely / "claudebot_hook.py").write_text(Path(claudebot_hook.__file__).read_text())
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    result = subprocess.run([sys.executable, str(lonely / "claudebot_hook.py")], cwd=tmp_path,
+                            capture_output=True, text=True, env=env,
+                            input=hook_input(tmp_path, "Edit", file_path=str(tmp_path / "x")))
+    assert result.returncode == 2
+    assert "claudebot_guard" in result.stderr
