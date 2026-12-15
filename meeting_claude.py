@@ -99,6 +99,19 @@ def _text(value) -> str | None:
     return value
 
 
+def _object_in(text: str) -> dict | None:
+    """The first JSON object in `text`, even with chatter around it."""
+    decoder = json.JSONDecoder()
+    for start in (i for i, c in enumerate(text) if c == "{"):
+        try:
+            data, _ = decoder.raw_decode(text, start)
+        except ValueError:
+            continue
+        if isinstance(data, dict):
+            return data
+    return None
+
+
 def parse_look(result: str | None, addressed: bool) -> Look | None:
     """What Claude's look says, or None for nothing. Anything that isn't a
     JSON object is taken as plain words to say."""
@@ -106,18 +119,15 @@ def parse_look(result: str | None, addressed: bool) -> Look | None:
     fenced = FENCE.match(text)
     if fenced:
         text = fenced.group(1)
-    try:
-        data = json.loads(text)
-    except ValueError:
-        data = None
-    if not isinstance(data, dict):
+    data = _object_in(text)
+    if data is None:
         say = _text(text)
         return Look(say, None, None, None, None) if say else None
     say, takeaways, brain, could_do, task = (
         _text(data.get(k)) for k in ("say", "takeaways", "brain_update", "could_do", "task")
     )
     if task and not addressed:
-        could_do, task = could_do or task, None
+        could_do, task = " ".join(x for x in (could_do, task) if x), None
     if not any((say, takeaways, brain, could_do, task)):
         return None
     return Look(say, takeaways, brain, could_do, task)

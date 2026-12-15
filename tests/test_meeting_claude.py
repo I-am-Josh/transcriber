@@ -73,6 +73,17 @@ def test_fenced_json_is_parsed():
     assert mc.parse_look('```json\n{"say": "Yes"}\n```', addressed=True).say == "Yes"
 
 
+def test_json_inside_a_chatty_reply_is_found():
+    assert mc.parse_look('Here you go:\n```json\n{"say": "x"}\n```', addressed=False).say == "x"
+    assert mc.parse_look('Sure. {"say": "x", "takeaways": "t"} Done.', addressed=False) == mc.Look("x", "t", None, None, None)
+    assert mc.parse_look("Use {braces} like so.", addressed=False).say == "Use {braces} like so."
+
+
+def test_unasked_task_joins_an_existing_idea():
+    look = mc.parse_look('{"could_do": "fix label", "task": "rename it"}', addressed=False)
+    assert look.could_do == "fix label rename it" and look.task is None
+
+
 def test_task_dropped_unless_addressed():
     look = mc.parse_look('{"task": "rename the button"}', addressed=False)
     assert look.task is None and look.could_do == "rename the button"
