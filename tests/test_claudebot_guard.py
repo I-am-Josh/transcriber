@@ -211,9 +211,11 @@ def test_hook_checks_git_commit_in_the_cd_target(repo, home):
     assert claudebot_hook.main(event, home=home, now=NOW) != ""
 
 
-def test_hook_lets_other_bash_through(repo, home):
+@pytest.mark.parametrize("command", ["npm test", "uv run pytest -q", "ls ~/.gitconfig-like"])
+def test_hook_lets_bash_without_git_through(tmp_path, home, command):
+    repo = make_repo(tmp_path / "r", "main")  # on main and busy, but nothing touches git
     touch(guard.project_folder(repo, home) / "s.jsonl", mtime=NOW)
-    event = hook_input(repo, "Bash", command="git status && npm test")
+    event = hook_input(repo, "Bash", command=command)
     assert claudebot_hook.main(event, home=home, now=NOW) == ""
 
 
@@ -313,10 +315,49 @@ def test_git_add_is_refused_in_a_busy_repo(repo, home):
 
 @pytest.mark.parametrize("command", [
     "echo \"$(git commit -m x)\"", "env git commit -m x", "git --git-dir=/x commit -m x",
-    "cd $REPO && git commit -m x", "git commit -m 'unclosed",
+    "git --work-tree=/x commit -m x", "cd $REPO && git commit -m x", "git commit -m 'unclosed",
+    "sh -c 'git add -A && git commit -m x'", 'bash -c "git commit -m x"',
+    "python3 -c \"import os; os.system('git commit -m x')\"",
+    "bash <<EOF\ngit commit -m x\nEOF", "$(which git) commit -m x", "G=git; $G commit -m x",
+    "git -c alias.ci=commit ci -m x", "git ci -m x", "GIT_DIR=/x/.git GIT_WORK_TREE=/x git commit -m x",
+    "export GIT_DIR=/x/.git; git commit -m x", "pushd /x && git commit -m x",
+    "if true; then cd /x; fi; git commit -m x", "{ cd /x; }; git commit -m x",
+    "cd -P /x && git commit -m x", "(cd /x); git commit -m x", "git stage -A", "git stage a.txt",
+    "git merge other", "git cherry-pick abc", "git revert HEAD", "git am p.patch", "git rebase main",
+    "git stash", "git commit-tree HEAD^{tree}", "git apply --cached p.patch",
+    "git status | head", "git status & git commit -m x", "true || git commit -m x",
+    "git add a.txt > out.txt", "git commit -m `date`", "git commit --no-verify -m x",
+    "git commit -nm x", "git commit --amend -m x", "git diff --output=x.txt",
+    "npm test && git status", "git", "cd && git commit -m x",
 ])
-def test_unreadable_commits_are_refused(repo, home, command):
+def test_anything_but_plain_git_is_refused(repo, home, command):
+    # An idle feature-branch repo: every refusal here comes from not understanding the command.
     assert not bash(repo, home, command)
+
+
+@pytest.mark.parametrize("command", [
+    "git add a.txt 2>&1", "git add a.txt >/dev/null", "git add a.txt 2>/dev/null",
+    "git add a.txt &>/dev/null", "git add -u>/dev/null",
+    "git status && git diff && git log --oneline -3 && git show HEAD",
+    "git -C {repo} status", "cd '{repo}' && git add a.txt; git commit -m 'feat: x'",
+])
+def test_plain_git_commands_are_accepted(repo, home, command):
+    modify(repo / "a.txt")
+    assert bash(repo, home, command.replace("{repo}", str(repo)))
+
+
+USUAL_COMMIT = """git add a.txt b.txt && git commit -m "$(cat <<'EOF'
+fix: it's ClaudeBot's change; $HOME `x` | & ( "quoted"
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+EOF
+)\""""
+
+
+def test_claudes_usual_commit_is_accepted_on_an_idle_feature_branch(repo, home):
+    modify(repo / "a.txt")
+    modify(repo / "b.txt")
+    assert bash(repo, home, USUAL_COMMIT)
 
 
 def test_hook_fails_closed_when_the_guard_cannot_load(tmp_path):

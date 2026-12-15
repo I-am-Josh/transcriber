@@ -1,7 +1,8 @@
 """ClaudeBot's PreToolUse hook: `python claudebot_hook.py` with Claude Code's hook JSON on stdin.
 
-Checks Edit, Write and NotebookEdit calls, and every `git add` and `git commit` anywhere in a
-Bash command, with claudebot_guard. Prints a deny decision, or nothing to allow. Remembers per
+Checks Edit, Write and NotebookEdit calls with claudebot_guard. A Bash command that mentions git
+must be only `cd <path>`, `git status/diff/log/show`, `git add` and `git commit`, joined with &&
+or ; (anything else is refused), and its adds and commits are checked with claudebot_guard. Prints a deny decision, or nothing to allow. Remembers per
 session which repos it has checkpointed and which files it created in
 ~/.claudebot/<session_id>.json. Fails closed: whatever goes wrong denies the call.
 """
@@ -19,117 +20,89 @@ except Exception as error:  # a hook that exits 1 would let the call through; se
     guard = None
     GUARD_IMPORT_ERROR = error
 
-GIT_ADD_OR_COMMIT = re.compile(r"\bgit\b[\s\S]*\b(add|commit)\b")
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1")
-SEPARATOR_CHARS = ";&|()"
-GIT_FLAGS = ("--no-pager", "-P", "--no-optional-locks")  # git options that don't change the repo
+GIT_WORD = re.compile(r"\bgit\b")
+# Claude's usual commit message: -m "$(cat <<'EOF' … EOF\n)". Its text is never shell syntax here.
+COMMIT_MESSAGE = re.compile(r'-m\s+"\$\(cat\s+<<-?\s*\'(\w+)\'\n.*?\n\s*\1\s*\n\s*\)"', re.DOTALL)
+MESSAGE = "__claudebot_commit_message__"
+REDIRECTS = re.compile(r"\s*(?:2>&1|&>\s*/dev/null|[12]?>\s*/dev/null)(?=\s|;|&&|$)")
+READ_ONLY = ("status", "diff", "log", "show")
+COMMIT_REFUSED = ("--no-verify", "--amend")
 
 
 class Unclear(Exception):
-    """The command can't be read confidently enough to say what it stages or commits."""
+    """The command isn't one of the plain git commands the guard understands."""
 
 
-def _strip_heredocs(command: str) -> str:
-    """Drops heredoc bodies (commit messages), whose text isn't shell syntax."""
-    lines, kept, i = command.split("\n"), [], 0
-    while i < len(lines):
-        line = lines[i]
-        kept.append(line)
-        i += 1
-        for match in HEREDOC.finditer(line):
-            while i < len(lines) and lines[i].strip() != match[2]:
-                i += 1
-            if i == len(lines):
-                raise Unclear("a heredoc without its end")
-            i += 1
-    return "\n".join(kept)
-
-
-def _newlines_to_semicolons(command: str) -> str:
-    """Unquoted newlines separate commands; shlex would treat them as spaces."""
-    out, quote, escaped = [], None, False
-    for ch in command.replace("\\\n", " "):
-        if escaped:
-            escaped = False
-        elif ch == "\\" and quote != "'":
-            escaped = True
-        elif quote:
-            quote = None if ch == quote else quote
+def _segments(command: str) -> list[str]:
+    """Splits on unquoted &&, ; and newlines; refuses every other piece of shell syntax."""
+    segments, current, quote, i = [], [], None, 0
+    while i < len(command):
+        ch = command[i]
+        if quote == "'":
+            quote = None if ch == "'" else quote
+        elif ch in "$`":
+            raise Unclear(f"`{ch}` expansion")
+        elif ch == "\\":
+            raise Unclear("a backslash")
+        elif quote == '"':
+            quote = None if ch == '"' else quote
         elif ch in "'\"":
             quote = ch
-        elif ch == "\n":
-            ch = ";"
-        out.append(ch)
-    return "".join(out)
-
-
-def _segments(command: str) -> list[list[str]]:
-    lexer = shlex.shlex(_newlines_to_semicolons(_strip_heredocs(command)), posix=True,
-                        punctuation_chars=SEPARATOR_CHARS)
-    lexer.whitespace_split = True
-    try:
-        tokens = list(lexer)
-    except ValueError as error:
-        raise Unclear(str(error))
-    segments, current = [], []
-    for token in tokens:
-        if all(c in SEPARATOR_CHARS for c in token):
-            segments.append(current)
+        elif command.startswith("&&", i) or ch in ";\n":
+            segments.append("".join(current))
             current = []
-        else:
-            current.append(token)
-    return [s for s in segments + [current] if s]
+            i += 2 if ch == "&" else 1
+            continue
+        elif ch in "|&()<>{}":
+            raise Unclear(f"`{ch}`")
+        current.append(ch)
+        i += 1
+    if quote:
+        raise Unclear("an unclosed quote")
+    return [s for s in segments + ["".join(current)] if s.strip()]
 
 
-def _join(base: Path | None, raw: str) -> Path | None:
-    if "$" in raw or "`" in raw or raw == "-":
-        return None  # a variable or the previous folder: unknown
-    path = Path(raw).expanduser()
-    if path.is_absolute():
-        return path
-    return None if base is None else base / path
+def _folder(base: Path, raw: str) -> Path:
+    return (base / Path(raw).expanduser()).resolve()
 
 
 def git_calls(command: str, cwd: Path) -> list[tuple[str, Path, list[str]]]:
-    """Every `git add`/`git commit` in a Bash command: (subcommand, folder it runs in, its args).
-
-    Raises Unclear when it can't say for sure."""
-    if not GIT_ADD_OR_COMMIT.search(command):
+    """The `git add`/`git commit` calls in a Bash command that mentions git: (subcommand, folder,
+    args). Raises Unclear unless every part is `cd <path>`, a read-only git command, a plain
+    `git add` or a `git commit`."""
+    if not GIT_WORD.search(command):
         return []
+    if MESSAGE in command:
+        raise Unclear("the guard's own placeholder")
+    text = REDIRECTS.sub("", COMMIT_MESSAGE.sub(f"-m {MESSAGE}", command.replace("\\\n", " ")))
     calls, folder = [], cwd
-    for words in _segments(command):
-        while words and re.match(r"^\w+=", words[0]):  # VAR=value before the command
-            words = words[1:]
-        for word in words:
-            if ("$(" in word or "`" in word) and GIT_ADD_OR_COMMIT.search(word):
-                raise Unclear("git inside a command substitution")
-        if not words:
-            continue
+    for segment in _segments(text):
+        words = shlex.split(segment)
         if words[0] == "cd":
-            folder = _join(folder, words[1]) if len(words) > 1 else Path.home()
+            if len(words) != 2 or words[1].startswith("-"):
+                raise Unclear("a `cd` that isn't `cd <path>`")
+            folder = _folder(folder, words[1])
             continue
-        is_git = [i for i, w in enumerate(words) if w == "git" or w.endswith("/git")]
-        if not is_git:
-            continue
-        if is_git[0] != 0:
-            if any(w in ("add", "commit") for w in words[is_git[0]:]):
-                raise Unclear(f"git run through `{words[0]}`")
-            continue
+        if words[0] != "git":
+            raise Unclear(f"`{words[0]}` alongside git")
         repo, i = folder, 1
-        while i < len(words) and words[i].startswith("-"):
-            if words[i] == "-C" and i + 1 < len(words):
-                repo = _join(repo, words[i + 1])
-                i += 2
-            elif words[i] == "-c" and i + 1 < len(words):
-                i += 2
-            elif words[i] in GIT_FLAGS:
-                i += 1
-            else:
-                raise Unclear(f"git option {words[i]}")
-        if i < len(words) and words[i] in ("add", "commit"):
-            if repo is None:
-                raise Unclear("can't tell which folder git runs in")
-            calls.append((words[i], repo.resolve(), words[i + 1:]))
+        while i + 1 < len(words) and words[i] == "-C":
+            repo, i = _folder(repo, words[i + 1]), i + 2
+        sub, args = (words[i] if i < len(words) else ""), words[i + 1:]
+        if MESSAGE in words and sub != "commit":
+            raise Unclear("a commit message outside `git commit`")
+        if sub in READ_ONLY:
+            if any(a.startswith("--output") for a in args):
+                raise Unclear(f"`git {sub} --output`")
+        elif sub == "commit":
+            refused = [a for a in args if a in COMMIT_REFUSED or re.match(r"^-[a-zA-Z]*n", a)]
+            if refused:
+                raise Unclear(f"`git commit {refused[0]}`")
+            calls.append((sub, repo, args))
+        elif sub == "add":
+            calls.append((sub, repo, args))
+        else:
+            raise Unclear(f"`git {sub}`" if sub else "`git` without a subcommand")
     return calls
 
 
@@ -157,8 +130,9 @@ def _decide(event: dict, state: dict, now: float, home: Path) -> tuple[bool, str
         try:
             calls = git_calls(tool_input.get("command", ""), cwd)
         except Unclear as error:
-            return False, (f"couldn't tell what this command stages or commits ({error}); "
-                           "run `git add <files>` and `git commit` as plain commands")
+            return False, (f"ClaudeBot only runs plain git commands, and this has {error}; use "
+                           "`cd <path>`, `git status/diff/log/show`, `git add <files>` and "
+                           "`git commit`, joined with && or ;")
         for subcommand, repo, args in calls:
             if subcommand == "commit":
                 allowed, reason = guard.check(repo, "Bash", state, now, home)
