@@ -20,6 +20,7 @@ ROW_HEIGHT = 34  # of a row's one line, so every row is the same height collapse
 ROW_PAD = 12  # inside a row's card
 ROW_GAP = 8  # between rows
 BUTTON_WIDTH = 76
+SCREEN_MARGIN = 40  # pt between the window and the screen's edges
 JOBS_EVERY = 2  # seconds between looks at the running jobs
 BUTTON_HEIGHT = 30
 BUTTON_RADIUS = 6
@@ -120,15 +121,12 @@ class TasksWindow:
         self.window.setReleasedWhenClosed_(False)
         self.window.setContentMinSize_((560, 320))
         self.window.setAppearance_(AppKit.NSAppearance.appearanceNamed_(AppKit.NSAppearanceNameDarkAqua))
+        # Nearly the whole screen, a margin short of its edges, every time it opens.
         screen = AppKit.NSScreen.mainScreen()
         if screen is not None:
-            visible = screen.visibleFrame()
-            width = min(visible.size.width * 0.95, max(1100, visible.size.width * 0.65))
-            self.window.setContentSize_((width, visible.size.height * 0.85))
-        self.window.center()
-        # Remembers size and place from now on. A new name when the size above
-        # changes, or the last one remembered wins.
-        self.window.setFrameAutosaveName_("ClaudeTasksLarge")
+            self.window.setFrame_display_(AppKit.NSInsetRect(screen.visibleFrame(), SCREEN_MARGIN, SCREEN_MARGIN), False)
+        else:
+            self.window.center()
 
         content = self.window.contentView()
         content.setWantsLayer_(True)
