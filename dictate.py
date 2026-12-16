@@ -1317,6 +1317,17 @@ class Dictation:
         self.monitor = AppKit.NSEvent.addGlobalMonitorForEventsMatchingMask_handler_(
             AppKit.NSEventMaskFlagsChanged, self.on_flags_changed
         )
+        # A global monitor only sees keys meant for other apps: while one of
+        # Transcriber's own windows (Claude tasks, meeting notes) is in front,
+        # fn reaches only this one.
+        self.local_monitor = AppKit.NSEvent.addLocalMonitorForEventsMatchingMask_handler_(
+            AppKit.NSEventMaskFlagsChanged, self.on_own_flags_changed
+        )
+
+    # Main thread
+    def on_own_flags_changed(self, event):
+        self.on_flags_changed(event)
+        return event
 
     # Main thread
     def start_tasks(self):
