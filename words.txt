@@ -4,9 +4,13 @@
 # the next thing you say; no restart needed.
 
 Epen -> Eapen
+Iban -> Eapen
 Clawed -> Claude
 Claud -> Claude
 combos -> Convose
+compos -> Convose
 Convos -> Convose
 condos -> Convose
+Converse -> Convose
+Konvose -> Convose
  Judge Pt -> ChatGPT
