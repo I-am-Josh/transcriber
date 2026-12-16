@@ -23,7 +23,8 @@ def test_due_at_once_when_spoken_to():
     assert mc.due([line("ClaudeBot, what does the gate do?")], 99.9, 99, 100)
 
 
-@pytest.mark.parametrize("text", ["ClaudeBot, check this", "hey claude bot can you", "Clawed bot?", "cloud bot, look", "clod-bot please"])
+@pytest.mark.parametrize("text", ["ClaudeBot, check this", "hey claude bot can you", "Clawed bot?", "cloud bot, look", "clod-bot please",
+                                  "Clubbot, are you there?", "clot bot what do you think", "Clawd bot"])
 def test_claudebot_wakes_it(text):
     assert mc.talks_to_claudebot(line(text))
 

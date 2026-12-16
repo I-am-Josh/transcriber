@@ -25,7 +25,7 @@ FOLLOW_UP = 30  # seconds after ClaudeBot speaks in which Josh's next words are 
 TIMEOUT = 240  # a look that takes longer is too late to help
 NOTHING = "PASS"
 # Parakeet hears "ClaudeBot" as any of these. Plain "Claude" must not wake it.
-NAME = re.compile(r"\b(claude|claud|clawed|clod|cloud)[ -]?bot\b", re.IGNORECASE)
+NAME = re.compile(r"\b(claude|claud|clawed|clawd|claw|clod|clot|cloud|club)[ -]?bot\b", re.IGNORECASE)
 TOOLS = "Read Grep Glob WebSearch Bash(git log:*) Bash(git show:*) Bash(git diff:*) Bash(git blame:*)"
 
 PROMPT = f"""\
