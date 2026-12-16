@@ -382,6 +382,63 @@ def test_room_notes_alone_never_start_a_look():
     assert calls == []
 
 
+def test_looks_stream_at_low_effort():
+    args = mc.command("claude", None)
+    assert args[args.index("--effort") + 1] == "low"
+    assert args[args.index("--output-format") + 1] == "stream-json"
+    assert "--include-partial-messages" in args
+
+
+def event(kind, text=None):
+    inner = {"type": kind}
+    if text is not None:
+        inner["delta"] = {"type": "text_delta", "text": text}
+    return json.dumps({"type": "stream_event", "event": inner}) + "\n"
+
+
+def streaming(pieces, said, seen_mid_stream):
+    def run(args, input, on_line, **kwargs):
+        on_line(event("message_start"))
+        for piece in pieces:
+            on_line(event("content_block_delta", piece))
+            seen_mid_stream.append(list(said))
+        result = json.dumps({"type": "result", "result": "".join(pieces), "session_id": "s1"})
+        return subprocess.CompletedProcess(args, 0, result + "\n", "")
+    return run
+
+
+def test_say_is_spoken_before_the_rest_of_the_reply_and_only_once():
+    said, seen, posted = [], [], []
+    pieces = ['{"say": "Yes', ', it does."', ', "takeaways": "Ship it"}']
+    claude = make_claude(streaming(pieces, said, seen), say=said.append, post=lambda l, t: posted.append(t))
+    claude.hear([line("ClaudeBot, does it?", speaker="Me")])
+    claude.step()
+    assert seen == [[], ["Yes, it does."], ["Yes, it does."]]
+    assert said == ["Yes, it does."] and posted == ["Ship it"]
+    assert claude.last_said is not None
+
+
+@pytest.mark.parametrize("pieces, expected", [
+    (['{"say": "PASS"', "}"], []),
+    (["PASS"], []),
+    (["The gate ", "waits 3 s."], ["The gate waits 3 s."]),
+])
+def test_nothing_is_spoken_early_for_a_pass_or_plain_words(pieces, expected):
+    said, seen = [], []
+    claude = make_claude(streaming(pieces, said, seen), say=said.append)
+    claude.hear([line("ClaudeBot?", speaker="Me")])
+    claude.step()
+    assert all(s == [] for s in seen) and said == expected
+
+
+def test_stream_hands_over_lines_and_times_out(tmp_path):
+    got = []
+    done = mc.stream(["cat"], input="a\nb\n", on_line=got.append, timeout=5, cwd=tmp_path)
+    assert got == ["a\n", "b\n"] and done.stdout == "a\nb\n"
+    with pytest.raises(subprocess.TimeoutExpired):
+        mc.stream(["sleep", "5"], input="", on_line=got.append, timeout=0.1, cwd=tmp_path)
+
+
 def test_prompt_explains_room_lines_and_users_prompt_keeps_the_thread():
     assert '"Room"' in mc.PROMPT
     users = mc.prompt_for("Users")

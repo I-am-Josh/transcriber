@@ -22,6 +22,7 @@ ROOM_KEEP = 200  # room notes waiting for a look; older ones are dropped
 
 FOLDER = Path.home() / "Desktop"  # where the Convose repos live
 MODEL = "sonnet"
+EFFORT = "low"  # for looks: a late answer is worth less than a deeper one
 ASK_EVERY = 45  # seconds between looks when nobody is asking Claude anything
 PAUSE = 3  # ...and only once nobody has said anything for this long
 FOLLOW_UP = 30  # seconds after ClaudeBot speaks in which Josh's next words are to it
@@ -267,8 +268,10 @@ def find_claude() -> str | None:
 def command(claude: str, session: str | None, audience: str = "Team") -> list[str]:
     args = [
         claude, "-p",
-        "--output-format", "json",
+        # The reply as it is written, so "say" can be spoken before the rest.
+        "--output-format", "stream-json", "--verbose", "--include-partial-messages",
         "--model", MODEL,
+        "--effort", EFFORT,
         "--append-system-prompt", prompt_for(audience),
         # No MCP servers, plugins or hooks: it only needs the code, and
         # skipping them makes every look cheaper and quicker to start.
@@ -282,11 +285,88 @@ def command(claude: str, session: str | None, audience: str = "Team") -> list[st
     return args
 
 
+def stream(args, input, on_line, timeout, cwd, **kwargs) -> subprocess.CompletedProcess:
+    """subprocess.run, but `on_line` gets each line of output as it arrives."""
+    process = subprocess.Popen(args, cwd=cwd, text=True, stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    late = threading.Event()
+
+    def give_up():
+        late.set()
+        process.kill()
+
+    timer = threading.Timer(timeout, give_up)
+    timer.start()
+    lines = []
+    try:
+        process.stdin.write(input)
+        process.stdin.close()
+        for line in process.stdout:
+            lines.append(line)
+            on_line(line)
+        process.wait()
+    finally:
+        timer.cancel()
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        process.stdout.close()
+    if late.is_set():
+        raise subprocess.TimeoutExpired(args, timeout)
+    return subprocess.CompletedProcess(args, process.returncode, "".join(lines), "")
+
+
+class EarlySay:
+    """Reads the stream and calls `say(text)` as soon as the reply's "say"
+    string is complete, without waiting for the rest of the JSON."""
+
+    def __init__(self, say):
+        self.say = say
+        self.text = ""  # of the message being written
+        self.said = False
+
+    def __call__(self, line: str):
+        if self.said:
+            return
+        try:
+            event = json.loads(line)["event"]
+            if event["type"] == "message_start":
+                self.text = ""
+                return
+            self.text += event["delta"]["text"]
+        except (ValueError, KeyError, TypeError):
+            return  # not a piece of the reply's text
+        if not self.text.lstrip().startswith(("{", "```")):
+            return  # plain words: said once they're all there
+        found = SAY.search(self.text)
+        if not found:
+            return
+        try:
+            say = _text(json.loads(found.group(1)))
+        except ValueError:
+            return
+        if say:
+            self.said = True
+            self.say(say)
+
+
+def _answer(stdout: str) -> dict:
+    """The stream's final result (ValueError if it never came)."""
+    for line in reversed(stdout.splitlines()):
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(data, dict) and "result" in data:
+            return data
+    raise ValueError("no result in Claude's output")
+
+
 class MeetingClaude:
     """Its own thread. `say(text)`, `post(label, text)`, `status(text)` and
     `start_task(request)` are called from it."""
 
-    def __init__(self, say, status, post=None, start_task=None, run=subprocess.run, clock=time.time, claude=None,
+    def __init__(self, say, status, post=None, start_task=None, run=stream, clock=time.time, claude=None,
                  audience=lambda: "Team"):
         self.say = say
         self.audience = audience  # called before each look: "Team" or "Users"
@@ -307,6 +387,8 @@ class MeetingClaude:
         self.session: str | None = None
         self.problem: str | None = None  # why the last look failed
         self.stopped = threading.Event()
+        self.wake = threading.Event()  # something new to consider
+        self.spoke = False  # the look in progress has already said its "say"
         self.thread = threading.Thread(target=self.loop, daemon=True)
 
     def start(self):
@@ -318,6 +400,7 @@ class MeetingClaude:
 
     def stop(self):
         self.stopped.set()
+        self.wake.set()
 
     # Any thread
     def hear(self, lines):
@@ -329,6 +412,7 @@ class MeetingClaude:
                 self.seen.add(key)
                 self.new.append(line)
                 self.last_heard = self.clock()
+        self.wake.set()  # spoken to: look now, not at the next tick
 
     # Any thread: a note from the call (who is in it, who is speaking). It
     # goes along with the next look but never starts one by itself.
@@ -340,8 +424,11 @@ class MeetingClaude:
 
     # Its own thread
     def loop(self):
-        while not self.stopped.wait(1):
-            self.step()
+        while not self.stopped.is_set():
+            self.wake.wait(1)  # the timeout is for looks that come due by the clock
+            self.wake.clear()
+            if not self.stopped.is_set():
+                self.step()
 
     def step(self):
         with self.lock:
@@ -358,9 +445,8 @@ class MeetingClaude:
         if self.stopped.is_set():
             return
         if look:
-            if look.say:
-                self.last_said = self.clock()
-                self.say(look.say)
+            if look.say and not self.spoke:
+                self.speak(look.say)
             for label, text in (
                 ("Takeaways:", look.takeaways),
                 ("Proposed brain update:", look.brain_update),
@@ -372,6 +458,10 @@ class MeetingClaude:
                 self.start_task(look.task)
         self.status(self.problem or "listening")
 
+    def speak(self, text):
+        self.last_said = self.clock()
+        self.say(text)
+
     def ask(self, batch, addressed=False, room=()):
         audience = self.audience()
         # Room notes in among the talk, by time (stable: a note and a line at
@@ -382,16 +472,27 @@ class MeetingClaude:
             transcript = SWITCHED[audience] + "\n" + transcript
         self.last_audience = audience
         started = self.clock()
+        # For the log: how long after the talk this look began, and spoke.
+        waited = started - max((l.end for l in batch), default=started)
+        said_after = []
+
+        def say_early(text):
+            if not self.stopped.is_set():
+                said_after.append(self.clock() - started)
+                self.speak(text)
+
+        early = EarlySay(say_early)
+        self.spoke = False
         try:
             done = self.run(
                 command(self.claude, self.session, audience),
                 input=transcript,
-                capture_output=True,
-                text=True,
+                on_line=early,
                 timeout=TIMEOUT,
                 cwd=FOLDER,
             )
-            answer = json.loads(done.stdout)
+            self.spoke = early.said
+            answer = _answer(done.stdout)
         except subprocess.TimeoutExpired:
             return self.failed(f"no answer within {TIMEOUT}s")
         except (OSError, ValueError) as error:
@@ -400,7 +501,9 @@ class MeetingClaude:
         if answer.get("is_error"):
             return self.failed(f"error: {answer.get('result')}")
         look = parse_look(answer.get("result"), addressed)
-        print(f"[claude {self.clock() - started:.1f}s, {len(batch)} lines] {look or NOTHING}", flush=True)
+        spoke_at = f"say at {said_after[0]:.1f}s, " if said_after else ""
+        print(f"[claude {self.clock() - started:.1f}s, {spoke_at}began {waited:.1f}s after speech, "
+              f"{len(batch)} lines] {look or NOTHING}", flush=True)
         return look
 
     def failed(self, why):

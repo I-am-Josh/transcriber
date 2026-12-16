@@ -274,7 +274,10 @@ class Voice:
                 if not self.fresh(item):
                     continue
                 if item["kind"] == "say":
+                    started = time.monotonic()
                     pcm = self.synthesize(item["text"], item["voice"])
+                    print(f"[voice] made {len(pcm) / (2 * RATE):.1f}s of speech in "
+                          f"{time.monotonic() - started:.1f}s", flush=True)
                     item["pcm"] = base64.b64encode(pcm).decode()
                 if item["generation"] == self.generation:
                     self.speech.put(item)
