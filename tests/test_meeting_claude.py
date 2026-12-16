@@ -443,3 +443,11 @@ def test_prompt_explains_room_lines_and_users_prompt_keeps_the_thread():
     assert '"Room"' in mc.PROMPT
     users = mc.prompt_for("Users")
     assert "Keep the thread" in users and "Never change the subject" in users
+
+
+def test_prompt_stays_on_the_current_thread():
+    for audience in ("Team", "Users"):
+        prompt = mc.prompt_for(audience)
+        assert "Stay on the current thread" in prompt
+        assert "ambiguous request as continuing it" in prompt
+        assert "clearly asks for a different one" in prompt
