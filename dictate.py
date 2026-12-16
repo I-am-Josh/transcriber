@@ -1341,7 +1341,7 @@ class Dictation:
     def start_tasks(self):
         self.tasks = Tasks(lambda: self.ui(self.tasks_window.refresh))
         self.tasks_window = TasksWindow(self.tasks.items, self.task_checked, self.open_task,
-                                        bg_jobs.running, bg_jobs.stop, self.tasks.uncheck)
+                                        bg_jobs.running, bg_jobs.stop, self.tasks.undo)
         self.tasks_window.show()
 
     # Main thread

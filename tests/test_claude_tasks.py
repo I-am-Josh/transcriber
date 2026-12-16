@@ -164,10 +164,53 @@ def test_login_env_has_the_terminal_path():
     assert "/usr/bin" in ct.login_env()["PATH"]
 
 
-def test_undo_moves_a_checked_task_back(tmp_path):
-    tasks, _ = make(tmp_path, fake(answer(result="ok")))
+def test_undo_continues_the_conversation_and_marks_undone(tmp_path):
+    run = fake(answer({"folder": str(tmp_path), "summary": "Reverted abc.", "choices": ""}))
+    tasks, _ = make(tmp_path, run)
     a = finish(tasks, tasks.start("a"))
-    tasks.check(a["id"])
-    tasks.uncheck(a["id"])
-    assert not tasks.items()[0]["checked"]
-    assert not json.loads((tmp_path / "tasks.json").read_text())[0]["checked"]
+    assert tasks.undo(a["id"])
+    t = finish(tasks, a)
+    claude_calls = [c for c in run.calls if c["args"][0] == "claude"]
+    args = claude_calls[-1]["args"]
+    assert args[args.index("--resume") + 1] == "s1" and "--name" not in args
+    assert "Undo everything" in claude_calls[-1]["input"]
+    assert t["state"] == "undone" and t["undo_summary"] == "Reverted abc."
+    assert t["summary"] == "Reverted abc."  # the fake answers the same to both
+    assert not tasks.undo(a["id"])  # once is enough
+
+
+def test_failed_undo_keeps_the_task_as_it_was(tmp_path):
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args)
+        if "--resume" in args:
+            return subprocess.CompletedProcess(args, 0, answer(result="conflict", is_error=True), "")
+        return subprocess.CompletedProcess(args, 0, answer(result="did it"), "")
+    tasks, _ = make(tmp_path, run)
+    a = finish(tasks, tasks.start("a"))
+    tasks.undo(a["id"])
+    t = finish(tasks, a)
+    assert t["state"] == "done" and t["summary"] == "did it"
+    assert t["undo_summary"].startswith("Undo didn't finish") and "conflict" in t["undo_summary"]
+
+
+def test_running_task_cant_be_undone(tmp_path):
+    release = threading.Event()
+
+    def run(args, **kwargs):
+        release.wait(5)
+        return subprocess.CompletedProcess(args, 0, answer(result="ok"), "")
+    tasks, _ = make(tmp_path, run)
+    a = tasks.start("a")
+    assert not tasks.undo(a["id"])
+    release.set()
+    finish(tasks, a)
+
+
+def test_undoing_becomes_done_on_load(tmp_path):
+    path = tmp_path / "tasks.json"
+    path.write_text(json.dumps([{"id": "a", "said": "x", "started": "2026-12-16T10:00:00",
+                                 "state": "undoing", "checked": False, "summary": "s"}]))
+    t = ct.Tasks(lambda: None, path=path, run=fake(), claude="claude").items()[0]
+    assert t["state"] == "done" and "Undo stopped" in t["undo_summary"]

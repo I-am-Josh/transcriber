@@ -62,6 +62,20 @@ choices you made, or empty; "folder" the absolute path you mainly worked in.
 """
 
 
+UNDO_PROMPT = """\
+Josh clicked Undo on this task. Undo everything you changed in it, leaving things \
+as they were before he asked:
+- Revert your commits with git revert on the branch they're on (newest first), one \
+revert commit each, with a message ending in the line \
+"Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>". Never reset or rewrite \
+history. If you had pushed them, push the reverts too.
+- Put back any change you made outside git, as it was.
+- Stop anything you started that is still running.
+Nobody is watching: don't ask, decide. In "summary" say in 1-3 short lines what you \
+undid; in "choices" anything you couldn't undo or chose to leave; "folder" as before.
+"""
+
+
 def login_env() -> dict:
     """The environment with the PATH Josh's terminal has. Opened from Finder,
     Transcriber gets macOS's bare one, without nvm's node and npm, so a task's
@@ -116,8 +130,22 @@ class Tasks:
     def check(self, task_id: str) -> None:
         self._update(task_id, checked=True)
 
-    def uncheck(self, task_id: str) -> None:
-        self._update(task_id, checked=False)
+    def undo(self, task_id: str) -> bool:
+        """Continue the task's conversation, asking it to undo all it did.
+        False if it can't be: not finished, or no conversation to continue."""
+        with self.lock:
+            task = next((t for t in self.tasks if t["id"] == task_id), None)
+            if (task is None or self.claude is None or not task.get("session_id")
+                    or task.get("state") not in ("done", "failed")):
+                return False
+            before = task["state"]
+            task["state"] = "undoing"
+            thread = threading.Thread(target=self._undo_work, args=(task_id, task["session_id"], before),
+                                      daemon=True)
+            self.threads[task_id] = thread
+        self._changed()
+        thread.start()
+        return True
 
     def join(self, task_id: str, timeout=None) -> None:
         thread = self.threads.get(task_id)
@@ -127,14 +155,29 @@ class Tasks:
     # Its own thread
     def _work(self, task_id: str, said: str):
         try:
-            fields = self._run(said)
+            fields = self._run(PROMPT.format(said=said, start=START), "Task: " + said[:60])
         except Exception as error:
             traceback.print_exc()
             fields = {"state": "failed", "summary": f"Something went wrong: {error!r}"}
         self._update(task_id, **fields)
 
-    def _run(self, said: str) -> dict:
-        print(f"[claude task] starting: {said}", flush=True)
+    # Its own thread
+    def _undo_work(self, task_id: str, session_id: str, before: str):
+        try:
+            fields = self._run(UNDO_PROMPT, None, resume=session_id)
+        except Exception as error:
+            traceback.print_exc()
+            fields = {"state": "failed", "summary": f"Something went wrong: {error!r}"}
+        if fields["state"] == "done":
+            update = {"state": "undone", "undo_summary": fields["summary"], "undo_choices": fields.get("choices", "")}
+        else:  # the task's own card stays as it was
+            update = {"state": before, "undo_summary": "Undo didn't finish: " + fields["summary"]}
+        if fields.get("session_id"):
+            update["session_id"] = fields["session_id"]  # so Open continues after the undo
+        self._update(task_id, **update)
+
+    def _run(self, prompt: str, name: str | None, resume: str | None = None) -> dict:
+        print(f"[claude task] starting: {name or 'undo ' + str(resume)}", flush=True)
         command = [
             self.claude, "-p",
             "--output-format", "json",
@@ -144,10 +187,11 @@ class Tasks:
             # conversation would stall a task nobody is watching.
             "--setting-sources", "project,local",
             "--strict-mcp-config",
-            "--name", "Task: " + said[:60],
         ]
+        command += ["--name", name] if name else []
+        command += ["--resume", resume] if resume else []
         try:
-            done = self.run(command, input=PROMPT.format(said=said, start=START), capture_output=True,
+            done = self.run(command, input=prompt, capture_output=True,
                             text=True, timeout=TIMEOUT, cwd=FOLDER, env=self._env())
         except subprocess.TimeoutExpired:
             return {"state": "failed", "summary": "Ran past 30 minutes, so it was stopped. "
@@ -216,6 +260,9 @@ class Tasks:
             if task.get("state") == "running":  # Transcriber quit while it ran
                 task["state"] = "stopped"
                 task["summary"] = "Stopped when Transcriber quit. Check git log for anything it committed."
+            elif task.get("state") == "undoing":
+                task["state"] = "done"
+                task["undo_summary"] = "Undo stopped when Transcriber quit. Check git log for what it reverted."
         return tasks
 
     def _save(self):

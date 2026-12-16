@@ -37,8 +37,10 @@ def when(item: dict) -> str:
 def where(task: dict) -> str:
     if task.get("state") == "running":
         return "Working"
+    if task.get("state") == "undoing":
+        return "Undoing"
     if not task.get("folder"):
-        return "Didn't finish" if task.get("state") != "done" else "Done"
+        return {"done": "Done", "undone": "Undone"}.get(task.get("state"), "Didn't finish")
     name = Path(task["folder"]).name
     return f"{name} · {task['branch']}" if task.get("branch") else name
 
@@ -98,7 +100,7 @@ class TasksWindow:
                  on_stop: Callable[[str], None] = lambda job_id: None,
                  on_undo: Callable[[str], None] = lambda task_id: None):
         """`jobs` lists what tasks left running (see bg_jobs.py), `on_stop`
-        ends one, and `on_undo` moves a checked task back up to To check."""
+        ends one, and `on_undo` has a task undo everything it changed."""
         self.items = items
         self.on_done = on_done
         self.on_open = on_open
@@ -267,8 +269,14 @@ class TasksWindow:
                 AppKit.NSForegroundColorAttributeName: color,
                 AppKit.NSParagraphStyleAttributeName: paragraph,
             }))
+        if task.get("undo_summary"):
+            add("Undo  ", white(0.92), AppKit.NSFontWeightSemibold)
+            add(task["undo_summary"].strip() + "\n", white(0.92))
+            if task.get("undo_choices"):
+                add(task["undo_choices"].strip() + "\n", AppKit.NSColor.systemYellowColor().colorWithAlphaComponent_(0.85))
+            add("The task  ", white(0.6), AppKit.NSFontWeightSemibold)
         if task.get("summary"):
-            add(task["summary"].strip() + "\n", white(0.92))
+            add(task["summary"].strip() + "\n", white(0.6 if task.get("undo_summary") else 0.92))
         if task.get("choices"):
             add("Chose  ", AppKit.NSColor.systemYellowColor(), AppKit.NSFontWeightSemibold)
             add(task["choices"].strip() + "\n", AppKit.NSColor.systemYellowColor().colorWithAlphaComponent_(0.85))
@@ -321,17 +329,24 @@ class TasksWindow:
         for task in to_check + checked:
             if task is (checked[0] if checked else None):
                 self.section(f"Checked  {len(checked)}")
-            running = task.get("state") == "running"
-            mark, color = ("…", yellow) if running else ("✓", green) if task.get("state") == "done" else ("✗", red)
+            state = task.get("state")
+            running = state in ("running", "undoing")
+            mark, color = {"running": ("…", yellow), "undoing": ("…", yellow), "done": ("✓", green),
+                           "undone": ("↩", white(0.6))}.get(state, ("✗", red))
             buttons = []
-            if task.get("session_id"):
+            if state in ("done", "failed") and task.get("session_id"):
+                buttons.append(self.button("Undo", "undoClicked:", task["id"], *grey_button))
+            if task.get("session_id") and not running:
                 buttons.append(self.button("Open", "openClicked:", task["id"],
                                            *(grey_button if task.get("checked") else blue_button)))
-            if task.get("checked"):
-                buttons.append(self.button("Undo", "undoClicked:", task["id"], *grey_button))
-            elif not running:
+            if not running and not task.get("checked"):
                 buttons.append(self.button("Done", "doneClicked:", task["id"], *light_button))
-            line = task.get("said", "") if running else first_line(task.get("summary"))
+            if state == "running":
+                line = task.get("said", "")
+            elif state == "undone":
+                line = "Undone: " + first_line(task.get("undo_summary"))
+            else:
+                line = first_line(task.get("summary"))
             self.row(task["id"], mark, color, where(task), line, when(task), buttons,
                      details=None if running else self.details(task), dim=task.get("checked", False))
 

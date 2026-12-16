@@ -44,8 +44,11 @@ and from the menu bar icon. Newest first, one row per task, all the same height:
 where it worked (folder, and branch for a repo), the first line of what it did,
 the time, and solid **Open** and **Done** buttons on the right. The arrow on the
 left opens the rest under that row: all of what it did, what it chose (yellow)
-and what you said. **Done** moves a row down to *Checked* (**Undo** there moves
-it back); **Open** opens that conversation again in Terminal to reply or fix
+and what you said. **Done** moves a row down to *Checked*. **Undo**
+continues the task's own conversation, asking Claude to undo everything it did:
+it reverts its commits with new revert commits (history isn't rewritten), puts
+back other changes and stops what it started; the row then shows ↩ Undone and
+what it reverted. **Open** opens that conversation again in Terminal to reply or fix
 something. The rows (not the
 conversations) are kept in
 `~/Library/Application Support/Transcriber/claude-tasks.json`. A task still
