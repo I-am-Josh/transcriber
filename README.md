@@ -142,9 +142,6 @@ name again; that answer also gets ClaudeBot to look at once. If someone else
 on the call asks, ClaudeBot answers but says Josh has to ask, and notes it as a
 "Could do".
 
-Each task is listed in the Claude tasks window, marked **ClaudeBot**, as soon as
-it starts, and shows its report there when it finishes or fails. Cancel stops it.
-
 Close the window (or quit) to end the meeting. It finishes the last lines, then
 asks: **Save…** writes a plain text file (`Meeting 2026-12-02 14.30.txt`,
 starting on the Desktop), **Delete** throws the notes away, **Cancel** keeps
