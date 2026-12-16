@@ -19,6 +19,29 @@ will also open emoji, Apple Dictation or switch input source when you press fn.
 
 Run only one of them at a time, or everything is typed twice.
 
+## Claude tasks
+
+Hold **fn**, say a job ("in the transcriber, make the box a bit bigger"), and
+hold **Control** as you let go of fn: instead of being typed, it goes to Claude
+and the box says *Sent to Claude*. Control can go down any time while fn is
+held; only whether it's down as fn comes up counts. Claude Code (`claude`) must
+be installed and signed in.
+
+Each task runs hidden in the background in your Desktop folder, with **full
+access** (it can run anything, edit any file and push), on your Claude plan.
+Several can run at once. It never stops to ask: where something is unclear it
+picks, and says what it chose. In a git repo it commits its work on the
+checked-out branch and only pushes when asked.
+
+The **Claude tasks** window opens with the app, when you click its Dock icon,
+and from the menu bar icon. Newest first, each card shows where it worked
+(folder, and branch for a repo), what it did, what it chose (yellow) and what
+you said. **Done** moves a card down to *Checked*; **Open** opens that
+conversation again in Terminal to reply or fix something. The cards (not the
+conversations) are kept in
+`~/Library/Application Support/Transcriber/claude-tasks.json`. A task still
+running when you quit shows as stopped next time; it doesn't go on.
+
 ## Meeting notes
 
 Click the menu bar icon → **Start meeting notes** to write down both sides of a

@@ -43,7 +43,7 @@
 
 **Files:** Create `tasks_window.py`
 
-**Interfaces:** Consumes `Tasks`. Produces `TasksWindow(tasks: Tasks, open_task: Callable[[dict], None])` with `.show()` and `.refresh()` (main thread).
+**Interfaces:** Consumes `Tasks`. Produces `TasksWindow(items: Callable[[], list[dict]], on_done: Callable[[str], None], on_open: Callable[[dict], None])` with `.show()` and `.refresh()` (main thread).
 
 - [ ] Dark window like `MeetingWindow`, one read-only `NSTextView`. Sections: "To check" (running + unchecked), "Checked". Each card: header `✓/… folder-name · branch    HH:MM`, summary, "Chose: …", dim `You said: "…"`, then links `Done` (`task://done/<id>`) and `Open` (`task://open/<id>`) handled in `textView:clickedOnLink:atIndex:`.
 - [ ] Demo with `uv run tasks_window.py` renders sample cards; commit.

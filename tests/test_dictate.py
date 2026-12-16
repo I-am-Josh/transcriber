@@ -519,3 +519,31 @@ def test_inviting_starts_the_dev_server_and_dismissing_or_ending_stops_it(monkey
     meeting.thread.start()
     meeting.end()
     assert dictation.dev_server.stops == 2
+
+
+class FakeOverlay:
+    def stop_waves(self):
+        pass
+
+
+def released(monkeypatch, control):
+    dictation = dictate.Dictation(overlay=FakeOverlay(), menu=FakeMenu())
+    dictation.menu.set_listening = lambda listening: None
+    dictation.recording = True
+    monkeypatch.setattr(dictate, "control_held", lambda: control)
+    dictation.release()
+    return dictation
+
+
+def test_fn_released_with_control_goes_to_claude(monkeypatch):
+    dictation = released(monkeypatch, True)
+    assert dictation.to_claude and dictation.events.get_nowait() == "stop"
+
+
+def test_fn_released_alone_is_typed(monkeypatch):
+    dictation = released(monkeypatch, False)
+    assert not dictation.to_claude and dictation.events.get_nowait() == "stop"
+
+
+def test_applescript_string_escapes_quotes_and_backslashes():
+    assert dictate.applescript_string('cd "a\\b"') == '"cd \\"a\\\\b\\""'

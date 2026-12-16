@@ -32,11 +32,13 @@ from parakeet_mlx.audio import get_logmel
 from PyObjCTools import AppHelper
 
 from meeting import BOT, Line, format_line, SilenceWatch, Transcript, default_file_name, is_claude_voice
+from claude_tasks import Tasks, resume_command
 from dev_server import DevServer
 from meeting_claude import MeetingClaude
 from meeting_task import TaskRunner
 from meeting_voice import VOICES, Voice
 from meeting_window import MeetingWindow
+from tasks_window import TasksWindow
 from speech import (
     DICTATION_ABOVE_NOISE, MIN_SECONDS, SAMPLE_RATE, Segmenter, loudest_run, speech_level, speech_start,
 )
@@ -126,6 +128,17 @@ def transcribe(model, audio):
     """Same as model.transcribe(file), but straight from memory, so no ffmpeg."""
     mel = get_logmel(mx.array(audio, dtype=mx.float32), model.preprocessor_config)
     return model.generate(mel)[0].text.strip()
+
+
+def control_held():
+    """Whether Control is down right now: read live, so it works when the fn
+    key-up was swallowed too. Held as fn comes up means "send to Claude"."""
+    flags = Quartz.CGEventSourceFlagsState(Quartz.kCGEventSourceStateHIDSystemState)
+    return bool(flags & Quartz.kCGEventFlagMaskControl)
+
+
+def applescript_string(text):
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def fn_held():
@@ -464,6 +477,9 @@ class MenuActions(AppKit.NSObject):
     def meetingNotes_(self, sender):
         self.dictation.meeting_notes()
 
+    def claudeTasks_(self, sender):
+        self.dictation.show_tasks()
+
     def editWords_(self, sender):
         subprocess.run(["open", "-t", str(WORDS_FILE)])
 
@@ -478,8 +494,10 @@ class MenuActions(AppKit.NSObject):
 
 class AppDelegate(AppKit.NSObject):
     def applicationShouldHandleReopen_hasVisibleWindows_(self, app, has_windows):
-        # Opening the app again (Dock, Spotlight) while it runs: say it's on.
+        # Opening the app again (Dock, Spotlight) while it runs: say it's on,
+        # and bring back the Claude tasks to check.
         self.dictation.announce()
+        self.dictation.show_tasks()
         return False
 
     def applicationShouldTerminate_(self, app):
@@ -532,6 +550,8 @@ class MenuBar:
         menu.addItem_(AppKit.NSMenuItem.separatorItem())
         self.meeting_item = menu.addItemWithTitle_action_keyEquivalent_("Start meeting notes", "meetingNotes:", "")
         self.meeting_item.setTarget_(self.actions)
+        tasks_item = menu.addItemWithTitle_action_keyEquivalent_("Claude tasks", "claudeTasks:", "")
+        tasks_item.setTarget_(self.actions)
         words = menu.addItemWithTitle_action_keyEquivalent_("Edit word list…", "editWords:", "")
         words.setTarget_(self.actions)
 
@@ -975,6 +995,9 @@ class Dictation:
         self.overlay = overlay
         self.menu = menu
         self.recording = False
+        self.to_claude = False  # Control was held as fn came up: the text goes to Claude
+        self.tasks = None  # Claude tasks and their window, from start_tasks()
+        self.tasks_window = None
         self.status = "Starting Transcriber…"
         # "start" / "stop" (fn), "switch" (model), "meeting_start" / "meeting" (lines to write down)
         self.events = queue.Queue()
@@ -1032,6 +1055,7 @@ class Dictation:
     def press(self):
         if not self.recording:
             self.recording = True
+            self.to_claude = False
             wake_accessibility()
             self.menu.set_listening(True)
             self.overlay.listen(self.take_level)  # right away, even while the model loads
@@ -1041,6 +1065,7 @@ class Dictation:
     def release(self):
         if self.recording:
             self.recording = False
+            self.to_claude = control_held()  # before "stop", which the worker reads it after
             self.menu.set_listening(False)
             self.overlay.stop_waves()
             self.events.put("stop")
@@ -1181,6 +1206,10 @@ class Dictation:
             if not text:
                 self.ui(self.overlay.hide)
                 continue
+            if self.to_claude:
+                self.ui(self.send_to_claude, text)
+                print(f"[{time.time() - start:.2f}s] (to Claude) {text}", flush=True)
+                continue
             # Unless we know it's going into a text field, paste anyway (in case
             # we guessed wrong) but leave the text on the clipboard so it isn't
             # lost, and say so up top, out of the way.
@@ -1288,6 +1317,35 @@ class Dictation:
         self.monitor = AppKit.NSEvent.addGlobalMonitorForEventsMatchingMask_handler_(
             AppKit.NSEventMaskFlagsChanged, self.on_flags_changed
         )
+
+    # Main thread
+    def start_tasks(self):
+        self.tasks = Tasks(lambda: self.ui(self.tasks_window.refresh))
+        self.tasks_window = TasksWindow(self.tasks.items, self.task_checked, self.open_task)
+        self.tasks_window.show()
+
+    # Main thread
+    def show_tasks(self):
+        if self.tasks_window is not None:
+            self.tasks_window.show()
+
+    # Main thread
+    def send_to_claude(self, text):
+        if self.tasks.start(text) is None:
+            self.overlay.notice("Claude Code isn't installed, so it can't do tasks", 4)
+        else:
+            self.overlay.notice("Sent to Claude", 2)
+
+    # Main thread
+    def task_checked(self, task_id):
+        self.tasks.check(task_id)
+
+    # Main thread
+    def open_task(self, task):
+        """Resume the task's conversation in a new Terminal window."""
+        command = resume_command(task, self.tasks.claude)
+        script = f'tell application "Terminal"\n do script {applescript_string(command)}\n activate\nend tell'
+        subprocess.Popen(["osascript", "-e", script])
 
     # Main thread
     def meeting_notes(self):
@@ -1418,6 +1476,7 @@ def main():
     delegate.dictation = dictation
     app.setDelegate_(delegate)
     app.setMainMenu_(build_main_menu(menu_bar.actions))
+    dictation.start_tasks()
     threading.Thread(target=dictation.run, daemon=True).start()
 
     mic = Microphone(dictation.on_audio)
