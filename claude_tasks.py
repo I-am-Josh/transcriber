@@ -8,6 +8,7 @@ after a restart. No AppKit here: `on_change` is called from the task's thread,
 and the window hops to the main thread itself.
 """
 import json
+import os
 import shlex
 import subprocess
 import threading
@@ -61,6 +62,21 @@ choices you made, or empty; "folder" the absolute path you mainly worked in.
 """
 
 
+def login_env() -> dict:
+    """The environment with the PATH Josh's terminal has. Opened from Finder,
+    Transcriber gets macOS's bare one, without nvm's node and npm, so a task's
+    `npm start` would fail."""
+    env = dict(os.environ)
+    try:
+        path = subprocess.run(["/bin/zsh", "-ilc", 'printf %s "$PATH"'], capture_output=True,
+                              text=True, timeout=10, stdin=subprocess.DEVNULL).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        path = ""
+    if path:
+        env["PATH"] = path
+    return env
+
+
 def resume_command(task: dict, claude: str = "claude") -> str:
     """Shell command that opens the task's conversation again."""
     return f"cd {shlex.quote(str(FOLDER))} && {claude} --resume {shlex.quote(task['session_id'])}"
@@ -68,8 +84,9 @@ def resume_command(task: dict, claude: str = "claude") -> str:
 
 class Tasks:
     def __init__(self, on_change: Callable[[], None], path: Path = SAVE_FILE,
-                 run=subprocess.run, claude: str | None = None):
+                 run=subprocess.run, claude: str | None = None, env: dict | None = None):
         self.on_change = on_change
+        self.env = env  # found on the first task, not at launch: an interactive zsh takes a moment
         self.path = path
         self.run = run
         self.claude = claude or find_claude()
@@ -128,7 +145,7 @@ class Tasks:
         ]
         try:
             done = self.run(command, input=PROMPT.format(said=said, start=START), capture_output=True,
-                            text=True, timeout=TIMEOUT, cwd=FOLDER)
+                            text=True, timeout=TIMEOUT, cwd=FOLDER, env=self._env())
         except subprocess.TimeoutExpired:
             return {"state": "failed", "summary": "Ran past 30 minutes, so it was stopped. "
                                                   "Check git log for anything it committed."}
@@ -155,6 +172,11 @@ class Tasks:
         fields["summary"] = fields.get("summary") or "Finished, but didn't say what it did."
         print(f"[claude task] done: {fields['summary']}", flush=True)
         return {**fields, "state": "done"}
+
+    def _env(self) -> dict:
+        if self.env is None:
+            self.env = login_env()
+        return self.env
 
     def _branch(self, folder: str | None) -> str | None:
         if not folder or not Path(folder).is_dir():

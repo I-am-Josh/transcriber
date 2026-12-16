@@ -40,10 +40,13 @@ ends and writes their output to `~/Library/Logs/Transcriber-jobs/`. Only what
 tasks start this way is listed, not every terminal on the Mac.
 
 The **Claude tasks** window opens with the app, when you click its Dock icon,
-and from the menu bar icon. Newest first, each card shows where it worked
-(folder, and branch for a repo), what it did, what it chose (yellow) and what
-you said. **Done** moves a card down to *Checked*; **Open** opens that
-conversation again in Terminal to reply or fix something. The cards (not the
+and from the menu bar icon. Newest first, one row per task, all the same height:
+where it worked (folder, and branch for a repo), the first line of what it did,
+the time, and solid **Open** and **Done** buttons on the right. The arrow on the
+left opens the rest under that row: all of what it did, what it chose (yellow)
+and what you said. **Done** moves a row down to *Checked*; **Open** opens that
+conversation again in Terminal to reply or fix something. The box at the bottom
+starts a task from typed text (Enter sends). The rows (not the
 conversations) are kept in
 `~/Library/Application Support/Transcriber/claude-tasks.json`. A task still
 running when you quit shows as stopped next time; it doesn't go on.

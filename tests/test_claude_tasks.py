@@ -32,7 +32,8 @@ def fake(stdout=None, raise_=None, branch="main"):
 
 def make(tmp_path, run):
     changed = threading.Event()
-    tasks = ct.Tasks(changed.set, path=tmp_path / "tasks.json", run=run, claude="claude")
+    tasks = ct.Tasks(changed.set, path=tmp_path / "tasks.json", run=run, claude="claude",
+                     env={"PATH": "/login/bin"})
     return tasks, changed
 
 
@@ -55,6 +56,7 @@ def test_start_runs_claude_in_desktop_with_full_access(tmp_path):
     assert args[args.index("--output-format") + 1] == "json"
     assert call["cwd"] == ct.FOLDER and call["timeout"] == ct.TIMEOUT == 1800
     assert "fix the badge" in call["input"]
+    assert call["env"]["PATH"] == "/login/bin"
 
 
 def test_running_card_shows_straight_away(tmp_path):
@@ -156,3 +158,7 @@ def test_no_claude_installed_says_so(tmp_path):
 def test_resume_command_cds_and_resumes():
     cmd = ct.resume_command({"session_id": "abc-1"}, claude="/bin/claude")
     assert cmd == f"cd {ct.shlex.quote(str(ct.FOLDER))} && /bin/claude --resume abc-1"
+
+
+def test_login_env_has_the_terminal_path():
+    assert "/usr/bin" in ct.login_env()["PATH"]
