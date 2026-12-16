@@ -34,7 +34,7 @@ from PyObjCTools import AppHelper
 from meeting import BOT, Line, format_line, SilenceWatch, Transcript, default_file_name, is_claude_voice
 import bg_jobs
 from claude_tasks import Tasks, resume_command
-from dev_server import DevServer
+from dev_server import STARTING as DEV_STARTING, DevServer
 from meeting_claude import MeetingClaude
 from meeting_task import TaskRunner
 from meeting_voice import VOICES, Voice
@@ -894,8 +894,7 @@ class Meeting:
             self.tasks.stop()  # a running task still writes its report in the notes
             self.claude = None
             self.dictation.voice.forget()
-            self.dictation.dev_server.stop()
-            self.window.set_claude(None)
+            self.window.set_claude(None)  # the dev server stays: it has its own button
             return
         self.dictation.voice.start()
         self.dictation.voice.load()
@@ -910,9 +909,50 @@ class Meeting:
         with self.lock:
             claude.hear(list(self.transcript.lines))  # it catches up on what's been said
         claude.start()
-        # None means the server is up: back to the plain "listening"
-        self.dictation.dev_server.ensure(
-            lambda text: self.dictation.ui(self.show_claude, claude, text or "listening"))
+        if not self.dictation.dev_server.ours():
+            self.start_dev_server()
+
+    # Main thread: the window's dev server button
+    def toggle_dev_server(self):
+        if self.ended:
+            return
+        server = self.dictation.dev_server
+        if server.ours():
+            server.stop()
+            self.window.set_dev(None)
+            if self.claude is not None:
+                self.show_claude(self.claude, "listening")
+            return
+        self.start_dev_server()
+
+    # Main thread. Something not started here may already listen on the
+    # port: that one is left alone, and the button says so.
+    def start_dev_server(self):
+        server = self.dictation.dev_server
+        server.ensure(lambda text: self.dictation.ui(self.dev_status, text))
+        if server.ours():
+            self.window.set_dev("starting")
+        elif server.is_listening():
+            self.window.set_dev("elsewhere")
+
+    # Main thread: from the dev server's thread. None means it's up; a
+    # problem stops it and is shown.
+    def dev_status(self, text):
+        if self.ended:
+            return
+        server = self.dictation.dev_server
+        if text is None:
+            self.window.set_dev("on" if server.ours() else None)
+        elif text == DEV_STARTING:
+            self.window.set_dev("starting")
+        else:
+            server.stop()
+            self.window.set_dev(None)
+            if self.claude is None:
+                self.set_status(text)
+        if self.claude is not None:
+            # None means the server is up: back to the plain "listening"
+            self.show_claude(self.claude, text or "listening")
 
     # Claude's thread
     def claude_says(self, text):
@@ -1377,7 +1417,8 @@ class Dictation:
         if self.notes_window is None:
             self.notes_window = MeetingWindow(
                 self.close_meeting, self.toggle_claude,
-                list(VOICES), self.voice.voice_name, self.voice.set_voice)
+                list(VOICES), self.voice.voice_name, self.voice.set_voice,
+                self.toggle_dev_server)
         meeting = Meeting(self, self.notes_window)
         self.meeting = meeting
         meeting.start()
@@ -1393,6 +1434,11 @@ class Dictation:
     def toggle_claude(self):
         if self.meeting is not None:
             self.meeting.toggle_claude()
+
+    # Main thread
+    def toggle_dev_server(self):
+        if self.meeting is not None:
+            self.meeting.toggle_dev_server()
 
     # Main thread: the window's red button or Cmd+W, or Quit
     def close_meeting(self):

@@ -106,3 +106,19 @@ def test_find_npm_prefers_the_newest_nvm_node(tmp_path, monkeypatch):
         (tmp_path / ".nvm/versions/node" / v / "bin").mkdir(parents=True)
         (tmp_path / ".nvm/versions/node" / v / "bin/npm").write_text("")
     assert ds.find_npm(tmp_path) == str(tmp_path / ".nvm/versions/node/v20.10.0/bin/npm")
+
+
+def test_ours_only_while_a_server_started_here_runs(tmp_path):
+    server, popens, kills, statuses = make(tmp_path, listening=lambda: False, proc=Proc(), clock=Clock(step=1000))
+    assert not server.ours()
+    server.ensure(statuses.append)
+    assert server.ours()
+    server.stop()
+    assert not server.ours()
+
+
+def test_a_stopped_servers_thread_says_nothing_more(tmp_path):
+    server, popens, kills, statuses = make(tmp_path, listening=lambda: False)
+    server.proc = None  # as if stopped and replaced before its thread looked
+    server.wait(Proc(), statuses.append)
+    assert statuses == []

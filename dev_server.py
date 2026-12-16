@@ -1,6 +1,6 @@
-"""convose-web's dev server, for ClaudeBot's voice tab: inviting ClaudeBot
-starts it if nothing is listening on its port, and dismissing it stops it,
-but only a server this app started.
+"""convose-web's dev server, for ClaudeBot's voice tab: the meeting window's
+dev server button starts and stops it, and inviting ClaudeBot starts it if
+nothing is listening on its port. Only a server this app started is stopped.
 """
 import os
 import re
@@ -16,6 +16,7 @@ FOLDER = Path.home() / "Desktop" / "convose-web"
 PORT = 3001
 LOG = Path.home() / "Library" / "Logs" / "Transcriber-devserver.log"
 START_TIMEOUT = 180  # seconds for the port to start listening
+STARTING = "starting dev server…"  # the note ensure() gives while it starts
 KILL_AFTER = 5  # seconds after SIGTERM before SIGKILL
 
 
@@ -63,6 +64,11 @@ class DevServer:
         self.thread = None  # waits for the port
         self.reaper = None  # kills after SIGTERM if needed
 
+    def ours(self) -> bool:
+        """A server this app started is running (or starting)."""
+        with self.lock:
+            return self.proc is not None
+
     def ensure(self, status) -> None:
         """Start the server if nothing listens on the port; returns at once.
         `status(text)` is called from another thread: a note while it starts,
@@ -90,13 +96,13 @@ class DevServer:
                 print(f"[devserver] couldn't start: {error}", flush=True)
                 status("dev server didn't start (see Transcriber-devserver.log)")
                 return
-            status("starting dev server…")
+            status(STARTING)
             self.thread = threading.Thread(target=self.wait, args=(self.proc, status), daemon=True)
             self.thread.start()
 
     def wait(self, proc, status):
         started = self.clock()
-        while not self.gone.is_set():
+        while not self.gone.is_set() and self.proc is proc:  # not stopped, or replaced
             if proc.poll() is not None or self.clock() - started >= START_TIMEOUT:
                 status("dev server didn't start (see Transcriber-devserver.log)")
                 return

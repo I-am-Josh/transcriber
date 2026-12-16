@@ -25,15 +25,26 @@ class FakeDictation:
 
 
 class FakeDevServer:
-    def __init__(self):
+    def __init__(self, elsewhere=False):
         self.ensured = []
         self.stops = 0
+        self.running = False  # one started here
+        self.elsewhere = elsewhere  # something else listens on the port
+
+    def ours(self):
+        return self.running
+
+    def is_listening(self):
+        return self.running or self.elsewhere
 
     def ensure(self, status):
         self.ensured.append(status)
+        if not self.elsewhere:
+            self.running = True
 
     def stop(self, wait=False):
         self.stops += 1
+        self.running = False
 
 
 class FakeVoice:
@@ -158,6 +169,9 @@ class FakeWindow:
 
     def set_claude(self, state, voice=False):
         self.claude = state
+
+    def set_dev(self, state):
+        self.dev = state
 
     def insert(self, index, line):
         self.inserted.insert(index, line)
@@ -503,22 +517,59 @@ def test_task_report_is_spoken_while_invited_and_only_written_after_dismiss(monk
     assert all(l.speaker == BOT for l in meeting.claude_said)
 
 
-def test_inviting_starts_the_dev_server_and_dismissing_or_ending_stops_it(monkeypatch):
+def test_inviting_starts_the_dev_server_dismissing_leaves_it_and_ending_stops_it(monkeypatch):
     monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
     dictation = FakeDictation()
     meeting = Meeting(dictation, FakeWindow())
     meeting.toggle_claude()
     assert len(dictation.dev_server.ensured) == 1 and dictation.dev_server.stops == 0
+    assert meeting.window.dev == "starting"
     dictation.dev_server.ensured[0]("starting dev server…")
+    meeting.dev_status("starting dev server…")
     dictation.dev_server.ensured[0](None)
-    assert [args[1:] for name, args in dictation.calls if name == "show_claude"] == [
-        ("starting dev server…",), ("listening",)]
+    meeting.dev_status(None)
+    assert [args[0] for name, args in dictation.calls if name == "dev_status"] == ["starting dev server…", None]
+    assert meeting.window.dev == "on" and meeting.window.claude == "listening"
     meeting.toggle_claude()
-    assert dictation.dev_server.stops == 1
+    assert dictation.dev_server.stops == 0 and dictation.dev_server.running
+    meeting.toggle_claude()  # invited again: it's already running, so not started twice
+    assert len(dictation.dev_server.ensured) == 1
     meeting.thread = threading.Thread(target=lambda: None)
     meeting.thread.start()
     meeting.end()
-    assert dictation.dev_server.stops == 2
+    assert dictation.dev_server.stops == 1
+
+
+def test_dev_server_button_starts_and_stops_it_without_claudebot():
+    dictation = FakeDictation()
+    meeting = Meeting(dictation, FakeWindow())
+    meeting.toggle_dev_server()
+    assert len(dictation.dev_server.ensured) == 1 and meeting.window.dev == "starting"
+    meeting.dev_status(None)
+    assert meeting.window.dev == "on"
+    meeting.toggle_dev_server()
+    assert dictation.dev_server.stops == 1 and meeting.window.dev is None
+    meeting.toggle_dev_server()
+    assert len(dictation.dev_server.ensured) == 2
+
+
+def test_dev_server_problem_stops_it_and_is_shown():
+    dictation = FakeDictation()
+    meeting = Meeting(dictation, FakeWindow())
+    meeting.toggle_dev_server()
+    meeting.dev_status("dev server didn't start (see Transcriber-devserver.log)")
+    assert dictation.dev_server.stops == 1 and meeting.window.dev is None
+    assert meeting.window.status == "dev server didn't start (see Transcriber-devserver.log)"
+
+
+def test_dev_server_already_running_elsewhere_is_left_alone():
+    dictation = FakeDictation()
+    dictation.dev_server = FakeDevServer(elsewhere=True)
+    meeting = Meeting(dictation, FakeWindow())
+    meeting.toggle_dev_server()
+    assert meeting.window.dev == "elsewhere"
+    meeting.toggle_dev_server()
+    assert dictation.dev_server.stops == 0
 
 
 class FakeOverlay:

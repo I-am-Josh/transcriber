@@ -19,6 +19,12 @@ PARAGRAPH_GAP = 6  # pt between lines of the transcript
 STATUS_GAP = 10  # between the transcript and the status line, and below it
 CONTROL_GAP = 10  # between the things in the bar under the transcript
 VOICE_PREFIX = "Voice: "
+DEV_TITLES = {
+    None: "Start dev server",
+    "starting": "Dev server starting…",
+    "on": "Stop dev server",
+    "elsewhere": "Dev server on (not ours)",
+}
 CLAUDE_STATES = {"listening": "ClaudeBot is listening", "thinking": "ClaudeBot is thinking…"}
 
 
@@ -53,6 +59,9 @@ class MeetingNotesDelegate(AppKit.NSObject):
     def claudeClicked_(self, sender):
         self.owner.on_claude()
 
+    def devClicked_(self, sender):
+        self.owner.on_dev_server()
+
     def voiceChanged_(self, sender):
         name = sender.titleOfSelectedItem()[len(VOICE_PREFIX):]
         self.owner.on_voice(name)
@@ -63,12 +72,15 @@ class MeetingWindow:
 
     def __init__(self, on_close_requested: Callable[[], None], on_claude: Callable[[], None] | None = None,
                  voices: list[str] | None = None, voice: str | None = None,
-                 on_voice: Callable[[str], None] | None = None):
+                 on_voice: Callable[[str], None] | None = None,
+                 on_dev_server: Callable[[], None] | None = None):
         """`on_claude` is called when Invite / Dismiss ClaudeBot is clicked;
         without it there's no such button. `voices` are the names in the
         "Voice: …" menu next to it, `voice` the one shown, and `on_voice` is
-        called with the one picked."""
+        called with the one picked. `on_dev_server` is called when the dev
+        server button is clicked; without it there's no such button."""
         self.on_voice = on_voice
+        self.on_dev_server = on_dev_server
         self.on_close_requested = on_close_requested
         self.on_claude = on_claude
         self.started = None
@@ -176,6 +188,12 @@ class MeetingWindow:
         self.voice_menu.setAction_("voiceChanged:")
         self.voice_menu.setHidden_(on_claude is None or not voices)
         view.addSubview_(self.voice_menu)
+        self.dev_button = AppKit.NSButton.buttonWithTitle_target_action_(
+            DEV_TITLES[None], self.delegate, "devClicked:"
+        )
+        self.dev_button.setToolTip_("convose-web's dev server, for ClaudeBot's voice tab")
+        self.dev_button.setHidden_(on_dev_server is None)
+        view.addSubview_(self.dev_button)
         self.claude_label = AppKit.NSTextField.labelWithString_("")
         self.claude_label.setFont_(AppKit.NSFont.systemFontOfSize_(13))
         self.claude_label.setTextColor_(AppKit.NSColor.systemYellowColor().colorWithAlphaComponent_(0.8))
@@ -190,6 +208,7 @@ class MeetingWindow:
         self.text.textStorage().setAttributedString_(AppKit.NSAttributedString.alloc().init())
         self.set_status(None)
         self.set_claude(None)
+        self.set_dev(None)
         self.show_elapsed()
         if self.timer is None:
             self.timer = AppKit.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(
@@ -275,6 +294,12 @@ class MeetingWindow:
         self.claude_label.setHidden_(state is None)
         self.layout()
 
+    def set_dev(self, state: str | None) -> None:
+        """The dev server button: None (off), "starting", "on", or
+        "elsewhere" (something not started here listens on its port)."""
+        self.dev_button.setTitle_(DEV_TITLES.get(state, DEV_TITLES[None]))
+        self.layout()
+
     def layout(self) -> None:
         """Make room under the transcript for the bar with the status line
         and the Claude button. Done by hand, after the window has resized but
@@ -286,6 +311,7 @@ class MeetingWindow:
         left = PAD + self.text.textContainer().lineFragmentPadding()  # in line with the text
         right = width - PAD
         bar = 0  # height of the bar under the transcript
+        h = 0
         if not self.claude_button.isHidden():
             self.claude_button.sizeToFit()
             w, h = self.claude_button.frame().size
@@ -298,6 +324,14 @@ class MeetingWindow:
                 self.voice_menu.setFrame_(((right - vw, STATUS_GAP + (h - vh) / 2), (vw, vh)))
                 right -= vw + CONTROL_GAP
                 bar = max(bar, vh)
+        if not self.dev_button.isHidden():
+            self.dev_button.sizeToFit()
+            dw, dh = self.dev_button.frame().size
+            self.dev_button.setFrame_(((right - dw, STATUS_GAP + max(0, h - dh) / 2), (dw, dh)))
+            right -= dw + CONTROL_GAP
+            bar = max(bar, dh)
+            h = h or dh
+        if not self.claude_button.isHidden():
             if not self.claude_label.isHidden():
                 self.claude_label.sizeToFit()
                 lw, lh = self.claude_label.frame().size
