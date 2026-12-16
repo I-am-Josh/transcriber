@@ -45,9 +45,11 @@ words may be misheard):
 
 Do it. You run in the background: nobody is watching and you can't ask questions. \
 Where something is unclear, make the sensible choice yourself, carry on, and report \
-the choice. Your projects are in this folder (~/Desktop): convose-web, \
-convose-native, convose-mobile-latest, transcriber, meta-ads and others; work \
-anywhere on the Mac the task needs.
+the choice. Your projects are in this folder (~/Desktop): convose-web-next, \
+convose-web, convose-native, convose-mobile-latest, transcriber, meta-ads and \
+others; work anywhere on the Mac the task needs. "The web app" (or "Convose web") \
+means convose-web-next, the current one; convose-web is the old one: only use it \
+when Josh names it ("the old web app", "convose-web").
 
 In a git repo, work on the branch that is checked out and commit your work, one \
 commit per change, with a message ending in the line \

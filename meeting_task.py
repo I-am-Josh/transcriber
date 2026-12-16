@@ -51,7 +51,9 @@ The last part of the meeting transcript, for context (machine-made, words may be
 {transcript}
 
 The Convose code is in this folder: convose-web, convose-web-next, \
-convose-mobile-latest and convose-native; transcriber is here too. Make the change \
+convose-mobile-latest and convose-native; transcriber is here too. "The web app" \
+means convose-web-next, the current one; convose-web is the old one, only for when \
+Josh names it. Make the change \
 in the repo it belongs to, on the branch that is checked out, so it shows on Josh's \
 running dev server.
 
