@@ -55,3 +55,24 @@ def test_corrupt_file_is_an_empty_list(tmp_path):
 def test_cli_needs_a_name_and_command(capsys):
     assert bj.main(["start", "x"]) == 2
     assert bj.main(["start", "x", "sleep", "1"]) == 2
+
+
+def test_a_server_started_elsewhere_is_listed_and_stops(tmp_path, monkeypatch):
+    folder = tmp_path / "some-app"
+    folder.mkdir()
+    server = subprocess.Popen([sys.executable, "-m", "http.server", "0", "--bind", "127.0.0.1"], cwd=folder,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        for _ in range(50):
+            found = bj.outside_servers([], desktop=tmp_path)
+            if found:
+                break
+            time.sleep(0.1)
+        assert [s["pid"] for s in found] == [server.pid] and found[0]["name"].startswith("some-app (localhost:")
+        assert bj.outside_servers([{"pid": server.pid}], desktop=tmp_path) == []  # a job's isn't listed twice
+        monkeypatch.setattr(bj, "DESKTOP", tmp_path)
+        monkeypatch.setattr(bj, "outside_servers", lambda jobs, desktop=tmp_path: found)
+        bj.stop(found[0]["id"], tmp_path / "jobs.json")
+        assert wait_gone(server.pid)
+    finally:
+        server.kill()

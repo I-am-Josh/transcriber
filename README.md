@@ -36,8 +36,10 @@ checked-out branch and only pushes when asked.
 Anything a task leaves running, like a dev server, is listed at the top of the
 window under **Running**, with **Stop**, which ends it and everything it started.
 Tasks start these through `bg_jobs.py`, which keeps them going after the task
-ends and writes their output to `~/Library/Logs/Transcriber-jobs/`. Only what
-tasks start this way is listed, not every terminal on the Mac.
+ends and writes their output to `~/Library/Logs/Transcriber-jobs/`. A server
+started some other way (from a terminal, say) is listed there too, with its
+Stop, when it listens on a port from a folder in ~/Desktop; Stop ends its
+process group (only the listening processes if that group is a shell's).
 
 The **Claude tasks** window opens with the app, when you click its Dock icon,
 and from the menu bar icon. Newest first, one row per task, all the same height:
