@@ -162,3 +162,12 @@ def test_resume_command_cds_and_resumes():
 
 def test_login_env_has_the_terminal_path():
     assert "/usr/bin" in ct.login_env()["PATH"]
+
+
+def test_undo_moves_a_checked_task_back(tmp_path):
+    tasks, _ = make(tmp_path, fake(answer(result="ok")))
+    a = finish(tasks, tasks.start("a"))
+    tasks.check(a["id"])
+    tasks.uncheck(a["id"])
+    assert not tasks.items()[0]["checked"]
+    assert not json.loads((tmp_path / "tasks.json").read_text())[0]["checked"]

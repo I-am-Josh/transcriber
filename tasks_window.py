@@ -15,13 +15,14 @@ import AppKit
 import objc
 import Quartz
 
-PAD = 20  # around the list and the input bar
+PAD = 20  # around the list
 ROW_HEIGHT = 34  # of a row's one line, so every row is the same height collapsed
 ROW_PAD = 12  # inside a row's card
 ROW_GAP = 8  # between rows
 BUTTON_WIDTH = 76
 JOBS_EVERY = 2  # seconds between looks at the running jobs
-PLACEHOLDER = "Tell Claude to do something…  (Enter to send)"
+BUTTON_HEIGHT = 30
+BUTTON_RADIUS = 6
 
 
 def when(item: dict) -> str:
@@ -87,23 +88,23 @@ class TasksDelegate(AppKit.NSObject):
         self.owner.on_stop(sender.identifier())
         self.owner.refresh()
 
-    def sendClicked_(self, sender):
-        self.owner.send()
+    def undoClicked_(self, sender):
+        self.owner.on_undo(sender.identifier())
 
 
 class TasksWindow:
     def __init__(self, items: Callable[[], list[dict]], on_done: Callable[[str], None],
                  on_open: Callable[[dict], None], jobs: Callable[[], list[dict]] = list,
                  on_stop: Callable[[str], None] = lambda job_id: None,
-                 on_new: Callable[[str], None] = lambda text: None):
+                 on_undo: Callable[[str], None] = lambda task_id: None):
         """`jobs` lists what tasks left running (see bg_jobs.py), `on_stop`
-        ends one, and `on_new` starts a task from the text typed in the box."""
+        ends one, and `on_undo` moves a checked task back up to To check."""
         self.items = items
         self.on_done = on_done
         self.on_open = on_open
         self.jobs = jobs
         self.on_stop = on_stop
-        self.on_new = on_new
+        self.on_undo = on_undo
         self.expanded: set[str] = set()  # ids of the rows showing their details
         self.shown_jobs = None  # the job ids last shown, so the poll only redraws on a change
         self.delegate = TasksDelegate.alloc().init()
@@ -131,18 +132,6 @@ class TasksWindow:
         content.setWantsLayer_(True)
         content.layer().setBackgroundColor_(Quartz.CGColorCreateGenericGray(0.07, 1))
 
-        # The box at the bottom, for typing a task.
-        self.input = AppKit.NSTextField.alloc().init()
-        self.input.setPlaceholderString_(PLACEHOLDER)
-        self.input.setFont_(AppKit.NSFont.systemFontOfSize_(15))
-        self.input.setBezelStyle_(AppKit.NSTextFieldRoundedBezel)
-        self.input.setTarget_(self.delegate)
-        self.input.setAction_("sendClicked:")  # Enter
-        send = self.button("Send", "sendClicked:", None, AppKit.NSColor.systemBlueColor())
-        for view in (self.input, send):
-            view.setTranslatesAutoresizingMaskIntoConstraints_(False)
-            content.addSubview_(view)
-
         self.scroll = AppKit.NSScrollView.alloc().init()
         self.scroll.setTranslatesAutoresizingMaskIntoConstraints_(False)
         self.scroll.setHasVerticalScroller_(True)
@@ -163,13 +152,7 @@ class TasksWindow:
             self.scroll.topAnchor().constraintEqualToAnchor_(content.topAnchor()),
             self.scroll.leadingAnchor().constraintEqualToAnchor_(content.leadingAnchor()),
             self.scroll.trailingAnchor().constraintEqualToAnchor_(content.trailingAnchor()),
-            self.scroll.bottomAnchor().constraintEqualToAnchor_constant_(self.input.topAnchor(), -12),
-            self.input.leadingAnchor().constraintEqualToAnchor_constant_(content.leadingAnchor(), PAD),
-            self.input.bottomAnchor().constraintEqualToAnchor_constant_(content.bottomAnchor(), -PAD),
-            self.input.heightAnchor().constraintEqualToConstant_(34),
-            send.leadingAnchor().constraintEqualToAnchor_constant_(self.input.trailingAnchor(), 10),
-            send.trailingAnchor().constraintEqualToAnchor_constant_(content.trailingAnchor(), -PAD),
-            send.centerYAnchor().constraintEqualToAnchor_(self.input.centerYAnchor()),
+            self.scroll.bottomAnchor().constraintEqualToAnchor_(content.bottomAnchor()),
             document.topAnchor().constraintEqualToAnchor_(clip.topAnchor()),
             document.leadingAnchor().constraintEqualToAnchor_(clip.leadingAnchor()),
             document.widthAnchor().constraintEqualToAnchor_(clip.widthAnchor()),
@@ -187,13 +170,19 @@ class TasksWindow:
 
     # Building blocks
 
-    def button(self, title: str, action: str, item_id: str | None, color):
+    def button(self, title: str, action: str, item_id: str | None, fill: tuple, text: tuple):
+        """A flat button with small corners: `fill` and `text` are RGB, 0-1."""
         button = AppKit.NSButton.buttonWithTitle_target_action_(title, self.delegate, action)
-        button.setBezelStyle_(AppKit.NSBezelStyleRounded)
-        button.setControlSize_(AppKit.NSControlSizeLarge)
-        button.setBezelColor_(color)  # a solid, coloured button
-        button.setFont_(AppKit.NSFont.systemFontOfSize_weight_(13, AppKit.NSFontWeightSemibold))
-        button.widthAnchor().constraintGreaterThanOrEqualToConstant_(BUTTON_WIDTH).setActive_(True)
+        button.setBordered_(False)
+        button.setWantsLayer_(True)
+        button.layer().setBackgroundColor_(Quartz.CGColorCreateGenericRGB(*fill, 1))
+        button.layer().setCornerRadius_(BUTTON_RADIUS)
+        button.setAttributedTitle_(AppKit.NSAttributedString.alloc().initWithString_attributes_(title, {
+            AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_weight_(13, AppKit.NSFontWeightSemibold),
+            AppKit.NSForegroundColorAttributeName: AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(*text, 1),
+        }))
+        button.widthAnchor().constraintEqualToConstant_(BUTTON_WIDTH).setActive_(True)
+        button.heightAnchor().constraintEqualToConstant_(BUTTON_HEIGHT).setActive_(True)
         if item_id is not None:
             button.setIdentifier_(item_id)
         return button
@@ -219,8 +208,6 @@ class TasksWindow:
         card.setWantsLayer_(True)
         card.layer().setBackgroundColor_(Quartz.CGColorCreateGenericGray(0.13, 1))
         card.layer().setCornerRadius_(12)
-        if dim:
-            card.setAlphaValue_(0.55)
 
         header = AppKit.NSStackView.alloc().init()
         header.setOrientation_(AppKit.NSUserInterfaceLayoutOrientationHorizontal)
@@ -240,10 +227,10 @@ class TasksWindow:
         header.addArrangedSubview_(arrow)
 
         badge = label(mark, size=15, weight=AppKit.NSFontWeightBold, color=mark_color)
-        title_label = label(title, size=14, weight=AppKit.NSFontWeightSemibold)
+        title_label = label(title, size=14, weight=AppKit.NSFontWeightSemibold, color=white(0.5 if dim else 1))
         title_label.setContentCompressionResistancePriority_forOrientation_(
             AppKit.NSLayoutPriorityDefaultHigh + 1, AppKit.NSLayoutConstraintOrientationHorizontal)
-        line_label = label(line, size=14, color=white(0.72))
+        line_label = label(line, size=14, color=white(0.4 if dim else 0.72))
         line_label.setContentHuggingPriority_forOrientation_(1, AppKit.NSLayoutConstraintOrientationHorizontal)
         line_label.setContentCompressionResistancePriority_forOrientation_(
             1, AppKit.NSLayoutConstraintOrientationHorizontal)
@@ -304,12 +291,6 @@ class TasksWindow:
         self.expanded ^= {item_id}
         self.refresh()
 
-    def send(self) -> None:
-        text = self.input.stringValue().strip()
-        if text:
-            self.input.setStringValue_("")
-            self.on_new(text)
-
     def refresh(self) -> None:
         tasks = self.items()
         jobs = self.jobs()
@@ -317,15 +298,21 @@ class TasksWindow:
         for view in list(self.list.arrangedSubviews()):
             self.list.removeView_(view)
 
-        green, red = AppKit.NSColor.systemGreenColor(), AppKit.NSColor.systemRedColor()
-        blue, yellow = AppKit.NSColor.systemBlueColor(), AppKit.NSColor.systemYellowColor()
-        grey = AppKit.NSColor.colorWithWhite_alpha_(0.32, 1)
+        # Marks: soft, so they read on the dark cards without shouting.
+        green = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.45, 0.82, 0.58, 1)
+        red = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.95, 0.45, 0.45, 1)
+        yellow = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.95, 0.8, 0.35, 1)
+        # Buttons (fill, text): white text on the dark fills, dark text on the light one.
+        blue_button = ((0.18, 0.42, 0.92), (1, 1, 1))
+        light_button = ((0.92, 0.92, 0.93), (0.1, 0.1, 0.12))
+        red_button = ((0.8, 0.22, 0.22), (1, 1, 1))
+        grey_button = ((0.3, 0.3, 0.32), (0.95, 0.95, 0.95))
 
         if jobs:
             self.section(f"Running  {len(jobs)}")
             for job in jobs:
                 self.row(job["id"], "▶", green, job["name"], f"{Path(job['cwd']).name}: {job['command']}",
-                         when(job), [self.button("Stop", "stopClicked:", job["id"], red)])
+                         when(job), [self.button("Stop", "stopClicked:", job["id"], *red_button)])
 
         to_check = [t for t in tasks if not t.get("checked")]
         checked = [t for t in tasks if t.get("checked")]
@@ -338,16 +325,18 @@ class TasksWindow:
             mark, color = ("…", yellow) if running else ("✓", green) if task.get("state") == "done" else ("✗", red)
             buttons = []
             if task.get("session_id"):
-                buttons.append(self.button("Open", "openClicked:", task["id"], grey if task.get("checked") else blue))
-            if not running and not task.get("checked"):
-                buttons.append(self.button("Done", "doneClicked:", task["id"], green))
+                buttons.append(self.button("Open", "openClicked:", task["id"],
+                                           *(grey_button if task.get("checked") else blue_button)))
+            if task.get("checked"):
+                buttons.append(self.button("Undo", "undoClicked:", task["id"], *grey_button))
+            elif not running:
+                buttons.append(self.button("Done", "doneClicked:", task["id"], *light_button))
             line = task.get("said", "") if running else first_line(task.get("summary"))
             self.row(task["id"], mark, color, where(task), line, when(task), buttons,
                      details=None if running else self.details(task), dim=task.get("checked", False))
 
         if not tasks and not jobs:
-            empty = label("Nothing yet. Hold fn, talk, and press Control before you let go, "
-                          "or type a task below.", size=14, color=white(0.45), wraps=True)
+            empty = label("Nothing yet. Hold fn, talk, and press Control before you let go.", size=14, color=white(0.45), wraps=True)
             self.add(empty)
 
 
@@ -377,6 +366,6 @@ if __name__ == "__main__":
         window.refresh()
 
     window = TasksWindow(lambda: demo, done, lambda task: print("open", task["id"]),
-                         lambda: jobs, lambda job_id: jobs.clear(), lambda text: print("new", text))
+                         lambda: jobs, lambda job_id: jobs.clear(), lambda task_id: print("undo", task_id))
     window.show()
     AppHelper.runEventLoop()

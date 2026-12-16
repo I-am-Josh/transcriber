@@ -116,6 +116,9 @@ class Tasks:
     def check(self, task_id: str) -> None:
         self._update(task_id, checked=True)
 
+    def uncheck(self, task_id: str) -> None:
+        self._update(task_id, checked=False)
+
     def join(self, task_id: str, timeout=None) -> None:
         thread = self.threads.get(task_id)
         if thread is not None:

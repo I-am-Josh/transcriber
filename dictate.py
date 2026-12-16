@@ -1341,7 +1341,7 @@ class Dictation:
     def start_tasks(self):
         self.tasks = Tasks(lambda: self.ui(self.tasks_window.refresh))
         self.tasks_window = TasksWindow(self.tasks.items, self.task_checked, self.open_task,
-                                        bg_jobs.running, bg_jobs.stop, self.typed_task)
+                                        bg_jobs.running, bg_jobs.stop, self.tasks.uncheck)
         self.tasks_window.show()
 
     # Main thread
@@ -1355,11 +1355,6 @@ class Dictation:
             self.overlay.notice("Claude Code isn't installed, so it can't do tasks", 4)
         else:
             self.overlay.notice("Sent to Claude", 2)
-
-    # Main thread: typed in the Claude tasks window
-    def typed_task(self, text):
-        if self.tasks.start(text) is None:
-            self.overlay.notice("Claude Code isn't installed, so it can't do tasks", 4)
 
     # Main thread
     def task_checked(self, task_id):
