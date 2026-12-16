@@ -1,0 +1,198 @@
+"""Claude tasks: hold Fn, hold Control when you let go, and what you said goes
+to Claude as a job instead of being typed.
+
+Each task is a `claude -p` run in ~/Desktop, on its own thread, with full
+access. It never stops to ask: it decides and says what it chose. The cards
+(not the conversations) are saved, so the Claude tasks window still lists them
+after a restart. No AppKit here: `on_change` is called from the task's thread,
+and the window hops to the main thread itself.
+"""
+import json
+import shlex
+import subprocess
+import threading
+import traceback
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Callable
+
+from meeting_claude import FOLDER, find_claude
+
+TIMEOUT = 1800  # seconds
+SAVE_FILE = Path.home() / "Library/Application Support/Transcriber/claude-tasks.json"
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "folder": {"type": "string", "description": "Absolute path of the folder or repo you worked in."},
+        "summary": {"type": "string", "description": "What you did, 1-3 short lines."},
+        "choices": {"type": "string", "description": "Choices you made where the request was unclear; empty if none."},
+    },
+    "required": ["folder", "summary", "choices"],
+}
+
+PROMPT = """\
+Josh said this to you by voice, from anywhere on his Mac (machine transcription, \
+words may be misheard):
+
+{said}
+
+Do it. You run in the background: nobody is watching and you can't ask questions. \
+Where something is unclear, make the sensible choice yourself, carry on, and report \
+the choice. Your projects are in this folder (~/Desktop): convose-web, \
+convose-native, convose-mobile-latest, transcriber, meta-ads and others; work \
+anywhere on the Mac the task needs.
+
+In a git repo, work on the branch that is checked out and commit your work, one \
+commit per change, with a message ending in the line \
+"Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>". Push only if asked.
+
+Josh reads your report later on a small card to check your work: "summary" is what \
+you did in 1-3 short plain lines, including where to look to see it; "choices" the \
+choices you made, or empty; "folder" the absolute path you mainly worked in.
+"""
+
+
+def resume_command(task: dict, claude: str = "claude") -> str:
+    """Shell command that opens the task's conversation again."""
+    return f"cd {shlex.quote(str(FOLDER))} && {claude} --resume {shlex.quote(task['session_id'])}"
+
+
+class Tasks:
+    def __init__(self, on_change: Callable[[], None], path: Path = SAVE_FILE,
+                 run=subprocess.run, claude: str | None = None):
+        self.on_change = on_change
+        self.path = path
+        self.run = run
+        self.claude = claude or find_claude()
+        self.lock = threading.Lock()
+        self.threads: dict[str, threading.Thread] = {}
+        self.tasks: list[dict] = self._load()  # oldest first
+
+    def items(self) -> list[dict]:
+        with self.lock:
+            return [dict(t) for t in reversed(self.tasks)]
+
+    def start(self, said: str) -> dict | None:
+        """None if Claude Code isn't installed."""
+        if self.claude is None:
+            return None
+        task = {"id": uuid.uuid4().hex[:12], "said": said, "started": datetime.now().isoformat(timespec="seconds"),
+                "state": "running", "folder": None, "branch": None, "summary": "", "choices": "",
+                "session_id": None, "checked": False}
+        thread = threading.Thread(target=self._work, args=(task["id"], said), daemon=True)
+        with self.lock:
+            self.tasks.append(task)
+            self.threads[task["id"]] = thread
+        self._changed()
+        thread.start()
+        return dict(task)
+
+    def check(self, task_id: str) -> None:
+        self._update(task_id, checked=True)
+
+    def join(self, task_id: str, timeout=None) -> None:
+        thread = self.threads.get(task_id)
+        if thread is not None:
+            thread.join(timeout)
+
+    # Its own thread
+    def _work(self, task_id: str, said: str):
+        try:
+            fields = self._run(said)
+        except Exception as error:
+            traceback.print_exc()
+            fields = {"state": "failed", "summary": f"Something went wrong: {error!r}"}
+        self._update(task_id, **fields)
+
+    def _run(self, said: str) -> dict:
+        print(f"[claude task] starting: {said}", flush=True)
+        command = [
+            self.claude, "-p",
+            "--output-format", "json",
+            "--json-schema", json.dumps(SCHEMA),
+            "--permission-mode", "bypassPermissions",
+            # No plugins, user hooks or MCP servers: a skill that wants a
+            # conversation would stall a task nobody is watching.
+            "--setting-sources", "project,local",
+            "--strict-mcp-config",
+            "--name", "Task: " + said[:60],
+        ]
+        try:
+            done = self.run(command, input=PROMPT.format(said=said), capture_output=True,
+                            text=True, timeout=TIMEOUT, cwd=FOLDER)
+        except subprocess.TimeoutExpired:
+            return {"state": "failed", "summary": "Ran past 30 minutes, so it was stopped. "
+                                                  "Check git log for anything it committed."}
+        try:
+            answer = json.loads(done.stdout)
+            if not isinstance(answer, dict):
+                raise ValueError("not an object")
+        except ValueError:
+            print(f"[claude task] unreadable output: {done.stdout[-2000:]!r} {done.stderr[-2000:]!r}", flush=True)
+            return {"state": "failed", "summary": "Claude's answer couldn't be read; see "
+                                                  "~/Library/Logs/Transcriber.log."}
+        fields = {"session_id": answer.get("session_id")}
+        result = (answer.get("result") or "").strip()
+        if answer.get("is_error"):
+            return {**fields, "state": "failed", "summary": "Didn't finish: " + (result or "no reason given")}
+        card = answer.get("structured_output")
+        if isinstance(card, dict):
+            folder = card.get("folder") or None
+            fields.update(folder=folder, branch=self._branch(folder),
+                          summary=(card.get("summary") or "").strip(),
+                          choices=(card.get("choices") or "").strip())
+        else:
+            fields["summary"] = result
+        fields["summary"] = fields.get("summary") or "Finished, but didn't say what it did."
+        print(f"[claude task] done: {fields['summary']}", flush=True)
+        return {**fields, "state": "done"}
+
+    def _branch(self, folder: str | None) -> str | None:
+        if not folder or not Path(folder).is_dir():
+            return None
+        try:
+            done = self.run(["git", "-C", folder, "rev-parse", "--abbrev-ref", "HEAD"],
+                            capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return done.stdout.strip() or None if done.returncode == 0 else None
+
+    def _update(self, task_id: str, **fields):
+        with self.lock:
+            for task in self.tasks:
+                if task["id"] == task_id:
+                    task.update(fields)
+        self._changed()
+
+    def _changed(self):
+        self._save()
+        try:
+            self.on_change()
+        except Exception:
+            traceback.print_exc()
+
+    def _load(self) -> list[dict]:
+        try:
+            tasks = json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return []
+        if not isinstance(tasks, list) or not all(isinstance(t, dict) and "id" in t for t in tasks):
+            return []
+        for task in tasks:
+            if task.get("state") == "running":  # Transcriber quit while it ran
+                task["state"] = "stopped"
+                task["summary"] = "Stopped when Transcriber quit. Check git log for anything it committed."
+        return tasks
+
+    def _save(self):
+        # Under the lock: two tasks finishing at once mustn't share the temp file.
+        with self.lock:
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = self.path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(self.tasks, indent=1))
+                tmp.replace(self.path)
+            except OSError:
+                traceback.print_exc()
