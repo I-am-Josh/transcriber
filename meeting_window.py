@@ -19,6 +19,7 @@ PARAGRAPH_GAP = 6  # pt between lines of the transcript
 STATUS_GAP = 10  # between the transcript and the status line, and below it
 CONTROL_GAP = 10  # between the things in the bar under the transcript
 VOICE_PREFIX = "Voice: "
+AUDIENCE_PREFIX = "Talking to: "
 DEV_TITLES = {
     None: "Start dev server",
     "starting": "Dev server starting…",
@@ -66,6 +67,10 @@ class MeetingNotesDelegate(AppKit.NSObject):
         name = sender.titleOfSelectedItem()[len(VOICE_PREFIX):]
         self.owner.on_voice(name)
 
+    def audienceChanged_(self, sender):
+        name = sender.titleOfSelectedItem()[len(AUDIENCE_PREFIX):]
+        self.owner.on_audience(name)
+
 
 class MeetingWindow:
     """An ordinary window (not floating) showing the meeting line by line."""
@@ -73,13 +78,18 @@ class MeetingWindow:
     def __init__(self, on_close_requested: Callable[[], None], on_claude: Callable[[], None] | None = None,
                  voices: list[str] | None = None, voice: str | None = None,
                  on_voice: Callable[[str], None] | None = None,
-                 on_dev_server: Callable[[], None] | None = None):
+                 on_dev_server: Callable[[], None] | None = None,
+                 audiences: list[str] | None = None, audience: str | None = None,
+                 on_audience: Callable[[str], None] | None = None):
         """`on_claude` is called when Invite / Dismiss ClaudeBot is clicked;
         without it there's no such button. `voices` are the names in the
         "Voice: …" menu next to it, `voice` the one shown, and `on_voice` is
         called with the one picked. `on_dev_server` is called when the dev
-        server button is clicked; without it there's no such button."""
+        server button is clicked; without it there's no such button.
+        `audiences`, `audience` and `on_audience` are the same for the
+        "Talking to: …" menu (the team, or Convose users)."""
         self.on_voice = on_voice
+        self.on_audience = on_audience
         self.on_dev_server = on_dev_server
         self.on_close_requested = on_close_requested
         self.on_claude = on_claude
@@ -188,6 +198,18 @@ class MeetingWindow:
         self.voice_menu.setAction_("voiceChanged:")
         self.voice_menu.setHidden_(on_claude is None or not voices)
         view.addSubview_(self.voice_menu)
+        self.audience_menu = AppKit.NSPopUpButton.alloc().initWithFrame_pullsDown_(((0, 0), (150, 24)), False)
+        self.audience_menu.addItemsWithTitles_([AUDIENCE_PREFIX + name for name in audiences or []])
+        if audience in (audiences or []):
+            self.audience_menu.selectItemWithTitle_(AUDIENCE_PREFIX + audience)
+        self.audience_menu.setTarget_(self.delegate)
+        self.audience_menu.setAction_("audienceChanged:")
+        self.audience_menu.setToolTip_(
+            "Users: ClaudeBot talks like a friendly guest, never about the code, "
+            "and keeps its takeaways out of the call's chat"
+        )
+        self.audience_menu.setHidden_(on_claude is None or not audiences)
+        view.addSubview_(self.audience_menu)
         self.dev_button = AppKit.NSButton.buttonWithTitle_target_action_(
             DEV_TITLES[None], self.delegate, "devClicked:"
         )
@@ -324,6 +346,12 @@ class MeetingWindow:
                 self.voice_menu.setFrame_(((right - vw, STATUS_GAP + (h - vh) / 2), (vw, vh)))
                 right -= vw + CONTROL_GAP
                 bar = max(bar, vh)
+            if not self.audience_menu.isHidden():
+                self.audience_menu.sizeToFit()
+                aw, ah = self.audience_menu.frame().size
+                self.audience_menu.setFrame_(((right - aw, STATUS_GAP + (h - ah) / 2), (aw, ah)))
+                right -= aw + CONTROL_GAP
+                bar = max(bar, ah)
         if not self.dev_button.isHidden():
             self.dev_button.sizeToFit()
             dw, dh = self.dev_button.frame().size

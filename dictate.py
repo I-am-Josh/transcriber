@@ -37,7 +37,7 @@ from claude_tasks import Tasks, resume_command
 from dev_server import STARTING as DEV_STARTING, DevServer
 from meeting_claude import MeetingClaude
 from meeting_task import TaskRunner
-from meeting_voice import VOICES, Voice
+from meeting_voice import AUDIENCES, VOICES, Voice
 from meeting_window import MeetingWindow
 from tasks_window import TasksWindow
 from speech import (
@@ -904,6 +904,7 @@ class Meeting:
             post=self.claudebot_posts,
             start_task=lambda request: self.start_task(claude, tasks, request),
             status=lambda text: self.dictation.ui(self.show_claude, claude, text),
+            audience=lambda: self.dictation.voice.audience,
         )
         self.claude = claude
         with self.lock:
@@ -973,11 +974,14 @@ class Meeting:
             self.claude_said.append(Line(BOT, now, now, text))
         self.dictation.events.put("meeting")
 
-    # Claude's thread: Takeaways / Proposed brain update / Could do, for the chat, not for speaking
+    # Claude's thread: Takeaways / Proposed brain update / Could do, for the
+    # chat, not for speaking. They're for the team: talking with users, they
+    # stay in the notes and never reach the call's chat.
     def claudebot_posts(self, label, text):
         message = f"{label} {text}"
         self.claude_notes(message)
-        self.dictation.voice.post(message)
+        if self.dictation.voice.audience == "Team":
+            self.dictation.voice.post(message)
 
     # Claude's thread: it was asked by name to do something. A dismissed
     # ClaudeBot's last look may still ask; it's ignored.
@@ -1418,7 +1422,8 @@ class Dictation:
             self.notes_window = MeetingWindow(
                 self.close_meeting, self.toggle_claude,
                 list(VOICES), self.voice.voice_name, self.voice.set_voice,
-                self.toggle_dev_server)
+                self.toggle_dev_server,
+                list(AUDIENCES), self.voice.audience, self.voice.set_audience)
         meeting = Meeting(self, self.notes_window)
         self.meeting = meeting
         meeting.start()

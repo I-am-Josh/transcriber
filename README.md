@@ -96,6 +96,14 @@ seconds is posted in the Convose chat instead. Three kinds of line go to the
 chat only, never spoken, starting with their label: **Takeaways:**,
 **Proposed brain update:** and **Could do:**. They also show in the notes.
 ClaudeBot's voice coming back from the call is not written down a second time.
+**Talking to: Team / Users** (next to the Voice menu) says who ClaudeBot is
+talking with, and is remembered. **Team** is the usual: Josh and Eapen, the
+code, the product. **Users** is for a call with ordinary Convose users:
+ClaudeBot talks like a friendly guest, in short everyday sentences, about
+their interests and how Convose works for them, and never about the code, the
+repos, how it's built or internal plans. Its Takeaways, brain updates and
+Could dos still show in the notes but are not posted to the call's chat.
+Switching mid-meeting applies from its next look.
 Without the tab, ClaudeBot stays text only.
 That tab runs on convose-web's dev server on port 3001 (`npm start` in
 `~/Desktop/convose-web`; its output goes to

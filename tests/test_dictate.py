@@ -52,6 +52,7 @@ class FakeVoice:
         self.tab = tab  # a bot tab is in the call
         self.said = []
         self.posted = []
+        self.audience = "Team"
 
     def start(self):
         return True
@@ -371,8 +372,9 @@ def test_something_copied_while_pasting_is_not_overwritten(monkeypatch):
 
 
 class FakeClaude:
-    def __init__(self, say, status, post=None, start_task=None):
+    def __init__(self, say, status, post=None, start_task=None, audience=None):
         self.say, self.status, self.post, self.start_task = say, status, post, start_task
+        self.audience = audience
         self.heard, self.started, self.stopped = [], False, False
 
     def hear(self, lines):
@@ -450,6 +452,19 @@ def test_posts_show_in_notes_with_label(monkeypatch):
     assert [(l.speaker, l.text) for l in window.inserted] == [(BOT, "Takeaways: x")]
     assert meeting.dictation.voice.posted == ["Takeaways: x"]
     assert meeting.dictation.voice.said == []
+
+
+def test_talking_with_users_posts_stay_in_the_notes(monkeypatch):
+    monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
+    window = FakeWindow()
+    meeting = Meeting(FakeDictation(), window)
+    meeting.toggle_claude()
+    meeting.dictation.voice.audience = "Users"
+    assert meeting.claude.audience() == "Users"
+    meeting.claude.post("Takeaways:", "x")
+    meeting.show_lines(meeting.write_down(None, ""))
+    assert [(l.speaker, l.text) for l in window.inserted] == [(BOT, "Takeaways: x")]
+    assert meeting.dictation.voice.posted == []
 
 
 class FakeRunner:
