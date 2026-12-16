@@ -91,7 +91,7 @@ invited, the label in the notes window says "voice on", and each yellow line is
 spoken in the call, once the room is quiet. The speech is made on this Mac with
 Kokoro, so it costs nothing; the **Voice: Puck** menu next to the Invite button
 switches to Heart, and the choice is remembered. The voice loads in the
-background when ClaudeBot is invited. A line the tab can't speak within 8
+background when ClaudeBot is invited. A line the tab can't speak within 15
 seconds is posted in the Convose chat instead. Three kinds of line go to the
 chat only, never spoken, starting with their label: **Takeaways:**,
 **Proposed brain update:** and **Could do:**. They also show in the notes.
