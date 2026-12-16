@@ -22,10 +22,10 @@ Run only one of them at a time, or everything is typed twice.
 ## Claude tasks
 
 Hold **fn**, say a job ("in the transcriber, make the box a bit bigger"), and
-hold **Control** as you let go of fn: instead of being typed, it goes to Claude
-and the box says *Sent to Claude*. Control can go down any time while fn is
-held; only whether it's down as fn comes up counts. Claude Code (`claude`) must
-be installed and signed in.
+press **Control** at any moment while fn is down (before, during, or as you let
+go; letting go of Control first is fine): instead of being typed, it goes to
+Claude and the box says *Sent to Claude*. Claude Code (`claude`) must be
+installed and signed in.
 
 Each task runs hidden in the background in your Desktop folder, with **full
 access** (it can run anything, edit any file and push), on your Claude plan.

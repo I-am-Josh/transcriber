@@ -547,3 +547,42 @@ def test_fn_released_alone_is_typed(monkeypatch):
 
 def test_applescript_string_escapes_quotes_and_backslashes():
     assert dictate.applescript_string('cd "a\\b"') == '"cd \\"a\\\\b\\""'
+
+
+class FakeEvent:
+    def __init__(self, key, flags):
+        self._key, self._flags = key, flags
+
+    def keyCode(self):
+        return self._key
+
+    def modifierFlags(self):
+        return self._flags
+
+
+CONTROL_KEYCODE = 59
+
+
+def test_control_let_go_just_before_fn_still_goes_to_claude(monkeypatch):
+    dictation = dictate.Dictation(overlay=FakeOverlay(), menu=FakeMenu())
+    dictation.menu.set_listening = lambda listening: None
+    monkeypatch.setattr(dictation, "press", lambda: setattr(dictation, "recording", True))
+    monkeypatch.setattr(dictate, "control_held", lambda: False)
+    control, fn = dictate.AppKit.NSEventModifierFlagControl, dictate.FN_FLAG
+    dictation.on_flags_changed(FakeEvent(dictate.FN_KEYCODE, fn))
+    dictation.on_flags_changed(FakeEvent(CONTROL_KEYCODE, fn | control))
+    dictation.on_flags_changed(FakeEvent(CONTROL_KEYCODE, fn))
+    dictation.on_flags_changed(FakeEvent(dictate.FN_KEYCODE, 0))
+    assert dictation.to_claude
+
+
+def test_control_down_before_fn_goes_to_claude(monkeypatch):
+    dictation = dictate.Dictation(overlay=FakeOverlay(), menu=FakeMenu())
+    dictation.menu.set_listening = lambda listening: None
+    monkeypatch.setattr(dictation, "press", lambda: setattr(dictation, "recording", True))
+    monkeypatch.setattr(dictate, "control_held", lambda: False)
+    control, fn = dictate.AppKit.NSEventModifierFlagControl, dictate.FN_FLAG
+    dictation.on_flags_changed(FakeEvent(dictate.FN_KEYCODE, fn | control))
+    dictation.on_flags_changed(FakeEvent(CONTROL_KEYCODE, fn))
+    dictation.on_flags_changed(FakeEvent(dictate.FN_KEYCODE, 0))
+    assert dictation.to_claude

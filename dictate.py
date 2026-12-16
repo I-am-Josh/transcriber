@@ -1044,10 +1044,16 @@ class Dictation:
 
     # Main thread
     def on_flags_changed(self, event):
+        # Control pressed at any moment while fn is held sends the text to
+        # Claude: people often let go of Control a moment before fn.
+        if event.modifierFlags() & AppKit.NSEventModifierFlagControl and self.recording:
+            self.to_claude = True
         if event.keyCode() != FN_KEYCODE:
             return
         if event.modifierFlags() & FN_FLAG:
             self.press()
+            if event.modifierFlags() & AppKit.NSEventModifierFlagControl:
+                self.to_claude = True  # Control went down first
         else:
             self.release()
 
@@ -1065,7 +1071,8 @@ class Dictation:
     def release(self):
         if self.recording:
             self.recording = False
-            self.to_claude = control_held()  # before "stop", which the worker reads it after
+            # Before "stop", which the worker reads it after.
+            self.to_claude = self.to_claude or control_held()
             self.menu.set_listening(False)
             self.overlay.stop_waves()
             self.events.put("stop")
