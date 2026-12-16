@@ -195,16 +195,17 @@ class Voice:
                     self.send_error(404)
                     return
                 text = self.rfile.read(length).decode("utf-8", "replace").strip()
-                self.send_response(204)
-                if origin:
-                    self.send_header("Access-Control-Allow-Origin", origin)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
+                # Handed on before answering, so the note is in when the tab hears back.
                 if text and voice.on_room is not None:
                     try:
                         voice.on_room(text)
                     except Exception as error:
                         print(f"[voice] room note failed: {error}", flush=True)
+                self.send_response(204)
+                if origin:
+                    self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
 
             def log_message(self, *args):
                 pass
