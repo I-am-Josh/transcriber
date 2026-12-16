@@ -214,3 +214,16 @@ def test_undoing_becomes_done_on_load(tmp_path):
                                  "state": "undoing", "checked": False, "summary": "s"}]))
     t = ct.Tasks(lambda: None, path=path, run=fake(), claude="claude").items()[0]
     assert t["state"] == "done" and "Undo stopped" in t["undo_summary"]
+
+
+def test_nothing_to_check_goes_straight_to_checked(tmp_path):
+    run = fake(answer({"folder": str(tmp_path), "summary": "Dev server on :3000.", "choices": "",
+                       "needs_check": False}))
+    tasks, _ = make(tmp_path, run)
+    assert finish(tasks, tasks.start("run the dev server"))["checked"]
+
+
+def test_changes_wait_to_be_checked(tmp_path):
+    run = fake(answer({"folder": str(tmp_path), "summary": "Made it red.", "choices": "", "needs_check": True}))
+    tasks, _ = make(tmp_path, run)
+    assert not finish(tasks, tasks.start("make it red"))["checked"]

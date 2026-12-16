@@ -30,8 +30,11 @@ SCHEMA = {
         "folder": {"type": "string", "description": "Absolute path of the folder or repo you worked in."},
         "summary": {"type": "string", "description": "What you did, 1-3 short lines."},
         "choices": {"type": "string", "description": "Choices you made where the request was unclear; empty if none."},
+        "needs_check": {"type": "boolean", "description": "Whether Josh has anything to check: false when "
+                        "you changed nothing (you only started something that is now running, like a dev server, "
+                        "answered a question, or did nothing)."},
     },
-    "required": ["folder", "summary", "choices"],
+    "required": ["folder", "summary", "choices", "needs_check"],
 }
 
 PROMPT = """\
@@ -58,7 +61,9 @@ Check it's already running (lsof -iTCP -sTCP:LISTEN) before starting a second on
 
 Josh reads your report later on a small card to check your work: "summary" is what \
 you did in 1-3 short plain lines, including where to look to see it; "choices" the \
-choices you made, or empty; "folder" the absolute path you mainly worked in.
+choices you made, or empty; "folder" the absolute path you mainly worked in; \
+"needs_check" false when there's nothing for him to check, such as when all you did \
+was start a dev server (it shows as running in his window).
 """
 
 
@@ -211,6 +216,8 @@ class Tasks:
         card = answer.get("structured_output")
         if isinstance(card, dict):
             folder = card.get("folder") or None
+            if card.get("needs_check") is False:
+                fields["checked"] = True  # nothing to check: straight into Checked
             fields.update(folder=folder, branch=self._branch(folder),
                           summary=(card.get("summary") or "").strip(),
                           choices=(card.get("choices") or "").strip())
