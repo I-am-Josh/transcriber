@@ -333,3 +333,29 @@ def test_them_answering_soon_after_a_say_is_not():
     claude.step()
     assert len(calls) == 2
     assert tasks == [] and posted == [("Could do:", "add an instant filler")]
+
+
+def test_team_prompt_unchanged_users_prompt_adds_the_users_framing():
+    team = mc.command("claude", None)
+    users = mc.command("claude", None, "Users")
+    assert team[team.index("--append-system-prompt") + 1] == mc.PROMPT
+    prompt = users[users.index("--append-system-prompt") + 1]
+    assert prompt.startswith(mc.PROMPT) and "TALKING WITH CONVOSE USERS" in prompt
+    assert "Never talk about the code" in prompt
+
+
+def test_audience_is_read_before_each_look_and_a_switch_is_noted():
+    calls, audience = [], ["Team"]
+    claude = make_claude(fake_claude(["PASS", "PASS", "PASS"], calls), audience=lambda: audience[0])
+    claude.hear([line("ClaudeBot, hi", 1)])
+    claude.step()
+    audience[0] = "Users"
+    claude.hear([line("ClaudeBot, hello", 2)])
+    claude.step()
+    claude.hear([line("ClaudeBot, again", 3)])
+    claude.step()
+    prompts = [args[args.index("--append-system-prompt") + 1] for args, _ in calls]
+    assert prompts[0] == mc.PROMPT and prompts[1] == prompts[2] == mc.prompt_for("Users")
+    assert not calls[0][1].startswith("[Note")
+    assert calls[1][1].startswith(mc.SWITCHED["Users"])
+    assert not calls[2][1].startswith("[Note")  # only once per switch

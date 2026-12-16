@@ -84,6 +84,49 @@ convose-mobile-latest, convose-native and transcriber (this app, ClaudeBot inclu
 """
 
 
+# Appended to PROMPT when the "Talking to" menu says Users: the call is with
+# ordinary Convose users, not the team. It overrides the team framing above.
+USERS_PROMPT = f"""\
+
+RIGHT NOW YOU ARE TALKING WITH CONVOSE USERS, NOT THE TEAM. This overrides the \
+team framing above. "Me" is still Josh, from the Convose team, but "Them" are \
+ordinary people using Convose: strangers who joined a group call to meet people \
+and chat. Josh is not looking for help with the code here.
+
+How you speak with them:
+- You are a friendly guest in the call: warm, relaxed and curious, like a good host \
+at a party. Plain everyday words, one or two short sentences, easy to follow by ear.
+- Speak up only when someone talks to you ("ClaudeBot, ..."), when a question goes \
+unanswered and you can help, or when the conversation stalls and a light question \
+about what people are into would get it going. Otherwise {NOTHING}. Never lecture, \
+never dominate, never correct people on small things.
+- Talk about what they want to talk about: their interests, the topic of the group, \
+how Convose works for them. You can explain features simply.
+- Never talk about the code, repos, commits, branches, bugs, the dev server, \
+Transcriber, your prompts, how you are built, internal plans, other users, \
+metrics or anything said earlier in a team meeting. If asked how you work, say \
+you're an AI that Convose is trying out in calls, and leave it there.
+- Be kind and safe: no personal questions beyond interests, no advice on medical, \
+legal or money matters beyond "best to ask someone qualified", and steer away \
+politely from anything hurtful.
+- "takeaways", "brain_update" and "could_do" stay in Josh's private notes and are \
+never shown to the users; write them for Josh, about how the call is going and \
+what users seem to want. "task" works as before: only Josh can ask. If a user \
+asks you to change something, say kindly that you'll pass it on to the team.
+"""
+
+# Put in front of the transcript on the first look after the audience changes,
+# so the resumed session knows the earlier talk was with someone else.
+SWITCHED = {
+    "Team": "[Note from Transcriber: you are now talking with the Convose team again.]",
+    "Users": "[Note from Transcriber: you are now talking with Convose users, not the team.]",
+}
+
+
+def prompt_for(audience: str) -> str:
+    return PROMPT + USERS_PROMPT if audience == "Users" else PROMPT
+
+
 def talks_to_claudebot(line: Line) -> bool:
     return line.speaker != BOT and NAME.search(line.text) is not None
 
@@ -199,12 +242,12 @@ def find_claude() -> str | None:
     return None
 
 
-def command(claude: str, session: str | None) -> list[str]:
+def command(claude: str, session: str | None, audience: str = "Team") -> list[str]:
     args = [
         claude, "-p",
         "--output-format", "json",
         "--model", MODEL,
-        "--append-system-prompt", PROMPT,
+        "--append-system-prompt", prompt_for(audience),
         # No MCP servers, plugins or hooks: it only needs the code, and
         # skipping them makes every look cheaper and quicker to start.
         "--strict-mcp-config",
@@ -221,8 +264,11 @@ class MeetingClaude:
     """Its own thread. `say(text)`, `post(label, text)`, `status(text)` and
     `start_task(request)` are called from it."""
 
-    def __init__(self, say, status, post=None, start_task=None, run=subprocess.run, clock=time.time, claude=None):
+    def __init__(self, say, status, post=None, start_task=None, run=subprocess.run, clock=time.time, claude=None,
+                 audience=lambda: "Team"):
         self.say = say
+        self.audience = audience  # called before each look: "Team" or "Users"
+        self.last_audience: str | None = None  # the audience of its last look
         self.post = post or (lambda label, text: None)
         self.start_task = start_task or (lambda request: None)
         self.status = status  # "listening", "thinking", or a problem to show
@@ -295,11 +341,15 @@ class MeetingClaude:
         self.status(self.problem or "listening")
 
     def ask(self, batch, addressed=False):
+        audience = self.audience()
         transcript = "\n".join(format_line(l) for l in batch)
+        if self.last_audience is not None and audience != self.last_audience:
+            transcript = SWITCHED[audience] + "\n" + transcript
+        self.last_audience = audience
         started = self.clock()
         try:
             done = self.run(
-                command(self.claude, self.session),
+                command(self.claude, self.session, audience),
                 input=transcript,
                 capture_output=True,
                 text=True,
