@@ -19,6 +19,7 @@ class FakeDictation:
         self.calls = []  # (method name, args) the meeting asked the main thread to run
         self.voice = FakeVoice()
         self.dev_server = FakeDevServer()
+        self.tasks = None  # the Claude tasks list
 
     def ui(self, method, *args):
         self.calls.append((method.__name__, args))
@@ -485,8 +486,8 @@ def test_room_notes_reach_claudebot_and_a_later_one_catches_up(monkeypatch):
 class FakeRunner:
     made = []
 
-    def __init__(self, say, late_say=None):
-        self.say, self.late_say = say, late_say
+    def __init__(self, say, late_say=None, board=None):
+        self.say, self.late_say, self.board = say, late_say, board
         self.started, self.stopped = [], False
         FakeRunner.made.append(self)
 

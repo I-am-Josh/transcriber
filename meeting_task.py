@@ -20,6 +20,7 @@ import threading
 import traceback
 from pathlib import Path
 
+from claude_tasks import run_process
 from meeting_claude import FOLDER, MODEL, find_claude
 
 TIMEOUT = 900  # seconds
@@ -126,8 +127,13 @@ class TaskRunner:
     _all_lock = threading.Lock()
     _running: threading.Thread | None = None  # the newest task of any runner
 
-    def __init__(self, say, run=subprocess.run, claude=None, late_say=None):
+    def __init__(self, say, run=run_process, claude=None, late_say=None, board=None):
+        """`board` is the Claude tasks list (claude_tasks.Tasks): each task is
+        listed there while it works and with its report after, and its Cancel
+        button stops it."""
         self._say = say
+        self.board = board
+        self.outcome = {"session_id": None, "failed": False}  # of the task being run
         self._late_say = late_say
         self.run = run
         self.claude = claude or find_claude()
@@ -182,13 +188,21 @@ class TaskRunner:
 
     # Its own thread
     def _work(self, request: str, transcript: str, settings: Path):
+        task_id = self._list(request)
+        self.outcome = {"session_id": None, "failed": False}
         try:
-            summary = self._run(request, transcript, settings)
+            summary = self._run(request, transcript, settings, task_id)
         except Exception as error:
             print(f"[task] failed: {error!r}", flush=True)
             summary = "Something went wrong running that task; the details are in the log."
+            self.outcome["failed"] = True
         finally:
             settings.unlink(missing_ok=True)
+        if task_id is not None:
+            if self.board.was_cancelled(task_id):
+                print(f"[task] cancelled from the Claude tasks window: {request}", flush=True)
+                return  # Josh stopped it himself: nothing to report
+            self.board.finish(task_id, summary, self.outcome["session_id"], self.outcome["failed"])
         if not self.stopped.is_set():
             self.say(summary)
         elif self._late_say is not None:
@@ -198,8 +212,22 @@ class TaskRunner:
                 print("[task] late say failed:", flush=True)
                 traceback.print_exc(file=sys.stdout)
 
-    def _run(self, request: str, transcript: str, settings: Path) -> str:
+    def _list(self, request: str) -> str | None:
+        """Put the task on the Claude tasks list; its id there, or None."""
+        if self.board is None:
+            return None
+        try:
+            return self.board.add(request, by="ClaudeBot")
+        except Exception:
+            print("[task] couldn't list it in the Claude tasks window:", flush=True)
+            traceback.print_exc(file=sys.stdout)
+            return None
+
+    def _run(self, request: str, transcript: str, settings: Path, task_id: str | None = None) -> str:
         print(f"[task] starting: {request}", flush=True)
+        kwargs = {}
+        if task_id is not None:
+            kwargs["on_start"] = lambda process: self.board.attach(task_id, process)
         try:
             done = self.run(
                 task_command(self.claude, settings),
@@ -208,17 +236,23 @@ class TaskRunner:
                 text=True,
                 timeout=TIMEOUT,
                 cwd=FOLDER,
+                **kwargs,
             )
             answer = json.loads(done.stdout)
         except subprocess.TimeoutExpired:
             print(f"[task] no answer within {TIMEOUT}s", flush=True)
+            self.outcome["failed"] = True
             return ("That task ran past 15 minutes, so I stopped it. "
                     "Check git log for anything it committed.")
         except (OSError, ValueError) as error:
             print(f"[task] couldn't run: {error!r}", flush=True)
+            self.outcome["failed"] = True
             return "I couldn't run that task; the details are in the log."
+        if isinstance(answer, dict):
+            self.outcome["session_id"] = answer.get("session_id")
         result = (answer.get("result") or "").strip() if isinstance(answer, dict) else ""
         print(f"[task] done: {result}", flush=True)
         if isinstance(answer, dict) and answer.get("is_error"):
+            self.outcome["failed"] = True
             return "I couldn't finish that task; the details are in the log."
         return result or "I finished that task but didn't say what I did; check git log."

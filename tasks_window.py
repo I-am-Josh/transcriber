@@ -36,12 +36,13 @@ def when(item: dict) -> str:
 
 
 def where(task: dict) -> str:
+    by = f"{task['by']} · " if task.get("by") else ""  # ClaudeBot's, from a meeting
     if task.get("state") == "running":
-        return "Working"
+        return by + "Working"
     if task.get("state") == "undoing":
-        return "Undoing"
+        return by + "Undoing"
     if not task.get("folder"):
-        return {"done": "Done", "undone": "Undone"}.get(task.get("state"), "Didn't finish")
+        return by + {"done": "Done", "undone": "Undone"}.get(task.get("state"), "Didn't finish")
     name = Path(task["folder"]).name
     return f"{name} · {task['branch']}" if task.get("branch") else name
 
@@ -284,7 +285,8 @@ class TasksWindow:
         if task.get("choices"):
             add("Chose  ", AppKit.NSColor.systemYellowColor(), AppKit.NSFontWeightSemibold)
             add(task["choices"].strip() + "\n", AppKit.NSColor.systemYellowColor().colorWithAlphaComponent_(0.85))
-        add("You said  ", white(0.45), AppKit.NSFontWeightSemibold)
+        asked = f"{task['by']} was asked  " if task.get("by") else "You said  "
+        add(asked, white(0.45), AppKit.NSFontWeightSemibold)
         add(f"“{task.get('said', '')}”", white(0.45))
         return out
 

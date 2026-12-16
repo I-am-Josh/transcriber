@@ -256,3 +256,56 @@ def test_prompt_says_transcriber_changes_need_a_rebuild_it_never_runs():
     assert "./build_app.sh" in prompt and "never run" in prompt.lower()
     assert "rebuild" in prompt.lower()
     assert "build_app" not in mt.ALLOWED
+
+
+def board(tmp_path):
+    import claude_tasks as ct
+    return ct.Tasks(lambda: None, path=tmp_path / "tasks.json", run=lambda *a, **k: None, claude="claude")
+
+
+def test_a_task_is_listed_while_it_works_and_with_its_report_after(tmp_path, slow_run):
+    tasks, said = board(tmp_path), []
+    r = mt.TaskRunner(said.append, run=slow_run, claude="claude", board=tasks)
+    r.start("make the badge blue", "")
+    for _ in range(100):
+        if tasks.items():
+            break
+        threading.Event().wait(0.01)
+    [row] = tasks.items()
+    assert (row["said"], row["by"], row["state"]) == ("make the badge blue", "ClaudeBot", "running")
+    slow_run.release.set()
+    r.join(5)
+    [row] = tasks.items()
+    assert (row["state"], row["summary"], row["session_id"]) == ("done", "Done.", "t1")
+    assert said == ["Done."]
+
+
+def test_its_process_is_handed_to_the_list_so_cancel_can_stop_it(tmp_path):
+    tasks, said, started = board(tmp_path), [], threading.Event()
+
+    class Process:
+        pid = -1
+
+    def run(args, input, on_start=None, **kwargs):
+        on_start(Process())
+        started.set()
+        threading.Event().wait(0.2)
+        return subprocess.CompletedProcess(args, 0, "", "")  # killed: no answer
+
+    r = mt.TaskRunner(said.append, run=run, claude="claude", board=tasks)
+    r.start("rename it", "")
+    assert started.wait(5)
+    [row] = tasks.items()
+    assert tasks.processes[row["id"]] is not None
+    tasks.cancel(row["id"])
+    r.join(5)
+    assert tasks.items() == [] and said == []  # cancelled: off the list, nothing said
+
+
+def test_a_failed_task_is_marked_failed_on_the_list(tmp_path, timeout_run):
+    tasks, said = board(tmp_path), []
+    r = mt.TaskRunner(said.append, run=timeout_run, claude="claude", board=tasks)
+    r.start("rename it", "")
+    r.join(5)
+    [row] = tasks.items()
+    assert row["state"] == "failed" and "15 minutes" in row["summary"]

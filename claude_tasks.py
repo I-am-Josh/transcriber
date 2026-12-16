@@ -162,6 +162,39 @@ class Tasks:
         thread.start()
         return dict(task)
 
+    # A task run somewhere else (ClaudeBot's, from a meeting: meeting_task.py)
+    # shown on the same list. That runner does the work and reports here.
+
+    def add(self, said: str, by: str) -> str:
+        """List a task that `by` has started; returns its id for attach and finish."""
+        task = {"id": uuid.uuid4().hex[:12], "said": said, "by": by,
+                "started": datetime.now().isoformat(timespec="seconds"),
+                "state": "running", "folder": None, "branch": None, "summary": "", "choices": "",
+                "session_id": None, "checked": False}
+        with self.lock:
+            self.tasks.append(task)
+        self._changed()
+        return task["id"]
+
+    def attach(self, task_id: str, process) -> None:
+        """The process doing an added task, so Cancel can stop it."""
+        self._started(task_id, process)
+
+    def was_cancelled(self, task_id: str) -> bool:
+        with self.lock:
+            return task_id in self.cancelled
+
+    def finish(self, task_id: str, summary: str, session_id: str | None = None, failed: bool = False) -> None:
+        """An added task is over. Nothing happens if it was cancelled."""
+        with self.lock:
+            self.processes.pop(task_id, None)
+            if task_id in self.cancelled:
+                return
+        fields = {"state": "failed" if failed else "done", "summary": summary}
+        if session_id:
+            fields["session_id"] = session_id  # so Open and Undo work on it too
+        self._update(task_id, **fields)
+
     def check(self, task_id: str) -> None:
         self._update(task_id, checked=True)
 

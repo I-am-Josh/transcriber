@@ -901,7 +901,8 @@ class Meeting:
             return
         self.dictation.voice.start()
         self.dictation.voice.load()
-        tasks = self.tasks = TaskRunner(say=self.claude_says, late_say=self.claude_notes)
+        tasks = self.tasks = TaskRunner(say=self.claude_says, late_say=self.claude_notes,
+                                        board=self.dictation.tasks)
         claude = MeetingClaude(
             say=self.claude_says,
             post=self.claudebot_posts,
