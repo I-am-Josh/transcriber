@@ -24,6 +24,10 @@ MODEL = "mlx-community/Kokoro-82M-bf16"
 LANG = "a"  # American English
 VOICES = {"Puck": "am_puck", "Heart": "af_heart"}  # shown name: Kokoro voice
 DEFAULT_VOICE = "Puck"
+# Who ClaudeBot is talking with: the Convose team (Josh and Eapen) or ordinary
+# Convose users. Shown in the notes window's "Talking to" menu; see meeting_claude.py.
+AUDIENCES = ("Team", "Users")
+DEFAULT_AUDIENCE = "Team"
 SETTINGS = Path.home() / "Library" / "Application Support" / "Transcriber" / "claudebot.json"
 RATE = 16000  # what the bot tab's microphone takes: 16 kHz mono 16-bit
 KOKORO_RATE = 24000
@@ -85,6 +89,7 @@ class Voice:
         self.clock = clock
         self.settings = Path(settings)
         self.voice_name = self.saved_voice()
+        self.audience = self.saved_audience()
         self.work = queue.Queue()  # items said but not yet made into audio
         self.speech = queue.Queue()  # items ready for the tab
         self.ids = itertools.count(1)
@@ -95,23 +100,44 @@ class Voice:
         self.lock = threading.Lock()
         threading.Thread(target=self.make_speech, daemon=True).start()
 
-    def saved_voice(self) -> str:
+    def saved(self) -> dict:
         try:
-            name = json.loads(self.settings.read_text())["voice"]
-        except (OSError, ValueError, KeyError, TypeError):
-            return DEFAULT_VOICE
-        return name if name in VOICES else DEFAULT_VOICE
+            data = json.loads(self.settings.read_text())
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def save(self, key: str, value: str):
+        """Remember one setting, keeping the others."""
+        data = self.saved()
+        data[key] = value
+        try:
+            self.settings.parent.mkdir(parents=True, exist_ok=True)
+            self.settings.write_text(json.dumps(data))
+        except OSError as error:
+            print(f"[voice] couldn't save the {key} choice: {error}", flush=True)
+
+    def saved_voice(self) -> str:
+        name = self.saved().get("voice")
+        return name if isinstance(name, str) and name in VOICES else DEFAULT_VOICE
+
+    def saved_audience(self) -> str:
+        name = self.saved().get("audience")
+        return name if isinstance(name, str) and name in AUDIENCES else DEFAULT_AUDIENCE
 
     def set_voice(self, name: str):
         """Speak in `name` (a key of VOICES) from now on, and remember it."""
         if name not in VOICES:
             raise ValueError(f"no voice called {name!r}")
         self.voice_name = name
-        try:
-            self.settings.parent.mkdir(parents=True, exist_ok=True)
-            self.settings.write_text(json.dumps({"voice": name}))
-        except OSError as error:
-            print(f"[voice] couldn't save the voice choice: {error}", flush=True)
+        self.save("voice", name)
+
+    def set_audience(self, name: str):
+        """Talk with `name` (one of AUDIENCES) from now on, and remember it."""
+        if name not in AUDIENCES:
+            raise ValueError(f"no audience called {name!r}")
+        self.audience = name
+        self.save("audience", name)
 
     def load(self):
         """Get the voice ready in the background (ClaudeBot was invited)."""

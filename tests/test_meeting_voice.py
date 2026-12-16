@@ -203,3 +203,17 @@ def test_the_tab_gets_what_claude_says(served):
 def test_other_websites_are_refused(served):
     with pytest.raises(urllib.error.HTTPError):
         ask("https://example.com")
+
+
+def test_audience_choice_persists_alongside_the_voice(tmp_path):
+    settings = tmp_path / "c.json"
+    mv.Voice(settings=settings).set_voice("Heart")
+    mv.Voice(settings=settings).set_audience("Users")
+    again = mv.Voice(settings=settings)
+    assert (again.voice_name, again.audience) == ("Heart", "Users")
+
+
+def test_team_is_the_default_audience_and_unknown_is_refused(tmp_path):
+    assert mv.Voice(settings=tmp_path / "missing.json").audience == "Team"
+    with pytest.raises(ValueError):
+        mv.Voice(settings=tmp_path / "c.json").set_audience("Everyone")
