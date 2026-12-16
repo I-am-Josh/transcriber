@@ -117,8 +117,15 @@ class TasksWindow:
         self.window.setReleasedWhenClosed_(False)
         self.window.setContentMinSize_((560, 320))
         self.window.setAppearance_(AppKit.NSAppearance.appearanceNamed_(AppKit.NSAppearanceNameDarkAqua))
+        screen = AppKit.NSScreen.mainScreen()
+        if screen is not None:
+            visible = screen.visibleFrame()
+            width = min(visible.size.width * 0.95, max(1100, visible.size.width * 0.65))
+            self.window.setContentSize_((width, visible.size.height * 0.85))
         self.window.center()
-        self.window.setFrameAutosaveName_("ClaudeTasksList")  # remembers size and place from now on
+        # Remembers size and place from now on. A new name when the size above
+        # changes, or the last one remembered wins.
+        self.window.setFrameAutosaveName_("ClaudeTasksLarge")
 
         content = self.window.contentView()
         content.setWantsLayer_(True)
