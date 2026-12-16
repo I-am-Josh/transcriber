@@ -94,20 +94,26 @@ class TasksDelegate(AppKit.NSObject):
     def undoClicked_(self, sender):
         self.owner.on_undo(sender.identifier())
 
+    def cancelClicked_(self, sender):
+        self.owner.on_cancel(sender.identifier())
+
 
 class TasksWindow:
     def __init__(self, items: Callable[[], list[dict]], on_done: Callable[[str], None],
                  on_open: Callable[[dict], None], jobs: Callable[[], list[dict]] = list,
                  on_stop: Callable[[str], None] = lambda job_id: None,
-                 on_undo: Callable[[str], None] = lambda task_id: None):
+                 on_undo: Callable[[str], None] = lambda task_id: None,
+                 on_cancel: Callable[[str], None] = lambda task_id: None):
         """`jobs` lists what tasks left running (see bg_jobs.py), `on_stop`
-        ends one, and `on_undo` has a task undo everything it changed."""
+        ends one, `on_undo` has a task undo everything it changed, and
+        `on_cancel` stops one that's still working."""
         self.items = items
         self.on_done = on_done
         self.on_open = on_open
         self.jobs = jobs
         self.on_stop = on_stop
         self.on_undo = on_undo
+        self.on_cancel = on_cancel
         self.expanded: set[str] = set()  # ids of the rows showing their details
         self.shown_jobs = None  # the job ids last shown, so the poll only redraws on a change
         self.delegate = TasksDelegate.alloc().init()
@@ -332,6 +338,8 @@ class TasksWindow:
             mark, color = {"running": ("…", yellow), "undoing": ("…", yellow), "done": ("✓", green),
                            "undone": ("↩", white(0.6))}.get(state, ("✗", red))
             buttons = []
+            if state == "running":
+                buttons.append(self.button("Cancel", "cancelClicked:", task["id"], *red_button))
             if state in ("done", "failed") and task.get("session_id"):
                 buttons.append(self.button("Undo", "undoClicked:", task["id"], *grey_button))
             if task.get("session_id") and not running:

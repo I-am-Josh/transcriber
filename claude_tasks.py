@@ -10,6 +10,7 @@ and the window hops to the main thread itself.
 import json
 import os
 import shlex
+import signal
 import subprocess
 import threading
 import traceback
@@ -103,9 +104,32 @@ def resume_command(task: dict, claude: str = "claude") -> str:
     return f"cd {shlex.quote(str(FOLDER))} && {claude} --resume {shlex.quote(task['session_id'])}"
 
 
+def run_process(args, input=None, timeout=None, on_start=None, capture_output=True, **kwargs):
+    """subprocess.run, but in its own process group, handed to `on_start` so
+    Cancel can stop it (and whatever it started) while it works."""
+    process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, start_new_session=True, **kwargs)
+    if on_start is not None:
+        on_start(process)
+    try:
+        out, err = process.communicate(input, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        kill(process)
+        process.communicate()
+        raise
+    return subprocess.CompletedProcess(args, process.returncode, out, err)
+
+
+def kill(process) -> None:
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
 class Tasks:
     def __init__(self, on_change: Callable[[], None], path: Path = SAVE_FILE,
-                 run=subprocess.run, claude: str | None = None, env: dict | None = None):
+                 run=run_process, claude: str | None = None, env: dict | None = None):
         self.on_change = on_change
         self.env = env  # found on the first task, not at launch: an interactive zsh takes a moment
         self.path = path
@@ -113,11 +137,15 @@ class Tasks:
         self.claude = claude or find_claude()
         self.lock = threading.Lock()
         self.threads: dict[str, threading.Thread] = {}
+        self.processes: dict[str, object] = {}  # task id -> its claude process, while it works
+        self.cancelled: set[str] = set()
         self.tasks: list[dict] = self._load()  # oldest first
 
     def items(self) -> list[dict]:
         with self.lock:
-            return [dict(t) for t in reversed(self.tasks)]
+            # A task with nothing to check (say it only started a dev server)
+            # isn't listed once it's finished: what it started is under Running.
+            return [dict(t) for t in reversed(self.tasks) if not t.get("quiet")]
 
     def start(self, said: str) -> dict | None:
         """None if Claude Code isn't installed."""
@@ -136,6 +164,19 @@ class Tasks:
 
     def check(self, task_id: str) -> None:
         self._update(task_id, checked=True)
+
+    def cancel(self, task_id: str) -> None:
+        """Stop a task that's still working and take it off the list."""
+        with self.lock:
+            task = next((t for t in self.tasks if t["id"] == task_id), None)
+            if task is None or task.get("state") != "running":
+                return
+            self.cancelled.add(task_id)
+            self.tasks.remove(task)
+            process = self.processes.get(task_id)
+        if process is not None:
+            kill(process)
+        self._changed()
 
     def undo(self, task_id: str) -> bool:
         """Continue the task's conversation, asking it to undo all it did.
@@ -162,10 +203,14 @@ class Tasks:
     # Its own thread
     def _work(self, task_id: str, said: str):
         try:
-            fields = self._run(PROMPT.format(said=said, start=START), "Task: " + said[:60])
+            fields = self._run(PROMPT.format(said=said, start=START), "Task: " + said[:60], task_id=task_id)
         except Exception as error:
             traceback.print_exc()
             fields = {"state": "failed", "summary": f"Something went wrong: {error!r}"}
+        with self.lock:
+            self.processes.pop(task_id, None)
+        if task_id in self.cancelled:
+            return  # already off the list
         self._update(task_id, **fields)
 
     # Its own thread
@@ -183,7 +228,17 @@ class Tasks:
             update["session_id"] = fields["session_id"]  # so Open continues after the undo
         self._update(task_id, **update)
 
-    def _run(self, prompt: str, name: str | None, resume: str | None = None) -> dict:
+    def _started(self, task_id: str | None, process) -> None:
+        if task_id is None:
+            return
+        with self.lock:
+            self.processes[task_id] = process
+            cancelled = task_id in self.cancelled
+        if cancelled:  # Cancel came before claude started
+            kill(process)
+
+    def _run(self, prompt: str, name: str | None, resume: str | None = None,
+             task_id: str | None = None) -> dict:
         print(f"[claude task] starting: {name or 'undo ' + str(resume)}", flush=True)
         command = [
             self.claude, "-p",
@@ -199,7 +254,8 @@ class Tasks:
         command += ["--resume", resume] if resume else []
         try:
             done = self.run(command, input=prompt, capture_output=True,
-                            text=True, timeout=TIMEOUT, cwd=FOLDER, env=self._env())
+                            text=True, timeout=TIMEOUT, cwd=FOLDER, env=self._env(),
+                            on_start=lambda process: self._started(task_id, process))
         except subprocess.TimeoutExpired:
             return {"state": "failed", "summary": "Ran past 30 minutes, so it was stopped. "
                                                   "Check git log for anything it committed."}
@@ -219,7 +275,7 @@ class Tasks:
         if isinstance(card, dict):
             folder = card.get("folder") or None
             if card.get("needs_check") is False:
-                fields["checked"] = True  # nothing to check: straight into Checked
+                fields.update(checked=True, quiet=True)  # nothing to check: not listed
             fields.update(folder=folder, branch=self._branch(folder),
                           summary=(card.get("summary") or "").strip(),
                           choices=(card.get("choices") or "").strip())

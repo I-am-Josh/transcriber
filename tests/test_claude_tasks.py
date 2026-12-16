@@ -216,14 +216,52 @@ def test_undoing_becomes_done_on_load(tmp_path):
     assert t["state"] == "done" and "Undo stopped" in t["undo_summary"]
 
 
-def test_nothing_to_check_goes_straight_to_checked(tmp_path):
+def test_nothing_to_check_is_not_listed_once_finished(tmp_path):
     run = fake(answer({"folder": str(tmp_path), "summary": "Dev server on :3000.", "choices": "",
                        "needs_check": False}))
     tasks, _ = make(tmp_path, run)
-    assert finish(tasks, tasks.start("run the dev server"))["checked"]
+    task = tasks.start("run the dev server")
+    tasks.join(task["id"], 5)
+    assert tasks.items() == []
 
 
 def test_changes_wait_to_be_checked(tmp_path):
     run = fake(answer({"folder": str(tmp_path), "summary": "Made it red.", "choices": "", "needs_check": True}))
     tasks, _ = make(tmp_path, run)
     assert not finish(tasks, tasks.start("make it red"))["checked"]
+
+
+def test_cancel_stops_a_working_task_and_takes_it_off_the_list(tmp_path, monkeypatch):
+    started, release, killed = threading.Event(), threading.Event(), []
+
+    class Process:
+        pid = 4242
+
+    def run(args, on_start=None, **kwargs):
+        on_start(Process())
+        started.set()
+        release.wait(5)
+        return subprocess.CompletedProcess(args, -15, "", "")
+
+    monkeypatch.setattr(ct, "kill", lambda process: killed.append(process.pid))
+    tasks, _ = make(tmp_path, run)
+    task = tasks.start("oops, not meant for Claude")
+    assert started.wait(5)
+    tasks.cancel(task["id"])
+    assert killed == [4242] and tasks.items() == []
+    release.set()
+    tasks.join(task["id"], 5)
+    assert tasks.items() == []  # the killed run doesn't come back as Failed
+
+
+def test_cancel_leaves_finished_tasks_alone(tmp_path):
+    tasks, _ = make(tmp_path, fake(answer({"folder": str(tmp_path), "summary": "Did it.", "choices": ""})))
+    task = finish(tasks, tasks.start("fix it"))
+    tasks.cancel(task["id"])
+    assert [t["id"] for t in tasks.items()] == [task["id"]]
+
+
+def test_run_process_hands_over_a_process_cancel_can_kill():
+    seen = []
+    done = ct.run_process(["sh", "-c", "cat"], input="hi", timeout=5, on_start=seen.append, text=True)
+    assert done.stdout == "hi" and seen[0].pid

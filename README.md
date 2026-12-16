@@ -45,7 +45,9 @@ where it worked (folder, and branch for a repo), the first line of what it did,
 the time, and solid **Open** and **Done** buttons on the right. The arrow on the
 left opens the rest under that row: all of what it did, what it chose (yellow)
 and what you said. **Done** moves a row down to *Checked*. A task that leaves nothing to check
-(it only started a dev server, or changed nothing) goes straight there. **Undo**
+(it only started a dev server, or changed nothing) isn't listed once it finishes;
+what it started shows under *Running*. While a task is still working, its red **Cancel** button stops it
+and takes it off the list. **Undo**
 continues the task's own conversation, asking Claude to undo everything it did:
 it reverts its commits with new revert commits (history isn't rewritten), puts
 back other changes and stops what it started; the row then shows ↩ Undone and
