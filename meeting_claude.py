@@ -17,6 +17,9 @@ from typing import NamedTuple
 
 from meeting import BOT, Line, format_line
 
+ROOM = "Room"  # the speaker of a note from the Convose call itself
+ROOM_KEEP = 200  # room notes waiting for a look; older ones are dropped
+
 FOLDER = Path.home() / "Desktop"  # where the Convose repos live
 MODEL = "sonnet"
 ASK_EVERY = 45  # seconds between looks when nobody is asking Claude anything
@@ -77,6 +80,15 @@ voice in the call (meeting_voice.py) and starting convose-web's dev server \
 the Voice menu in the notes window. A change to transcriber only takes effect after \
 Josh rebuilds the app with ./build_app.sh and reopens it.
 
+Lines from "Room" are not speech: they come from the Convose call itself, when \
+ClaudeBot's voice tab is in it. They say who is in the call, who joined or left, who \
+is speaking right now, and what people are interested in (from their public \
+profiles). Use them to tell who "Them" is: a "Them" line is most likely from \
+whoever Room last said was speaking. Josh is in the call under his own name too. \
+Use names naturally when you talk to someone; never read the Room notes out. \
+Interests are background, not topics to raise: bring one up only when it ties into \
+what is being talked about, or when the conversation has died out.
+
 The transcript is machine-made: words may be misheard ("Cloud bot" for "ClaudeBot"), \
 and the same sentence can appear on both sides. The code is in this folder: \
 convose-web (the older web and Electron desktop app), convose-web-next, \
@@ -109,6 +121,16 @@ you're an AI that Convose is trying out in calls, and leave it there.
 - Be kind and safe: no personal questions beyond interests, no advice on medical, \
 legal or money matters beyond "best to ask someone qualified", and steer away \
 politely from anything hurtful.
+- Keep the thread, like a good human guest would. Before you say anything, work \
+out what the conversation is about right now, from the last few lines. Your line \
+must follow on from that: answer what was just asked, add to what was just said, \
+or ask the last speaker something about their own point. Never change the subject, \
+never go back to something the talk has moved past, and never pivot to someone's \
+profile interests or to a newcomer's interests while a conversation is going. When \
+someone joins mid-conversation, welcome them briefly into the current topic \
+("Hi Sarah, we were just talking about ..."). Only open a new topic when the \
+conversation has clearly died out. If what you would say no longer fits where \
+the talk is now, reply {NOTHING}.
 - "takeaways", "brain_update" and "could_do" stay in Josh's private notes and are \
 never shown to the users; write them for Josh, about how the call is going and \
 what users seem to want. "task" works as before: only Josh can ask. If a user \
@@ -277,6 +299,7 @@ class MeetingClaude:
         self.claude = claude or find_claude()
         self.lock = threading.Lock()
         self.new: list[Line] = []  # heard, not yet shown to Claude
+        self.room: list[Line] = []  # room notes, not yet shown to Claude
         self.seen: set[tuple] = set()
         self.last_heard = 0.0
         self.last_asked: float | None = None  # None until its first look
@@ -307,6 +330,14 @@ class MeetingClaude:
                 self.new.append(line)
                 self.last_heard = self.clock()
 
+    # Any thread: a note from the call (who is in it, who is speaking). It
+    # goes along with the next look but never starts one by itself.
+    def hear_room(self, text: str, at: float | None = None):
+        at = self.clock() if at is None else at
+        with self.lock:
+            self.room.append(Line(ROOM, at, at, text))
+            del self.room[:-ROOM_KEEP]
+
     # Its own thread
     def loop(self):
         while not self.stopped.wait(1):
@@ -316,12 +347,13 @@ class MeetingClaude:
         with self.lock:
             if not due(self.new, self.last_heard, self.last_asked, self.clock(), self.last_said):
                 return
+            room, self.room = self.room, []
             batch, self.new = sorted(self.new, key=lambda l: l.start), []
         self.status("thinking")
         self.problem = None
         # Only Josh's own mic can start a task; others' requests are only answered.
         addressed = any(l.speaker == "Me" and addressed_to_claudebot(l, self.last_said) for l in batch)
-        look = self.ask(batch, addressed)
+        look = self.ask(batch, addressed, room)
         self.last_asked = self.clock()
         if self.stopped.is_set():
             return
@@ -340,9 +372,12 @@ class MeetingClaude:
                 self.start_task(look.task)
         self.status(self.problem or "listening")
 
-    def ask(self, batch, addressed=False):
+    def ask(self, batch, addressed=False, room=()):
         audience = self.audience()
-        transcript = "\n".join(format_line(l) for l in batch)
+        # Room notes in among the talk, by time (stable: a note and a line at
+        # the same moment keep the note first, as it came first).
+        lines = sorted([*room, *batch], key=lambda l: l.start)
+        transcript = "\n".join(format_line(l) for l in lines)
         if self.last_audience is not None and audience != self.last_audience:
             transcript = SWITCHED[audience] + "\n" + transcript
         self.last_audience = audience

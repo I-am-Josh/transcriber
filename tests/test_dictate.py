@@ -376,6 +376,10 @@ class FakeClaude:
         self.say, self.status, self.post, self.start_task = say, status, post, start_task
         self.audience = audience
         self.heard, self.started, self.stopped = [], False, False
+        self.room = []
+
+    def hear_room(self, text, at=None):
+        self.room.append((at, text))
 
     def hear(self, lines):
         self.heard += lines
@@ -465,6 +469,17 @@ def test_talking_with_users_posts_stay_in_the_notes(monkeypatch):
     meeting.show_lines(meeting.write_down(None, ""))
     assert [(l.speaker, l.text) for l in window.inserted] == [(BOT, "Takeaways: x")]
     assert meeting.dictation.voice.posted == []
+
+
+def test_room_notes_reach_claudebot_and_a_later_one_catches_up(monkeypatch):
+    monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
+    monkeypatch.setattr(dictate.time, "time", lambda: 50.0)
+    meeting = Meeting(FakeDictation(), FakeWindow())
+    meeting.hear_room("People in this call with you right now: Josh and Sarah.")
+    meeting.toggle_claude()
+    assert meeting.claude.room == [(50.0, "People in this call with you right now: Josh and Sarah.")]
+    meeting.hear_room("Sarah is speaking right now.")
+    assert meeting.claude.room[-1] == (50.0, "Sarah is speaking right now.")
 
 
 class FakeRunner:

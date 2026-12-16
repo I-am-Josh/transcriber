@@ -103,7 +103,17 @@ ClaudeBot talks like a friendly guest, in short everyday sentences, about
 their interests and how Convose works for them, and never about the code, the
 repos, how it's built or internal plans. Its Takeaways, brain updates and
 Could dos still show in the notes but are not posted to the call's chat.
-Switching mid-meeting applies from its next look.
+Switching mid-meeting applies from its next look. With users it keeps to the thread of the
+conversation like a guest would: it follows on from what was just said, never
+changes the subject or jumps to someone's interests, welcomes a newcomer into
+the current topic, and stays quiet if its point no longer fits.
+
+**Who's in the call.** While the voice tab is in the call, it tells ClaudeBot
+who is in it, who joins and leaves, who is speaking, and their profile
+interests (the same notes the ElevenLabs voice bot had). ClaudeBot uses them
+to tell who "Them" is and to talk to people by name. They aren't shown in the
+notes window. Interests are background: it only brings one up when it fits
+what's being talked about.
 Without the tab, ClaudeBot stays text only.
 That tab runs on convose-web's dev server on port 3001 (`npm start` in
 `~/Desktop/convose-web`; its output goes to

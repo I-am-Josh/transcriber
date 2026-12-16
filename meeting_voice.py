@@ -34,6 +34,7 @@ KOKORO_RATE = 24000
 WAIT = 20  # seconds a tab's request waits for something to say
 LISTENER_GONE = WAIT + 10  # no request for this long: no tab is listening
 MAX_AGE = 30  # seconds an item may wait for the tab before it's too late to say
+ROOM_MAX = 4000  # bytes; a room note is a sentence or two
 LOCAL = re.compile(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$")
 # "src/bot/elevenLabs.js:108" is better said as "elevenLabs.js".
 PATH = re.compile(r"(?:[\w.-]+/)+([\w-]+\.\w+)(?::\d+)?")
@@ -96,6 +97,9 @@ class Voice:
         self.generation = 0  # goes up when Claude is dismissed; older items are dropped
         self.last_asked = 0.0  # when a tab last asked for something to say
         self.server = None
+        # Called with each room note the tab sends (who is in the call, who
+        # is speaking, their interests): set by dictate.py. From the server's threads.
+        self.on_room = None
         self.loading = False
         self.lock = threading.Lock()
         threading.Thread(target=self.make_speech, daemon=True).start()
@@ -181,6 +185,26 @@ class Voice:
                     self.wfile.write(body or b"")
                 except OSError:
                     pass  # the tab went away
+
+            def do_POST(self):
+                """A room note from the tab (convose-web's src/bot/claudeVoice.js),
+                as plain text, so the browser sends it without a preflight."""
+                origin = self.headers.get("Origin", "")
+                length = int(self.headers.get("Content-Length") or 0)
+                if self.path != "/room" or (origin and not LOCAL.match(origin)) or not 0 < length <= ROOM_MAX:
+                    self.send_error(404)
+                    return
+                text = self.rfile.read(length).decode("utf-8", "replace").strip()
+                self.send_response(204)
+                if origin:
+                    self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                if text and voice.on_room is not None:
+                    try:
+                        voice.on_room(text)
+                    except Exception as error:
+                        print(f"[voice] room note failed: {error}", flush=True)
 
             def log_message(self, *args):
                 pass

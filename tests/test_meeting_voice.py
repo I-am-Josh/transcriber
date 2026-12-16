@@ -217,3 +217,27 @@ def test_team_is_the_default_audience_and_unknown_is_refused(tmp_path):
     assert mv.Voice(settings=tmp_path / "missing.json").audience == "Team"
     with pytest.raises(ValueError):
         mv.Voice(settings=tmp_path / "c.json").set_audience("Everyone")
+
+
+def send_room(text, origin="http://localhost:3001"):
+    request = urllib.request.Request(
+        "http://127.0.0.1:8793/room", data=text.encode(), method="POST",
+        headers={"Origin": origin, "Content-Type": "text/plain;charset=UTF-8"})
+    return urllib.request.urlopen(request, timeout=5)
+
+
+def test_room_notes_from_the_tab_reach_on_room(served):
+    heard = []
+    served.on_room = heard.append
+    reply = send_room("Sarah is speaking right now.")
+    assert reply.status == 204
+    assert reply.headers["Access-Control-Allow-Origin"] == "http://localhost:3001"
+    assert heard == ["Sarah is speaking right now."]
+
+
+def test_room_notes_from_other_websites_are_refused(served):
+    heard = []
+    served.on_room = heard.append
+    with pytest.raises(urllib.error.HTTPError):
+        send_room("Sarah joined the call.", "https://example.com")
+    assert heard == []

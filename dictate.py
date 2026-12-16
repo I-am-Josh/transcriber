@@ -35,7 +35,7 @@ from meeting import BOT, Line, format_line, SilenceWatch, Transcript, default_fi
 import bg_jobs
 from claude_tasks import Tasks, resume_command
 from dev_server import STARTING as DEV_STARTING, DevServer
-from meeting_claude import MeetingClaude
+from meeting_claude import ROOM_KEEP, MeetingClaude
 from meeting_task import TaskRunner
 from meeting_voice import AUDIENCES, VOICES, Voice
 from meeting_window import MeetingWindow
@@ -700,6 +700,9 @@ class Meeting:
         self.problem = None  # the last problem shown, shown again after Cancel
         self.claude = None  # a MeetingClaude while Claude is invited
         self.tasks = None  # that invitation's TaskRunner
+        # Notes from the Convose call (who is in it, who is speaking), as
+        # (time, text), for a ClaudeBot invited later to catch up on. Under the lock.
+        self.room_notes = collections.deque(maxlen=ROOM_KEEP)
 
     # Main thread
     def start(self):
@@ -909,6 +912,8 @@ class Meeting:
         self.claude = claude
         with self.lock:
             claude.hear(list(self.transcript.lines))  # it catches up on what's been said
+            for at, text in self.room_notes:  # ...and on who is in the call
+                claude.hear_room(text, at)
         claude.start()
         if not self.dictation.dev_server.ours():
             self.start_dev_server()
@@ -966,6 +971,16 @@ class Meeting:
                 self.claude_spoken.append(line)  # before it can come back
         self.dictation.events.put("meeting")
         voice.say(text)
+
+    # The voice server's threads: a note from the call. Not in the notes
+    # window, only for ClaudeBot.
+    def hear_room(self, text):
+        now = time.time()
+        with self.lock:
+            self.room_notes.append((now, text))
+            claude = self.claude
+        if claude is not None:
+            claude.hear_room(text, now)
 
     # A line for the notes only: not spoken, not posted
     def claude_notes(self, text):
@@ -1052,6 +1067,7 @@ class Dictation:
         self.idle_levels = collections.deque(maxlen=NOISE_SECONDS * SAMPLE_RATE // MIC_BLOCK)
         self.meeting = None  # set and cleared on the main thread; others take a copy once
         self.voice = Voice()  # Claude's, in the call; only answers while it's invited
+        self.voice.on_room = self.room_note
         self.dev_server = DevServer()  # convose-web's, for the voice tab; one per app
         self.notes_window = None  # made the first time it's needed, then reused
         # The worker can't write anything down: waiting for Accessibility, or stopped by an error.
@@ -1411,6 +1427,12 @@ class Dictation:
         command = resume_command(task, self.tasks.claude)
         script = f'tell application "Terminal"\n do script {applescript_string(command)}\n activate\nend tell'
         subprocess.Popen(["osascript", "-e", script])
+
+    # The voice server's threads: a note from the call, for the meeting running now
+    def room_note(self, text):
+        meeting = self.meeting
+        if meeting is not None:
+            meeting.hear_room(text)
 
     # Main thread
     def meeting_notes(self):

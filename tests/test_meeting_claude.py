@@ -360,3 +360,29 @@ def test_audience_is_read_before_each_look_and_a_switch_is_noted():
     assert not calls[0][1].startswith("[Note")
     assert calls[1][1].startswith(mc.SWITCHED["Users"])
     assert not calls[2][1].startswith("[Note")  # only once per switch
+
+
+def test_room_notes_go_along_with_the_next_look_in_time_order():
+    calls = []
+    claude = make_claude(fake_claude(["PASS"], calls))
+    claude.hear_room("Sarah joined the call. Sarah is speaking right now.", at=5)
+    assert not mc.due(claude.new, 0, None, 10)  # a room note alone starts no look
+    claude.hear([line("hiking is great", 6), line("ClaudeBot, hi", 4, "Me")])
+    claude.step()
+    sent = calls[0][1].splitlines()
+    assert [s.split("] ")[1].split(":")[0] for s in sent] == ["Me", mc.ROOM, "Them"]
+
+
+def test_room_notes_alone_never_start_a_look():
+    calls = []
+    claude = make_claude(fake_claude([], calls))
+    claude.last_asked = 0.0
+    claude.hear_room("Bob left the call.", at=1)
+    claude.step()
+    assert calls == []
+
+
+def test_prompt_explains_room_lines_and_users_prompt_keeps_the_thread():
+    assert '"Room"' in mc.PROMPT
+    users = mc.prompt_for("Users")
+    assert "Keep the thread" in users and "Never change the subject" in users
