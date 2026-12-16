@@ -132,7 +132,9 @@ listening, then says what it did. It edits and commits in the real checkout
 change, and never pushes. If another Claude session wrote to that repo in the
 last two minutes, it holds off and says so. Before its first change it commits
 any leftover changes to tracked files on their own as a checkpoint. Only one
-task runs at a time. If you dismiss ClaudeBot while a task runs, the task
+task runs at a time. Each one is also listed in the **Claude tasks** window, marked
+*ClaudeBot · Working* while it runs, then with what it did; Open and Undo work
+on it like on your own tasks, and Cancel stops it (it then says nothing). If you dismiss ClaudeBot while a task runs, the task
 finishes and its report is written in the notes, but not spoken.
 Tasks only start when Josh asks by name on his own mic ("Me"), or answers
 ClaudeBot within 30 seconds of it speaking ("Okay, do that") without saying its

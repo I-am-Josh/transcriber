@@ -280,11 +280,14 @@ def test_a_task_is_listed_while_it_works_and_with_its_report_after(tmp_path, slo
     assert said == ["Done."]
 
 
-def test_its_process_is_handed_to_the_list_so_cancel_can_stop_it(tmp_path):
+def test_its_process_is_handed_to_the_list_so_cancel_can_stop_it(tmp_path, monkeypatch):
+    import claude_tasks as ct
+    killed = []
+    monkeypatch.setattr(ct, "kill", killed.append)  # never signal a real process group
     tasks, said, started = board(tmp_path), [], threading.Event()
 
     class Process:
-        pid = -1
+        pass
 
     def run(args, input, on_start=None, **kwargs):
         on_start(Process())
@@ -298,6 +301,7 @@ def test_its_process_is_handed_to_the_list_so_cancel_can_stop_it(tmp_path):
     [row] = tasks.items()
     assert tasks.processes[row["id"]] is not None
     tasks.cancel(row["id"])
+    assert len(killed) == 1
     r.join(5)
     assert tasks.items() == [] and said == []  # cancelled: off the list, nothing said
 
