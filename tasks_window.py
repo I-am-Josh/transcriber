@@ -14,6 +14,7 @@ import Quartz
 PAD = 18
 GAP = 14  # pt between cards
 LINK = "task://"
+JOBS_EVERY = 2  # seconds between looks at the running jobs
 
 
 def when(task: dict) -> str:
@@ -48,8 +49,13 @@ class TasksDelegate(AppKit.NSObject):
 
 class TasksWindow:
     def __init__(self, items: Callable[[], list[dict]], on_done: Callable[[str], None],
-                 on_open: Callable[[dict], None]):
+                 on_open: Callable[[dict], None], jobs: Callable[[], list[dict]] = list,
+                 on_stop: Callable[[str], None] = lambda job_id: None):
+        """`jobs` lists what tasks left running (see bg_jobs.py); `on_stop` ends one."""
         self.items = items
+        self.jobs = jobs
+        self.on_stop = on_stop
+        self.shown_jobs = None  # the job ids last shown, so the poll only redraws on a change
         self.on_done = on_done
         self.on_open = on_open
         style = (AppKit.NSWindowStyleMaskTitled | AppKit.NSWindowStyleMaskClosable
@@ -103,6 +109,13 @@ class TasksWindow:
         self.gap = AppKit.NSMutableParagraphStyle.alloc().init()
         self.gap.setParagraphSpacing_(GAP)
         self.refresh()
+        # Jobs start in another process (the task's), so look for changes.
+        self.timer = AppKit.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(
+            JOBS_EVERY, True, lambda timer: self.poll_jobs())
+
+    def poll_jobs(self) -> None:
+        if [j["id"] for j in self.jobs()] != self.shown_jobs:
+            self.refresh()
 
     def show(self) -> None:
         self.refresh()
@@ -111,11 +124,20 @@ class TasksWindow:
 
     def refresh(self) -> None:
         tasks = self.items()
+        jobs = self.jobs()
+        self.shown_jobs = [j["id"] for j in jobs]
         out = AppKit.NSMutableAttributedString.alloc().init()
+        if jobs:
+            self._add(out, f"RUNNING ({len(jobs)})\n", "section", gap=True)
+            for job in jobs:
+                self._add(out, f"▶ {job['name']}    {when(job)}\n", "head")
+                self._add(out, f"{Path(job['cwd']).name}: {job['command']}\n", "dim")
+                self._add(out, "Stop", "body", link=f"{LINK}stop/{job['id']}")
+                self._add(out, "\n", "body", gap=True)
         to_check = [t for t in tasks if not t.get("checked")]
         checked = [t for t in tasks if t.get("checked")]
-        if not tasks:
-            self._add(out, "Nothing yet. Hold fn, talk, and hold Control as you let go "
+        if not tasks and not jobs:
+            self._add(out, "Nothing yet. Hold fn, talk, and press Control before you let go "
                            "to hand the job to Claude.\n", "dim")
         if to_check:
             self._add(out, f"TO CHECK ({len(to_check)})\n", "section", gap=True)
@@ -155,6 +177,10 @@ class TasksWindow:
         out.appendAttributedString_(AppKit.NSAttributedString.alloc().initWithString_attributes_(text, attributes))
 
     def clicked(self, action: str, task_id: str) -> None:
+        if action == "stop":
+            self.on_stop(task_id)
+            self.refresh()
+            return
         task = next((t for t in self.items() if t["id"] == task_id), None)
         if task is None:
             return

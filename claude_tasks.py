@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+from bg_jobs import START
 from meeting_claude import FOLDER, find_claude
 
 TIMEOUT = 1800  # seconds
@@ -47,6 +48,12 @@ anywhere on the Mac the task needs.
 In a git repo, work on the branch that is checked out and commit your work, one \
 commit per change, with a message ending in the line \
 "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>". Push only if asked.
+
+To start anything that keeps running after you finish (a dev server, a watcher), \
+run it from the folder it belongs in with: {start} "<short name, with its URL or port>" -- <command>. \
+It returns at once and Josh can stop it from his window. Never use nohup, & or \
+run_in_background for those: they'd be killed when you finish, or he couldn't stop them. \
+Check it's already running (lsof -iTCP -sTCP:LISTEN) before starting a second one.
 
 Josh reads your report later on a small card to check your work: "summary" is what \
 you did in 1-3 short plain lines, including where to look to see it; "choices" the \
@@ -120,7 +127,7 @@ class Tasks:
             "--name", "Task: " + said[:60],
         ]
         try:
-            done = self.run(command, input=PROMPT.format(said=said), capture_output=True,
+            done = self.run(command, input=PROMPT.format(said=said, start=START), capture_output=True,
                             text=True, timeout=TIMEOUT, cwd=FOLDER)
         except subprocess.TimeoutExpired:
             return {"state": "failed", "summary": "Ran past 30 minutes, so it was stopped. "

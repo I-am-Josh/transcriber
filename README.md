@@ -33,6 +33,12 @@ Several can run at once. It never stops to ask: where something is unclear it
 picks, and says what it chose. In a git repo it commits its work on the
 checked-out branch and only pushes when asked.
 
+Anything a task leaves running, like a dev server, is listed at the top of the
+window under **Running**, with **Stop**, which ends it and everything it started.
+Tasks start these through `bg_jobs.py`, which keeps them going after the task
+ends and writes their output to `~/Library/Logs/Transcriber-jobs/`. Only what
+tasks start this way is listed, not every terminal on the Mac.
+
 The **Claude tasks** window opens with the app, when you click its Dock icon,
 and from the menu bar icon. Newest first, each card shows where it worked
 (folder, and branch for a repo), what it did, what it chose (yellow) and what

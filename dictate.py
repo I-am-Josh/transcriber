@@ -32,6 +32,7 @@ from parakeet_mlx.audio import get_logmel
 from PyObjCTools import AppHelper
 
 from meeting import BOT, Line, format_line, SilenceWatch, Transcript, default_file_name, is_claude_voice
+import bg_jobs
 from claude_tasks import Tasks, resume_command
 from dev_server import DevServer
 from meeting_claude import MeetingClaude
@@ -1339,7 +1340,8 @@ class Dictation:
     # Main thread
     def start_tasks(self):
         self.tasks = Tasks(lambda: self.ui(self.tasks_window.refresh))
-        self.tasks_window = TasksWindow(self.tasks.items, self.task_checked, self.open_task)
+        self.tasks_window = TasksWindow(self.tasks.items, self.task_checked, self.open_task,
+                                        bg_jobs.running, bg_jobs.stop)
         self.tasks_window.show()
 
     # Main thread
