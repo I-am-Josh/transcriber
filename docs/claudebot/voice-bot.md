@@ -1,0 +1,78 @@
+# The voice bot: what it is for and where it is going
+
+This is the voice bot's core brief. Read it before any change to how ClaudeBot
+hears, decides to speak, thinks, talks or gives way in a call. When a decision
+here changes, change this file in the same commit. (Set by Josh, 2026-12-18.)
+
+## The goal
+
+The voice bot is the main thing being built. It should hold a conversation the
+way a person does: answer quickly, take turns well, not get stopped by noise,
+and sound natural. That holds for two audiences, with one shared voice bot
+underneath:
+
+- **Josh**, while he works with it (planning, asking for changes, feedback).
+- **Convose users**, talking with it in Convose calls.
+
+Most of what makes it feel human is shared by both: hearing, turn-taking,
+reply speed, the voice itself. Get that working well first; everything else
+comes after.
+
+## Self-fixing while talking
+
+Josh wants ClaudeBot to fix itself while he talks to it through the voice bot:
+he gives feedback out loud, and ClaudeBot turns it into changes to its own
+code, without him stopping to use a terminal. Josh prefers a steady stream of
+feedback and fast iteration over careful upfront specification: reversible code
+changes get corrected by later feedback. Still ask first before anything hard
+to undo (deleted data, something sent or published).
+
+Each fix goes in `fix-log.md` with the feedback behind it, so the self-check
+(`self-check-notes.md`, `self_check.py`) can later test whether it is still
+needed.
+
+## What "human" means here (what good looks like)
+
+- **Reply gap:** people answer within about half a second of each other. Aim
+  for speech starting well under a second after the other person finishes.
+- **End of turn:** decide someone has finished from what they said and how,
+  not only from a fixed silence timer. Don't jump in on a mid-sentence pause.
+- **Being interrupted:** stop quickly when someone really talks over it. Don't
+  stop for coughs, clicks, hum, background chatter, or a "yeah" / "mm-hmm".
+- **Backchannels:** treat "yeah", "mm-hmm", "right" as listening, not as a turn
+  to answer.
+- **Short spoken replies:** one or two sentences; start speaking as soon as the
+  first sentence is ready instead of waiting for the whole reply.
+- **Never late:** a reply the talk has moved past is dropped, not delivered.
+- **Heard:** what it says in the notes should also be heard in the call.
+
+## Where it is today (measured 2026-12-18, Transcriber.log)
+
+- Hearing: Transcriber on Josh's Mac transcribes (Parakeet) the Mac's mic and
+  sound. The bot tab in the Convose call (convose-web `src/bot`) plays the voice.
+- Thinking: every reply runs the Claude Code CLI (`claude -p`). A look starts a
+  median 3.6 s after speech ends (1 in 10 over 20 s) and takes a median 2 s more,
+  so about 5 to 7 s of silence before it speaks.
+- Voice: Kokoro on the Mac, fast (seconds of speech in well under a second).
+- Giving way: the tab stops on any sound lasting 0.7 s and gives the line up
+  after 3 s (`claudeYield.js`): noise and chatter cut it off.
+- The call voice (`CallClaude`) is meant to hear only the call, not Josh's
+  private notes; the split was left half-done (the tab doesn't send call audio
+  to `/hear` yet).
+
+## The usual way to get there
+
+Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
+
+- Speech detection (Silero VAD) instead of loudness, for giving way and for
+  noticing speech.
+- An end-of-turn model (Pipecat's Smart Turn) instead of a silence timer.
+- Call Claude directly through the API with streaming (a fast model such as
+  Haiku, prompt caching), not the CLI: the call voice needs no tools.
+- Stream the reply sentence by sentence into the voice.
+
+## Open question
+
+Where should the voice bot run for Convose users: from Josh's Mac through a
+tab in the call (as now), or on a server so it can join any call without
+Josh's Mac? This decides most of the design.

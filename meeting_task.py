@@ -84,6 +84,9 @@ takes effect once Josh quits and reopens the app; no rebuild. Only a change to \
 build_app.sh, launcher.c or SystemAudioTap.swift needs a rebuild with ./build_app.sh \
 (which also makes macOS ask for its permissions again). Never run ./build_app.sh \
 yourself; just say which is needed.
+- Before changing how ClaudeBot hears, speaks, takes turns or gives way in a call, \
+read transcriber/docs/claudebot/voice-bot.md (the voice bot's core brief) and follow it; \
+if the change alters a decision there, update that file in the same commit.
 
 Your final reply is read aloud in the call: one or two short spoken sentences, \
 plain text, no markdown. Say which commit(s) you made (short hash), in which repo, \

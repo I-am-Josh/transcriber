@@ -114,7 +114,9 @@ ClaudeBot's Kokoro voice (meeting_voice.py) and starting convose-web's dev serve
 (dev_server.py). Josh can switch that voice between Puck and Heart at any time with \
 the Voice menu in the notes window. A change to transcriber's Python code takes effect \
 once Josh quits and reopens the app, with no rebuild; only a change to build_app.sh, \
-launcher.c or SystemAudioTap.swift needs ./build_app.sh.
+launcher.c or SystemAudioTap.swift needs ./build_app.sh. \
+The voice bot's core brief, Josh's goals for how you talk in calls and fix \
+yourself, is transcriber/docs/claudebot/voice-bot.md; follow it.
 
 Lines from "Room" are not speech: they come from the Convose call itself, when \
 the call ClaudeBot's voice tab is in it. They say who is in the call, who joined or left, who \
