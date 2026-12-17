@@ -27,6 +27,23 @@ DEV_TITLES = {
     "elsewhere": "Dev server on (not ours)",
 }
 CLAUDE_STATES = {"listening": "ClaudeBot is listening", "thinking": "ClaudeBot is thinking…"}
+# What things do, shown on hover.
+DEV_TIPS = {
+    None: "Starts the old web app (convose-web) on this Mac. ClaudeBot needs it to speak in the call.",
+    "starting": "The old web app (convose-web) is starting up. Click to stop it.",
+    "on": "Stops the old web app (convose-web) that Transcriber started. ClaudeBot needs it to speak in the call.",
+    "elsewhere": "Something not started by Transcriber is already using the dev server's port, so it's left alone.",
+}
+INVITE_TIP = (
+    "Adds ClaudeBot to this meeting: it follows what's said, replies in yellow, "
+    "and can start tasks you ask for"
+)
+DISMISS_TIP = "Removes ClaudeBot from this meeting. A task it already started still finishes."
+CLAUDE_TIPS = {
+    "listening": "ClaudeBot is following the meeting and will reply when it has something to say",
+    "thinking": "ClaudeBot is working out what to say",
+}
+VOICE_ON_TIP = ". Voice on: its replies are also spoken aloud in the call."
 
 
 class MeetingNotesWindow(AppKit.NSWindow):
@@ -188,6 +205,7 @@ class MeetingWindow:
         self.claude_button = AppKit.NSButton.buttonWithTitle_target_action_(
             "Invite ClaudeBot", self.delegate, "claudeClicked:"
         )
+        self.claude_button.setToolTip_(INVITE_TIP)
         self.claude_button.setHidden_(on_claude is None)
         view.addSubview_(self.claude_button)
         self.voice_menu = AppKit.NSPopUpButton.alloc().initWithFrame_pullsDown_(((0, 0), (110, 24)), False)
@@ -196,6 +214,7 @@ class MeetingWindow:
             self.voice_menu.selectItemWithTitle_(VOICE_PREFIX + voice)
         self.voice_menu.setTarget_(self.delegate)
         self.voice_menu.setAction_("voiceChanged:")
+        self.voice_menu.setToolTip_("The voice ClaudeBot uses when it speaks in the call")
         self.voice_menu.setHidden_(on_claude is None or not voices)
         view.addSubview_(self.voice_menu)
         self.audience_menu = AppKit.NSPopUpButton.alloc().initWithFrame_pullsDown_(((0, 0), (150, 24)), False)
@@ -205,15 +224,16 @@ class MeetingWindow:
         self.audience_menu.setTarget_(self.delegate)
         self.audience_menu.setAction_("audienceChanged:")
         self.audience_menu.setToolTip_(
-            "Users: ClaudeBot talks like a friendly guest, never about the code, "
-            "and keeps its takeaways out of the call's chat"
+            "Who ClaudeBot is talking with. Team: the Convose team. "
+            "Users: it talks like a friendly guest, never about the code, "
+            "and keeps its takeaways out of the call's chat."
         )
         self.audience_menu.setHidden_(on_claude is None or not audiences)
         view.addSubview_(self.audience_menu)
         self.dev_button = AppKit.NSButton.buttonWithTitle_target_action_(
             DEV_TITLES[None], self.delegate, "devClicked:"
         )
-        self.dev_button.setToolTip_("convose-web's dev server, for ClaudeBot's voice tab")
+        self.dev_button.setToolTip_(DEV_TIPS[None])
         self.dev_button.setHidden_(on_dev_server is None)
         view.addSubview_(self.dev_button)
         self.claude_label = AppKit.NSTextField.labelWithString_("")
@@ -311,8 +331,11 @@ class MeetingWindow:
         """None: not invited. "listening" or "thinking", or a problem to show.
         `voice`: a bot tab in the call is speaking its lines."""
         self.claude_button.setTitle_("Invite ClaudeBot" if state is None else "Dismiss ClaudeBot")
+        self.claude_button.setToolTip_(INVITE_TIP if state is None else DISMISS_TIP)
         text = CLAUDE_STATES.get(state, state or "")
         self.claude_label.setStringValue_(text + " · voice on" if voice and state in CLAUDE_STATES else text)
+        tip = CLAUDE_TIPS.get(state, text)  # a problem may be cut short: show all of it
+        self.claude_label.setToolTip_(tip + VOICE_ON_TIP if voice and state in CLAUDE_STATES else tip)
         self.claude_label.setHidden_(state is None)
         self.layout()
 
@@ -320,6 +343,7 @@ class MeetingWindow:
         """The dev server button: None (off), "starting", "on", or
         "elsewhere" (something not started here listens on its port)."""
         self.dev_button.setTitle_(DEV_TITLES.get(state, DEV_TITLES[None]))
+        self.dev_button.setToolTip_(DEV_TIPS.get(state, DEV_TIPS[None]))
         self.layout()
 
     def layout(self) -> None:

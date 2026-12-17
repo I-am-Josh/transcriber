@@ -24,6 +24,25 @@ SCREEN_MARGIN = 40  # pt between the window and the screen's edges
 JOBS_EVERY = 2  # seconds between looks at the running jobs
 BUTTON_HEIGHT = 30
 BUTTON_RADIUS = 6
+# What things do, shown on hover.
+BUTTON_TIPS = {
+    "Stop": "Shuts down this thing a task left running",
+    "Cancel": "Stops this task and removes it from the list. Changes it has already made stay.",
+    "Undo": "Asks Claude to put back everything this task changed",
+    "Open": "Carries on this task's conversation in a Terminal window",
+    "Done": "Marks this as looked at and moves it to Checked. Nothing in your code changes.",
+}
+SECTION_TIPS = {
+    "Running": "Things tasks started that are still running, such as a dev server",
+    "To check": "Tasks you haven't marked Done yet",
+    "Checked": "Tasks you've marked Done",
+}
+MARK_TIPS = {
+    "running": "Still working",
+    "undoing": "Undoing its changes",
+    "done": "Finished",
+    "undone": "Its changes were undone",
+}
 
 
 def when(item: dict) -> str:
@@ -192,10 +211,12 @@ class TasksWindow:
         button.heightAnchor().constraintEqualToConstant_(BUTTON_HEIGHT).setActive_(True)
         if item_id is not None:
             button.setIdentifier_(item_id)
+        button.setToolTip_(BUTTON_TIPS.get(title))
         return button
 
-    def section(self, title: str):
-        heading = label(title.upper(), size=12, weight=AppKit.NSFontWeightBold, color=white(0.4))
+    def section(self, title: str, count: int):
+        heading = label(f"{title}  {count}".upper(), size=12, weight=AppKit.NSFontWeightBold, color=white(0.4))
+        heading.setToolTip_(SECTION_TIPS.get(title))
         self.add(heading, top_gap=10)
 
     def add(self, view, top_gap=0.0):
@@ -205,7 +226,7 @@ class TasksWindow:
         pin_width(view, self.list)
 
     def row(self, item_id: str, mark: str, mark_color, title: str, line: str, time: str,
-            buttons: list, details=None, dim=False):
+            buttons: list, details=None, dim=False, mark_tip=None, title_tip=None):
         """A card: one line, and under it the details if the row is open."""
         card = AppKit.NSStackView.alloc().init()
         card.setOrientation_(AppKit.NSUserInterfaceLayoutOrientationVertical)
@@ -231,6 +252,7 @@ class TasksWindow:
         arrow.setAction_("toggleClicked:")
         arrow.setState_(AppKit.NSControlStateValueOn if item_id in self.expanded else AppKit.NSControlStateValueOff)
         arrow.setHidden_(details is None)
+        arrow.setToolTip_("Shows or hides the full summary and what was asked")
         header.addArrangedSubview_(arrow)
 
         badge = label(mark, size=15, weight=AppKit.NSFontWeightBold, color=mark_color)
@@ -243,6 +265,9 @@ class TasksWindow:
             1, AppKit.NSLayoutConstraintOrientationHorizontal)
         time_label = label(time, size=13, color=white(0.4))
         time_label.setFont_(AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(13, AppKit.NSFontWeightRegular))
+        badge.setToolTip_(mark_tip)
+        title_label.setToolTip_(title_tip)
+        time_label.setToolTip_("When it started")
         for view in (badge, title_label, line_label, time_label, *buttons):
             header.addArrangedSubview_(view)
         card.addArrangedSubview_(header)
@@ -323,18 +348,19 @@ class TasksWindow:
         grey_button = ((0.3, 0.3, 0.32), (0.95, 0.95, 0.95))
 
         if jobs:
-            self.section(f"Running  {len(jobs)}")
+            self.section("Running", len(jobs))
             for job in jobs:
                 self.row(job["id"], "▶", green, job["name"], f"{Path(job['cwd']).name}: {job['command']}",
-                         when(job), [self.button("Stop", "stopClicked:", job["id"], *red_button)])
+                         when(job), [self.button("Stop", "stopClicked:", job["id"], *red_button)],
+                         mark_tip="Still running")
 
         to_check = [t for t in tasks if not t.get("checked")]
         checked = [t for t in tasks if t.get("checked")]
         if to_check:
-            self.section(f"To check  {len(to_check)}")
+            self.section("To check", len(to_check))
         for task in to_check + checked:
             if task is (checked[0] if checked else None):
-                self.section(f"Checked  {len(checked)}")
+                self.section("Checked", len(checked))
             state = task.get("state")
             running = state in ("running", "undoing")
             mark, color = {"running": ("…", yellow), "undoing": ("…", yellow), "done": ("✓", green),
@@ -355,8 +381,16 @@ class TasksWindow:
                 line = "Undone: " + first_line(task.get("undo_summary"))
             else:
                 line = first_line(task.get("summary"))
+            tips = []
+            if task.get("by"):
+                tips.append(f"{task['by']}: it was asked for in a meeting.")
+            if task.get("folder") and not running:
+                tips.append("The folder it worked in" + (
+                    ", then the git branch (the line of saved history its changes went into)."
+                    if task.get("branch") else "."))
             self.row(task["id"], mark, color, where(task), line, when(task), buttons,
-                     details=None if running else self.details(task), dim=task.get("checked", False))
+                     details=None if running else self.details(task), dim=task.get("checked", False),
+                     mark_tip=MARK_TIPS.get(state, "Didn't finish"), title_tip=" ".join(tips) or None)
 
         if not tasks and not jobs:
             empty = label("Nothing yet. Hold fn, talk, and press Control before you let go.", size=14, color=white(0.45), wraps=True)
