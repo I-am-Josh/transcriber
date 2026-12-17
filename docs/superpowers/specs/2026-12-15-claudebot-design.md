@@ -169,6 +169,29 @@ conversations and games, checking English). Not now.
 - How the tab sends a chat message using the existing app code.
 - Tests, following each repo's existing style.
 
+## Self-check (added 2026-12-18)
+
+Josh: a fix tried one way can be made pointless by a later one, and nobody will
+always be there to say so. ClaudeBot checks itself; breaking the experience to
+experiment is fine.
+
+- **Log:** `docs/claudebot/fix-log.md`, one row per fix with the feedback
+  behind it. A new fix adds a row and, where it can be replayed, a case.
+- **Offline experiments** (free): `tests/test_self_check.py` here and
+  `src/bot/__tests__/selfCheck.test.js` in convose-web switch a fix off, replay
+  the past feedback and print what is lost.
+- **Prompt experiments:** `uv run python self_check.py prompts` asks Claude
+  several times with and without a prompt paragraph.
+- **Whole review:** `uv run python self_check.py review` reads all of
+  ClaudeBot, read-only, for stale or redundant things.
+- **Notes:** results go to `docs/claudebot/self-check-notes.md`.
+- **Removing:** a fix that loses nothing is a candidate. Check the cases cover
+  its feedback, remove it in its own commit, mark its row. Safety rows stay.
+- **Live experiments** (what only a real call shows) run only in the Convose
+  Team Private Group, `/g/convose-team-private-group`.
+- Not yet: running by itself on a schedule, and replaying recorded audio clips
+  (the cases are text and timings).
+
 ## Settled with Josh
 
 - The uncommitted voice-bot work on `feat/voice-bot` was committed as a
