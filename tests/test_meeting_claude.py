@@ -431,6 +431,47 @@ def test_nothing_is_spoken_early_for_a_pass_or_plain_words(pieces, expected):
     assert all(s == [] for s in seen) and said == expected
 
 
+def slow_look(meanwhile, seconds=40, reply='{"say": "Yes, I can hear you."}'):
+    """One look that takes `seconds`, during which `meanwhile` is said.
+    Returns (claude, said, calls)."""
+    said, calls, clock = [], [], Clock()
+
+    def run(args, input, **kwargs):
+        calls.append(input)
+        if len(calls) == 1:
+            clock.now += seconds
+            claude.hear([line(meanwhile, start=1005, speaker="Me")])
+        return subprocess.CompletedProcess(args, 0, json.dumps({"result": reply}), "")
+
+    claude = mc.MeetingClaude(said.append, lambda t: None, run=run, clock=clock, claude="claude")
+    claude.hear([line("ClaudeBot, can you hear me?", start=1000, speaker="Me")])
+    claude.step()
+    return claude, said, calls
+
+
+def test_a_late_reply_is_dropped_once_the_talk_has_moved_on():
+    claude, said, calls = slow_look("Now let's look at the signup screen instead")
+    assert said == [] and claude.last_said is None
+    claude.step()  # looks again at once, and this reply is delivered
+    assert calls[1].startswith(mc.DROPPED)
+    assert said == ["Yes, I can hear you."]
+
+
+@pytest.mark.parametrize("meanwhile, seconds", [
+    ("Yeah. Okay, mm, right.", 40),
+    ("Now let's look at the signup screen instead", 5),
+])
+def test_a_brief_yeah_or_a_quick_reply_is_kept(meanwhile, seconds):
+    _, said, _ = slow_look(meanwhile, seconds)
+    assert said == ["Yes, I can hear you."]
+
+
+def test_a_reply_that_starts_a_task_is_never_dropped():
+    _, said, _ = slow_look("Now let's look at the signup screen instead",
+                           reply='{"say": "On it.", "task": "rename it"}')
+    assert said == ["On it."]
+
+
 def test_stream_hands_over_lines_and_times_out(tmp_path):
     got = []
     done = mc.stream(["cat"], input="a\nb\n", on_line=got.append, timeout=5, cwd=tmp_path)

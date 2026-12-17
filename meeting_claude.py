@@ -35,6 +35,16 @@ PAUSE = 3  # ...and only once nobody has said anything for this long
 FOLLOW_UP = 30  # seconds after ClaudeBot speaks in which Josh's next words are to it
 TIMEOUT = 240  # a look that takes longer is too late to help
 NOTHING = "PASS"
+# A reply is dropped when it is this many seconds behind what it answers AND
+# at least NEWS_WORDS words that aren't FILLER have been said since. Noise, a
+# "yeah" or a short aside don't make it outdated, and neither does time alone.
+STALE_AFTER = 12
+NEWS_WORDS = 5
+FILLER = frozenset(
+    "yeah yes yep yup no nope okay ok alright right sure cool nice great good mm mmm "
+    "mhm hmm hm uh um er ah oh so and but well like just thanks thank you".split())
+DROPPED = ("[Note from Transcriber: your last \"say\" was not delivered, because the talk "
+           "had already moved on. Don't repeat it. Answer only what still matters now.]")
 # Parakeet hears "ClaudeBot" as any of these. Plain "Claude" must not wake it.
 NAME = re.compile(r"\b(claude|claud|clawed|clawd|claw|clod|clot|cloud|club)[ -]?bot\b", re.IGNORECASE)
 TOOLS = "Read Grep Glob WebSearch Bash(git log:*) Bash(git show:*) Bash(git diff:*) Bash(git blame:*)"
@@ -80,6 +90,8 @@ changes, and only when he addressed you by name ("ClaudeBot, ...") or answered y
 within {FOLLOW_UP} seconds of your last "say"; otherwise null. \
 If someone else ("Them") asks for a change, say in "say" that Josh has to ask.
 Be quick: a late answer is worth less, so only look things up when it helps.
+Answer where the talk is now, going by the latest lines. If they have moved past \
+an earlier question ("can you hear me?" followed by more talk), don't answer it.
 
 Stay on the current thread. While a discussion or debate is going on, read an \
 ambiguous request as continuing it. For example, "suggest a debate topic" halfway \
@@ -145,7 +157,8 @@ of what you said. Otherwise speak only when it is clearly worth it, and reply \
 
 Stay on the current thread: read an ambiguous request as continuing it, and \
 change topic only when someone clearly asks for a different one or the talk has \
-died out.
+died out. Answer where the talk is now: never answer something the latest \
+lines have already moved past.
 
 You only talk: you cannot make changes, look at code or take notes from here, so \
 never claim to.
@@ -221,7 +234,14 @@ def addressed_to_claudebot(line: Line, last_said: float | None = None) -> bool:
     return talks_to_claudebot(line) or answers_claudebot(line, last_said)
 
 
-def due(new: list[Line], last_heard: float, last_asked: float | None, now: float,
+def moved_on(newer: list[Line]) -> bool:
+    """Enough has been said in `newer` to leave an unsent reply behind."""
+    words = (w for l in newer if l.speaker not in (BOT, CALL_BOT)
+             for w in re.findall(r"[\w']+", l.text.lower()))
+    return sum(w not in FILLER for w in words) >= NEWS_WORDS
+
+
+def due(new: list[Line],last_heard: float, last_asked: float | None, now: float,
         last_said: float | None = None, addressed=addressed_to_claudebot) -> bool:
     """Time for Claude to look at `new`: someone spoke to it (or Josh answered
     it), it has just joined, or it's been a while and the talk has paused."""
@@ -451,6 +471,8 @@ class MeetingClaude:
         self.stopped = threading.Event()
         self.wake = threading.Event()  # something new to consider
         self.spoke = False  # the look in progress has already said its "say"
+        self.withheld: str | None = None  # its "say", held back as outdated
+        self.dropped = False  # the last look's reply was dropped
         self.thread = threading.Thread(target=self.loop, daemon=True)
 
     def start(self):
@@ -494,8 +516,10 @@ class MeetingClaude:
 
     def step(self):
         with self.lock:
-            if not due(self.new, self.last_heard, self.last_asked, self.clock(), self.last_said,
-                       self.addressed_to):
+            # After a dropped reply, look again at once: a question may still be open.
+            if not (self.dropped and self.new) and not due(
+                    self.new, self.last_heard, self.last_asked, self.clock(), self.last_said,
+                    self.addressed_to):
                 return
             room, self.room = self.room, []
             batch, self.new = sorted(self.new, key=lambda l: l.start), []
@@ -503,13 +527,24 @@ class MeetingClaude:
         self.problem = None
         # Only Josh's own mic can start a task; others' requests are only answered.
         addressed = any(l.speaker == "Me" and addressed_to_claudebot(l, self.last_said) for l in batch)
+        self.withheld = None
         look = self.ask(batch, addressed, room)
         self.last_asked = self.clock()
         if self.stopped.is_set():
             return
-        if look:
-            if look.say and not self.spoke:
+        if look and look.say and not self.spoke:
+            if not look.task and self.outdated(batch):
+                self.withheld = look.say
+            else:
                 self.speak(look.say)
+        # "On it" is still said for a task that is about to start.
+        if self.withheld and look and look.task:
+            self.speak(self.withheld)
+            self.withheld = None
+        if self.withheld:
+            print(f"[claude] dropped, the talk moved on: {self.withheld!r}", flush=True)
+        self.dropped = self.withheld is not None
+        if look:
             for label, text in (
                 ("Takeaways:", look.takeaways),
                 ("Proposed brain update:", look.brain_update),
@@ -521,6 +556,15 @@ class MeetingClaude:
                 self.start_task(look.task)
         self.status(self.problem or "listening")
 
+    def outdated(self, batch) -> bool:
+        """A reply to `batch` would now come too late to fit. Never twice in a
+        row, so someone who keeps talking still gets answered."""
+        if self.dropped or self.clock() - max(l.end for l in batch) <= STALE_AFTER:
+            return False
+        latest = max(l.start for l in batch)
+        with self.lock:
+            return moved_on([l for l in self.new if l.start > latest])
+
     def speak(self, text):
         self.last_said = self.clock()
         self.say(text)
@@ -531,6 +575,8 @@ class MeetingClaude:
         # the same moment keep the note first, as it came first).
         lines = sorted([*room, *batch], key=lambda l: l.start)
         transcript = "\n".join(format_line(l) for l in lines)
+        if self.dropped:
+            transcript = DROPPED + "\n" + transcript
         if self.last_audience is not None and audience != self.last_audience:
             transcript = SWITCHED[audience] + "\n" + transcript
         self.last_audience = audience
@@ -541,8 +587,11 @@ class MeetingClaude:
 
         def say_early(text):
             if not self.stopped.is_set():
-                said_after.append(self.clock() - started)
-                self.speak(text)
+                if self.outdated(batch):
+                    self.withheld = text
+                else:
+                    said_after.append(self.clock() - started)
+                    self.speak(text)
 
         early = EarlySay(say_early)
         self.spoke = False
