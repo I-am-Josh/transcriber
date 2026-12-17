@@ -337,12 +337,14 @@ def test_them_answering_soon_after_a_say_is_not():
 
 
 def test_team_prompt_unchanged_users_prompt_adds_the_users_framing():
-    team = mc.command("claude", None)
-    users = mc.command("claude", None, "Users")
-    assert team[team.index("--append-system-prompt") + 1] == mc.PROMPT
-    prompt = users[users.index("--append-system-prompt") + 1]
-    assert prompt.startswith(mc.PROMPT) and "TALKING WITH CONVOSE USERS" in prompt
+    team = mc.call_command("claude", None)
+    users = mc.call_command("claude", None, "Users")
+    assert team[team.index("--system-prompt") + 1] == mc.CALL_PROMPT
+    prompt = users[users.index("--system-prompt") + 1]
+    assert prompt.startswith(mc.CALL_PROMPT) and "TALKING WITH CONVOSE USERS" in prompt
     assert "Never talk about the code" in prompt
+    notes = mc.command("claude", None, "Users")
+    assert notes[notes.index("--append-system-prompt") + 1] == mc.PROMPT + mc.NOTES_USERS_PROMPT
 
 
 def test_audience_is_read_before_each_look_and_a_switch_is_noted():
@@ -482,7 +484,8 @@ def test_stream_hands_over_lines_and_times_out(tmp_path):
 
 def test_prompt_explains_room_lines_and_users_prompt_keeps_the_thread():
     assert '"Room"' in mc.PROMPT
-    users = mc.prompt_for("Users")
+    assert '"Room"' in mc.CALL_PROMPT
+    users = mc.call_prompt_for("Users")
     assert "Keep the thread" in users and "Never change the subject" in users
 
 

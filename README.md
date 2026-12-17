@@ -127,7 +127,8 @@ ours)** and leaves it alone.
 
 **Tasks.** When you ask ClaudeBot by name to do something ("ClaudeBot, fix
 the badge colour"), it does it in its own Claude Code session while it keeps
-listening, then says what it did. It edits and commits in the real checkout
+listening, then writes what it did in the notes; task updates are never spoken
+in the call. It edits and commits in the real checkout
 (the branch that's checked out, so it shows on the dev server), one commit per
 change, and never pushes. If another Claude session wrote to that repo in the
 last two minutes, it holds off and says so. Before its first change it commits
@@ -135,7 +136,7 @@ any leftover changes to tracked files on their own as a checkpoint. Only one
 task runs at a time. Each one is also listed in the **Claude tasks** window, marked
 *ClaudeBot · Working* while it runs, then with what it did; Open and Undo work
 on it like on your own tasks, and Cancel stops it (it then says nothing). If you dismiss ClaudeBot while a task runs, the task
-finishes and its report is written in the notes, but not spoken.
+finishes and its report is still written in the notes.
 Tasks only start when Josh asks by name on his own mic ("Me"), or answers
 ClaudeBot within 30 seconds of it speaking ("Okay, do that") without saying its
 name again; that answer also gets ClaudeBot to look at once. If someone else

@@ -7,7 +7,7 @@ import numpy as np
 
 import dictate
 from dictate import FLUSH, FLUSHED, Meeting
-from meeting import BOT
+from meeting import BOT, CALL_BOT
 from speech import SAMPLE_RATE, Utterance
 
 T0 = 1_700_000_000.0
@@ -416,13 +416,19 @@ def test_invited_claude_catches_up_and_its_lines_are_written_down(monkeypatch):
     assert claude.stopped and meeting.claude is None and window.claude is None
 
 
-def test_claude_voice_in_the_call_is_spoken_and_not_written_down_twice(monkeypatch):
+class FakeCallClaude(FakeClaude):
+    def __init__(self, say, audience=None):
+        super().__init__(say, status=None, audience=audience)
+
+
+def test_call_claudebots_voice_is_spoken_and_not_written_down_twice(monkeypatch):
     monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
+    monkeypatch.setattr(dictate, "CallClaude", FakeCallClaude)
     monkeypatch.setattr(dictate.time, "time", lambda: 100.0)
     meeting = Meeting(FakeDictation(), FakeWindow())
     meeting.dictation.voice.tab = True
     meeting.toggle_claude()
-    meeting.claude.say("The watchdog only exempts bots, so check the sender first.")
+    meeting.call_claude.say("The watchdog only exempts bots, so check the sender first.")
     assert meeting.dictation.voice.said == ["The watchdog only exempts bots, so check the sender first."]
 
     heard = Utterance("Them", 105.0, 109.0, None)
@@ -430,9 +436,19 @@ def test_claude_voice_in_the_call_is_spoken_and_not_written_down_twice(monkeypat
     meeting.write_down(heard, "The watchdog only exempts bots so check the sender first.")
     meeting.write_down(Utterance("Them", 112.0, 113.0, None), "Okay, checking the sender now.")
     assert [(l.speaker, l.text) for l in meeting.transcript.lines] == [
-        (BOT, "The watchdog only exempts bots, so check the sender first."),
+        (CALL_BOT, "The watchdog only exempts bots, so check the sender first."),
         ("Them", "Okay, checking the sender now."),
     ]
+
+
+def test_the_notes_claudebot_is_never_spoken(monkeypatch):
+    monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
+    monkeypatch.setattr(dictate, "CallClaude", FakeCallClaude)
+    meeting = Meeting(FakeDictation(), FakeWindow())
+    meeting.dictation.voice.tab = True
+    meeting.toggle_claude()
+    meeting.claude.say("Josh, that commit is in.")
+    assert meeting.dictation.voice.said == []
 
 
 def test_without_a_tab_nothing_is_dropped(monkeypatch):
@@ -455,7 +471,7 @@ def test_posts_show_in_notes_with_label(monkeypatch):
     assert meeting.dictation.events.get_nowait() == "meeting"
     meeting.show_lines(meeting.write_down(None, ""))
     assert [(l.speaker, l.text) for l in window.inserted] == [(BOT, "Takeaways: x")]
-    assert meeting.dictation.voice.posted == ["Takeaways: x"]
+    assert meeting.dictation.voice.posted == []  # private: never in the call's chat
     assert meeting.dictation.voice.said == []
 
 
@@ -531,7 +547,7 @@ def test_a_dismissed_claudebots_task_request_is_ignored(monkeypatch):
     assert [len(r.started) for r in FakeRunner.made] == [0, 1]
 
 
-def test_task_report_is_spoken_while_invited_and_only_written_after_dismiss(monkeypatch):
+def test_task_report_is_written_but_never_spoken(monkeypatch):
     monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
     monkeypatch.setattr(dictate, "TaskRunner", FakeRunner)
     FakeRunner.made = []
@@ -540,10 +556,9 @@ def test_task_report_is_spoken_while_invited_and_only_written_after_dismiss(monk
     meeting.toggle_claude()
     runner = FakeRunner.made[0]
     runner.say("Done, commit abc123.")
-    assert meeting.dictation.voice.said == ["Done, commit abc123."]
     meeting.toggle_claude()
     runner.late_say("Done later, commit def456.")
-    assert meeting.dictation.voice.said == ["Done, commit abc123."]  # not spoken again
+    assert meeting.dictation.voice.said == []
     assert [l.text for l in meeting.claude_said] == ["Done, commit abc123.", "Done later, commit def456."]
     assert all(l.speaker == BOT for l in meeting.claude_said)
 

@@ -1,0 +1,26 @@
+# ClaudeBot fix log
+
+One row per fix: what was wrong (the feedback), what was done, how to test it
+without. Add a row whenever ClaudeBot is fixed; mark rows *removed*, don't
+delete them. Feedback before 2026-12-18 is reconstructed from commit messages,
+code comments and design docs, not from Josh's or Eapen's own words.
+
+| Id | Feedback behind it | Fix (commit) | Experiment | Status |
+|----|--------------------|--------------|------------|--------|
+| F01 | Its name is misheard, so it didn't wake | Spellings in `meeting_claude.NAME` (d40b090, 8eba746) | offline, per spelling | kept |
+| F02 | On speakers the other side was written twice | `meeting.is_echo` (1d67181, 33a71b9) | offline | kept |
+| F03 | "Okay." replies vanished as echo | `ECHO_MIN_WORDS` (33a71b9) | offline | kept |
+| F04 | Its own voice came back as "Them" | `meeting.is_claude_voice` (0314ddb) | offline | kept |
+| F05 | A chatty reply lost everything but "say" | `_object_in` (53f12b1) | offline | kept |
+| F06 | Broken JSON was read aloud | `_salvaged` (c1b456c) | offline | kept |
+| F07 | File paths sound bad read out | `meeting_voice.speakable` | offline | kept |
+| F08 | Replies went to the chat unheard | `CLAUDE_GATE` (web 8c5f095) | web self-check | kept |
+| F09 | Same as F08 | 15 s deadline (web 8c5f095) | web self-check | kept |
+| F10 | "Yeah" cut it off; people heard half a line | `yieldOnsetMs` 700 (web, give-way rule) | web self-check | kept |
+| P01 | It jumped to a new topic mid-debate | "Stay on the current thread" (3eb4527) | `self_check.py prompts` | kept |
+| P02 | It said it couldn't make changes | "How you make changes" (d5f33eb) | `self_check.py prompts` | kept |
+| S01 | Safety: only Josh starts tasks | addressed-and-"Me" check (a528f93) | never removed | keep |
+| S02 | Safety: its edits mustn't mix with others' | `claudebot_guard.py`, hook | never removed | keep |
+
+S rows protect other people's work: the self-check reports on them but never
+proposes removing them.

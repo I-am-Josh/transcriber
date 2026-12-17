@@ -88,8 +88,8 @@ yourself; just say which is needed.
 read transcriber/docs/claudebot/voice-bot.md (the voice bot's core brief) and follow it; \
 if the change alters a decision there, update that file in the same commit.
 
-Your final reply is read aloud in the call: one or two short spoken sentences, \
-plain text, no markdown. Say which commit(s) you made (short hash), in which repo, \
+Your final reply is written in Josh's notes and his Claude tasks window, never \
+spoken: one or two short plain sentences, no markdown. Say which commit(s) you made (short hash), in which repo, \
 and where to look to see the change (for transcriber: that Josh needs to quit and \
 reopen the app to get it, or rebuild it if you changed one of the files above); or, if you held off, why, and what you would have done.
 """
