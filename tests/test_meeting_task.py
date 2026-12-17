@@ -251,10 +251,10 @@ def test_a_second_runner_waits_for_the_first_runners_task(slow_run, fake_run, ca
     assert len(calls) == 1
 
 
-def test_prompt_says_transcriber_changes_need_a_rebuild_it_never_runs():
+def test_prompt_says_python_changes_need_only_a_reopen_and_it_never_runs_a_rebuild():
     prompt = mt.task_prompt("x", "")
     assert "./build_app.sh" in prompt and "never run" in prompt.lower()
-    assert "rebuild" in prompt.lower()
+    assert "quits and reopens" in prompt and "no rebuild" in prompt
     assert "build_app" not in mt.ALLOWED
 
 

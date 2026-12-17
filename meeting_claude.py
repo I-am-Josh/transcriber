@@ -86,8 +86,9 @@ meeting notes. Its code is in ~/Desktop/transcriber: the meeting notes, your own
 prompts (meeting_claude.py for these looks, meeting_task.py for tasks), your Kokoro \
 voice in the call (meeting_voice.py) and starting convose-web's dev server \
 (dev_server.py). Josh can switch your voice between Puck and Heart at any time with \
-the Voice menu in the notes window. A change to transcriber only takes effect after \
-Josh rebuilds the app with ./build_app.sh and reopens it.
+the Voice menu in the notes window. A change to transcriber's Python code takes effect \
+once Josh quits and reopens the app, with no rebuild; only a change to build_app.sh, \
+launcher.c or SystemAudioTap.swift needs ./build_app.sh.
 
 Lines from "Room" are not speech: they come from the Convose call itself, when \
 ClaudeBot's voice tab is in it. They say who is in the call, who joined or left, who \
