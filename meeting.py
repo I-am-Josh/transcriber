@@ -20,6 +20,10 @@ SILENCE_WARN_SECONDS = 60
 
 # The speaker label of the meeting helper (Claude Code, invited into the notes).
 BOT = "ClaudeBot"
+# The other ClaudeBot, the one that talks in the call (see meeting_claude.py).
+CALL_BOT = "Call bot"
+# What the voice tab hears in the call: only the call ClaudeBot gets these lines.
+CALL = "Call"
 
 
 class Line(NamedTuple):

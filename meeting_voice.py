@@ -6,6 +6,7 @@ sits in the Convose call as a participant: the bot tab in convose-web, opened
 with ?bot=1&voice=claude. That tab asks this little local server for the next
 item and either speaks it into the call through its made-up microphone ("say")
 or posts it in the chat ("post"). Nothing goes out unless such a tab is asking.
+The tab also sends what it hears in the call, for the call ClaudeBot.
 """
 import base64
 import itertools
@@ -35,6 +36,7 @@ WAIT = 20  # seconds a tab's request waits for something to say
 LISTENER_GONE = WAIT + 10  # no request for this long: no tab is listening
 MAX_AGE = 30  # seconds an item may wait for the tab before it's too late to say
 ROOM_MAX = 4000  # bytes; a room note is a sentence or two
+HEAR_MAX = 400_000  # bytes of call audio in one request (over 12 s)
 LOCAL = re.compile(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$")
 # "src/bot/elevenLabs.js:108" is better said as "elevenLabs.js".
 PATH = re.compile(r"(?:[\w.-]+/)+([\w-]+\.\w+)(?::\d+)?")
@@ -100,6 +102,8 @@ class Voice:
         # Called with each room note the tab sends (who is in the call, who
         # is speaking, their interests): set by dictate.py. From the server's threads.
         self.on_room = None
+        # Called with the call's audio as the tab hears it (16 kHz float32).
+        self.on_call = None
         self.loading = False
         self.lock = threading.Lock()
         threading.Thread(target=self.make_speech, daemon=True).start()
@@ -191,16 +195,23 @@ class Voice:
                 as plain text, so the browser sends it without a preflight."""
                 origin = self.headers.get("Origin", "")
                 length = int(self.headers.get("Content-Length") or 0)
-                if self.path != "/room" or (origin and not LOCAL.match(origin)) or not 0 < length <= ROOM_MAX:
+                limit = {"/room": ROOM_MAX, "/hear": HEAR_MAX}.get(self.path, 0)
+                if (origin and not LOCAL.match(origin)) or not 0 < length <= limit:
                     self.send_error(404)
                     return
-                text = self.rfile.read(length).decode("utf-8", "replace").strip()
-                # Handed on before answering, so the note is in when the tab hears back.
-                if text and voice.on_room is not None:
-                    try:
-                        voice.on_room(text)
-                    except Exception as error:
-                        print(f"[voice] room note failed: {error}", flush=True)
+                body = self.rfile.read(length)
+                # Handed on before answering, so it is in when the tab hears back.
+                try:
+                    if self.path == "/hear":
+                        if voice.on_call is not None:
+                            pcm = np.frombuffer(body[: len(body) // 2 * 2], np.int16)
+                            voice.on_call(pcm.astype(np.float32) / 32768)
+                    else:
+                        text = body.decode("utf-8", "replace").strip()
+                        if text and voice.on_room is not None:
+                            voice.on_room(text)
+                except Exception as error:
+                    print(f"[voice] {self.path} failed: {error}", flush=True)
                 self.send_response(204)
                 if origin:
                     self.send_header("Access-Control-Allow-Origin", origin)

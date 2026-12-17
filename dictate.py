@@ -31,11 +31,13 @@ from parakeet_mlx import from_pretrained
 from parakeet_mlx.audio import get_logmel
 from PyObjCTools import AppHelper
 
-from meeting import BOT, Line, format_line, SilenceWatch, Transcript, default_file_name, is_claude_voice
+from meeting import (
+    BOT, CALL, CALL_BOT, Line, format_line, SilenceWatch, Transcript, default_file_name, is_claude_voice,
+)
 import bg_jobs
 from claude_tasks import Tasks, resume_command
 from dev_server import STARTING as DEV_STARTING, DevServer
-from meeting_claude import ROOM_KEEP, MeetingClaude
+from meeting_claude import ROOM_KEEP, CallClaude, MeetingClaude
 from meeting_task import TaskRunner
 from meeting_voice import AUDIENCES, VOICES, Voice
 from meeting_window import MeetingWindow
@@ -81,6 +83,7 @@ LOADING_MODEL = "Loading the model…"
 FINISHING = "Finishing…"
 FLUSH = "flush"  # in Meeting.raw: end both sides' lines now, the window is closing
 FLUSHED = "flushed"  # in Meeting.utterances: every line from before the close is ahead of this
+CALL_GAP = 2  # seconds without call audio that end its line (the tab sends none when alone)
 
 
 def chosen_model():
@@ -677,6 +680,7 @@ class Meeting:
         self.started = datetime.now()
         self.me = Segmenter("Me")
         self.them = Segmenter("Them")
+        self.call = Segmenter(CALL)  # the call as the voice tab hears it, not for the notes
         self.raw = queue.Queue()  # (speaker, chunk, now), FLUSH from finish(), None from end()
         self.utterances = queue.Queue()  # Utterance, or FLUSHED
         self.transcript = Transcript()
@@ -699,6 +703,7 @@ class Meeting:
         self.status = None
         self.problem = None  # the last problem shown, shown again after Cancel
         self.claude = None  # a MeetingClaude while Claude is invited
+        self.call_claude = None  # ...and the CallClaude, which talks in the call
         self.tasks = None  # that invitation's TaskRunner
         # Notes from the Convose call (who is in it, who is speaking), as
         # (time, text), for a ClaudeBot invited later to catch up on. Under the lock.
@@ -746,7 +751,7 @@ class Meeting:
                             found = True
                     elif item:
                         speaker, chunk, now = item
-                        segmenter = self.me if speaker == "Me" else self.them
+                        segmenter = {"Me": self.me, CALL: self.call}.get(speaker, self.them)
                         them_talking = self.them.talking
                         for utterance in segmenter.feed(chunk, now):
                             self.utterances.put(utterance)
@@ -759,6 +764,11 @@ class Meeting:
                             news = self.silence.feed(chunk, now)
                             warn = news == "warn"
                             heard = news == "heard"
+                    if self.call.talking and time.time() - self.call.now > CALL_GAP:
+                        for utterance in self.call.flush(time.time()):
+                            self.utterances.put(utterance)
+                            self.pending += 1
+                            found = True
             except Exception:
                 traceback.print_exc()
                 sys.stderr.flush()
@@ -815,7 +825,10 @@ class Meeting:
         with self.lock:
             if utterance is not None:
                 line = Line(utterance.speaker, utterance.start, utterance.end, text)
-                if text and not is_claude_voice(line, self.claude_spoken):
+                if utterance.speaker == CALL:
+                    if text and self.call_claude is not None:
+                        self.call_claude.hear([line])
+                elif text and not is_claude_voice(line, self.claude_spoken):
                     self.transcript.add(line)
                 self.pending -= 1
             # Here, like every other line, so the window's indices stay in step.
@@ -873,6 +886,7 @@ class Meeting:
         self.ended = True
         if self.claude is not None:
             self.claude.stop()
+            self.call_claude.stop()
             self.tasks.stop()
         self.dictation.dev_server.stop()
         self.system_audio.stop()
@@ -894,17 +908,20 @@ class Meeting:
             return
         if self.claude is not None:
             self.claude.stop()
+            self.call_claude.stop()
             self.tasks.stop()  # a running task still writes its report in the notes
-            self.claude = None
+            self.claude = self.call_claude = None
             self.dictation.voice.forget()
             self.window.set_claude(None)  # the dev server stays: it has its own button
             return
         self.dictation.voice.start()
         self.dictation.voice.load()
-        tasks = self.tasks = TaskRunner(say=self.claude_says, late_say=self.claude_notes,
+        tasks = self.tasks = TaskRunner(say=self.claude_notes, late_say=self.claude_notes,
                                         board=self.dictation.tasks)
+        # The call ClaudeBot gets nothing from the notes: only the call's audio and room notes.
+        call = CallClaude(say=self.call_says, audience=lambda: self.dictation.voice.audience)
         claude = MeetingClaude(
-            say=self.claude_says,
+            say=self.claude_notes,
             post=self.claudebot_posts,
             start_task=lambda request: self.start_task(claude, tasks, request),
             status=lambda text: self.dictation.ui(self.show_claude, claude, text),
@@ -912,10 +929,13 @@ class Meeting:
         )
         self.claude = claude
         with self.lock:
+            self.call_claude = call
             claude.hear(list(self.transcript.lines))  # it catches up on what's been said
-            for at, text in self.room_notes:  # ...and on who is in the call
+            for at, text in self.room_notes:  # ...and both on who is in the call
                 claude.hear_room(text, at)
+                call.hear_room(text, at)
         claude.start()
+        call.start()
         if not self.dictation.dev_server.ours():
             self.start_dev_server()
 
@@ -961,10 +981,10 @@ class Meeting:
             # None means the server is up: back to the plain "listening"
             self.show_claude(self.claude, text or "listening")
 
-    # Claude's thread
-    def claude_says(self, text):
+    # The call ClaudeBot's thread: spoken in the call, and written down
+    def call_says(self, text):
         now = time.time()
-        line = Line(BOT, now, now, text)
+        line = Line(CALL_BOT, now, now, text)
         voice = self.dictation.voice
         with self.lock:
             self.claude_said.append(line)
@@ -979,9 +999,15 @@ class Meeting:
         now = time.time()
         with self.lock:
             self.room_notes.append((now, text))
-            claude = self.claude
-        if claude is not None:
-            claude.hear_room(text, now)
+            claude, call = self.claude, self.call_claude
+        for bot in (claude, call):
+            if bot is not None:
+                bot.hear_room(text, now)
+
+    # The voice server's threads: what the voice tab hears in the call
+    def hear_call(self, pcm):
+        if self.call_claude is not None and not self.ended:
+            self.feed(CALL, pcm, time.time())
 
     # A line for the notes only: not spoken, not posted
     def claude_notes(self, text):
@@ -990,14 +1016,10 @@ class Meeting:
             self.claude_said.append(Line(BOT, now, now, text))
         self.dictation.events.put("meeting")
 
-    # Claude's thread: Takeaways / Proposed brain update / Could do, for the
-    # chat, not for speaking. They're for the team: talking with users, they
-    # stay in the notes and never reach the call's chat.
+    # Claude's thread: Takeaways / Proposed brain update / Could do. Private:
+    # they never reach the call's chat.
     def claudebot_posts(self, label, text):
-        message = f"{label} {text}"
-        self.claude_notes(message)
-        if self.dictation.voice.audience == "Team":
-            self.dictation.voice.post(message)
+        self.claude_notes(f"{label} {text}")
 
     # Claude's thread: it was asked by name to do something. A dismissed
     # ClaudeBot's last look may still ask; it's ignored.
@@ -1069,6 +1091,7 @@ class Dictation:
         self.meeting = None  # set and cleared on the main thread; others take a copy once
         self.voice = Voice()  # Claude's, in the call; only answers while it's invited
         self.voice.on_room = self.room_note
+        self.voice.on_call = self.call_audio
         self.dev_server = DevServer()  # convose-web's, for the voice tab; one per app
         self.notes_window = None  # made the first time it's needed, then reused
         # The worker can't write anything down: waiting for Accessibility, or stopped by an error.
@@ -1434,6 +1457,12 @@ class Dictation:
         meeting = self.meeting
         if meeting is not None:
             meeting.hear_room(text)
+
+    # The voice server's threads: the call's audio, for the meeting running now
+    def call_audio(self, pcm):
+        meeting = self.meeting
+        if meeting is not None:
+            meeting.hear_call(pcm)
 
     # Main thread
     def meeting_notes(self):

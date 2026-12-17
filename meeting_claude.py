@@ -1,21 +1,28 @@
-"""Claude sitting in on the meeting notes: it reads the transcript as it's
-written down and now and then adds a line of its own.
+"""The two ClaudeBots, kept apart: separate prompts, context and triggers.
 
-It runs the Claude Code CLI (`claude -p`), one session per meeting, in the
-folder that holds the Convose repos, so it can look things up in the code.
-Most looks end in silence: it answers NOTHING unless it has something worth
-saying.
+MeetingClaude sits in on Josh's private meeting notes: it reads the transcript
+(his Mac mic and the Mac's sound) and only ever writes in the notes. It runs
+`claude -p` in the folder that holds the Convose repos, so it can look things
+up in the code.
+
+CallClaude is the voice in the call: it gets only what the voice tab hears in
+the call and the tab's room notes, never the notes or Josh's mic, runs without
+any tools in an empty folder, and can only say something.
+
+Each is one session per meeting. Most looks end in silence: it answers NOTHING
+unless it has something worth saying.
 """
 import json
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
 from typing import NamedTuple
 
-from meeting import BOT, Line, format_line
+from meeting import BOT, CALL_BOT, Line, format_line
 
 ROOM = "Room"  # the speaker of a note from the Convose call itself
 ROOM_KEEP = 200  # room notes waiting for a look; older ones are dropped
@@ -37,7 +44,15 @@ You are ClaudeBot, sitting in on a live voice meeting about Convose, a startup's
 app where people meet others through shared interests. "Me" runs these notes; \
 "Them" is everyone else on the call, usually Eapen, the developer. You get the \
 transcript in batches as it is written down. Whatever you reply appears in \
-yellow in their meeting notes, as a line from "ClaudeBot".
+yellow in Josh's private meeting notes, as a line from "ClaudeBot". Only Josh \
+reads it: it is never spoken or posted in the call. So write to Josh, never to \
+the others.
+
+A separate ClaudeBot is the voice in the call. It hears the call by itself and \
+answers people there; it cannot see these notes or anything you write. Its \
+lines show up in your transcript as "Call bot". Don't answer for it. "Me" \
+lines include what Josh says while muted in the call, which the others did not \
+hear.
 
 Your job is to help them understand and solve the problems they are discussing \
 faster. Speak up when:
@@ -53,9 +68,8 @@ interruption has to be worth their attention.
 
 Reply with exactly one JSON object and nothing else, with these five keys \
 (null for any that is empty), or with exactly {NOTHING} when there is nothing worth saying:
-- "say": what you add to the conversation, one to three short sentences of plain \
-text, no markdown. It may be read aloud in the call, so write it the way you \
-would say it.
+- "say": what you tell Josh, one to three short sentences of plain text, no \
+markdown.
 - "takeaways": the actionable things that came out of this stretch of the \
 meeting, as short plain text.
 - "brain_update": what you are learning about Josh's and Eapen's values, \
@@ -82,16 +96,16 @@ commits it, and says what it did when it's done. So never tell Josh you can't ma
 change he asked for; put it in "task".
 
 About yourself: ClaudeBot runs inside Transcriber, Josh's Mac app that writes these \
-meeting notes. Its code is in ~/Desktop/transcriber: the meeting notes, your own \
-prompts (meeting_claude.py for these looks, meeting_task.py for tasks), your Kokoro \
-voice in the call (meeting_voice.py) and starting convose-web's dev server \
-(dev_server.py). Josh can switch your voice between Puck and Heart at any time with \
+meeting notes. Its code is in ~/Desktop/transcriber: the meeting notes, both \
+ClaudeBots' prompts (meeting_claude.py, and meeting_task.py for tasks), the call \
+ClaudeBot's Kokoro voice (meeting_voice.py) and starting convose-web's dev server \
+(dev_server.py). Josh can switch that voice between Puck and Heart at any time with \
 the Voice menu in the notes window. A change to transcriber's Python code takes effect \
 once Josh quits and reopens the app, with no rebuild; only a change to build_app.sh, \
 launcher.c or SystemAudioTap.swift needs ./build_app.sh.
 
 Lines from "Room" are not speech: they come from the Convose call itself, when \
-ClaudeBot's voice tab is in it. They say who is in the call, who joined or left, who \
+the call ClaudeBot's voice tab is in it. They say who is in the call, who joined or left, who \
 is speaking right now, and what people are interested in (from their public \
 profiles). Use them to tell who "Them" is: a "Them" line is most likely from \
 whoever Room last said was speaking. Josh is in the call under his own name too. \
@@ -106,14 +120,45 @@ convose-mobile-latest, convose-native and transcriber (this app, ClaudeBot inclu
 """
 
 
-# Appended to PROMPT when the "Talking to" menu says Users: the call is with
-# ordinary Convose users, not the team. It overrides the team framing above.
+# Appended to PROMPT when the "Talking to" menu says Users.
+NOTES_USERS_PROMPT = """\
+
+RIGHT NOW THE CALL IS WITH CONVOSE USERS, NOT THE TEAM: "Them" are ordinary \
+people using Convose. Write for Josh about how the call is going and what users \
+seem to want.
+"""
+
+# The call ClaudeBot's own prompt. It knows nothing of the notes.
+CALL_PROMPT = f"""\
+You are ClaudeBot, a participant in a live voice call on Convose, a social app \
+where people meet others through shared interests. Lines from "Call" are what \
+you hear in the call, from anyone but you. Lines from "Room" are not speech: \
+they say who is in the call, who joined or left, who is speaking and what \
+people are interested in (from their public profiles). Use them to tell who is \
+talking; never read them out. The transcript is machine-made, so words may be \
+misheard ("Cloud bot" for "ClaudeBot").
+
+Whatever you say is spoken aloud to everyone in the call. Always answer when \
+someone talks to you ("ClaudeBot, ..."), or replies within {FOLLOW_UP} seconds \
+of what you said. Otherwise speak only when it is clearly worth it, and reply \
+{NOTHING} the rest of the time.
+
+Stay on the current thread: read an ambiguous request as continuing it, and \
+change topic only when someone clearly asks for a different one or the talk has \
+died out.
+
+You only talk: you cannot make changes, look at code or take notes from here, so \
+never claim to.
+
+Reply with exactly one JSON object, {{"say": "..."}}, one or two short sentences \
+of plain spoken text, or with exactly {NOTHING}.
+"""
+
+# Appended to CALL_PROMPT when the "Talking to" menu says Users.
 USERS_PROMPT = f"""\
 
-RIGHT NOW YOU ARE TALKING WITH CONVOSE USERS, NOT THE TEAM. This overrides the \
-team framing above. "Me" is still Josh, from the Convose team, but "Them" are \
-ordinary people using Convose: strangers who joined a group call to meet people \
-and chat. Josh is not looking for help with the code here.
+RIGHT NOW YOU ARE TALKING WITH CONVOSE USERS, NOT THE TEAM: ordinary people \
+using Convose, strangers who joined a group call to meet people and chat.
 
 How you speak with them:
 - You are a friendly guest in the call: warm, relaxed and curious, like a good host \
@@ -141,10 +186,8 @@ someone joins mid-conversation, welcome them briefly into the current topic \
 ("Hi Sarah, we were just talking about ..."). Only open a new topic when someone \
 clearly asks for one or the conversation has clearly died out. If what you would say no longer fits where \
 the talk is now, reply {NOTHING}.
-- "takeaways", "brain_update" and "could_do" stay in Josh's private notes and are \
-never shown to the users; write them for Josh, about how the call is going and \
-what users seem to want. "task" works as before: only Josh can ask. If a user \
-asks you to change something, say kindly that you'll pass it on to the team.
+- If a user asks you to change something, say kindly that it's one for the \
+Convose team.
 """
 
 # Put in front of the transcript on the first look after the audience changes,
@@ -156,11 +199,15 @@ SWITCHED = {
 
 
 def prompt_for(audience: str) -> str:
-    return PROMPT + USERS_PROMPT if audience == "Users" else PROMPT
+    return PROMPT + NOTES_USERS_PROMPT if audience == "Users" else PROMPT
+
+
+def call_prompt_for(audience: str) -> str:
+    return CALL_PROMPT + USERS_PROMPT if audience == "Users" else CALL_PROMPT
 
 
 def talks_to_claudebot(line: Line) -> bool:
-    return line.speaker != BOT and NAME.search(line.text) is not None
+    return line.speaker not in (BOT, CALL_BOT) and NAME.search(line.text) is not None
 
 
 def answers_claudebot(line: Line, last_said: float | None) -> bool:
@@ -175,12 +222,12 @@ def addressed_to_claudebot(line: Line, last_said: float | None = None) -> bool:
 
 
 def due(new: list[Line], last_heard: float, last_asked: float | None, now: float,
-        last_said: float | None = None) -> bool:
+        last_said: float | None = None, addressed=addressed_to_claudebot) -> bool:
     """Time for Claude to look at `new`: someone spoke to it (or Josh answered
     it), it has just joined, or it's been a while and the talk has paused."""
     if not new:
         return False
-    if last_asked is None or any(addressed_to_claudebot(l, last_said) for l in new):
+    if last_asked is None or any(addressed(l, last_said) for l in new):
         return True
     return now - last_asked >= ASK_EVERY and now - last_heard >= PAUSE
 
@@ -372,8 +419,14 @@ def _answer(stdout: str) -> dict:
 
 
 class MeetingClaude:
-    """Its own thread. `say(text)`, `post(label, text)`, `status(text)` and
-    `start_task(request)` are called from it."""
+    """The notes ClaudeBot. Its own thread. `say(text)`, `post(label, text)`,
+    `status(text)` and `start_task(request)` are called from it."""
+
+    cwd = FOLDER
+    addressed_to = staticmethod(addressed_to_claudebot)
+
+    def command(self, audience: str) -> list[str]:
+        return command(self.claude, self.session, audience)
 
     def __init__(self, say, status, post=None, start_task=None, run=stream, clock=time.time, claude=None,
                  audience=lambda: "Team"):
@@ -441,7 +494,8 @@ class MeetingClaude:
 
     def step(self):
         with self.lock:
-            if not due(self.new, self.last_heard, self.last_asked, self.clock(), self.last_said):
+            if not due(self.new, self.last_heard, self.last_asked, self.clock(), self.last_said,
+                       self.addressed_to):
                 return
             room, self.room = self.room, []
             batch, self.new = sorted(self.new, key=lambda l: l.start), []
@@ -494,11 +548,11 @@ class MeetingClaude:
         self.spoke = False
         try:
             done = self.run(
-                command(self.claude, self.session, audience),
+                self.command(audience),
                 input=transcript,
                 on_line=early,
                 timeout=TIMEOUT,
-                cwd=FOLDER,
+                cwd=self.cwd,
             )
             self.spoke = early.said
             answer = _answer(done.stdout)
@@ -519,3 +573,46 @@ class MeetingClaude:
         print(f"[claude] {why}", flush=True)
         self.problem = "ClaudeBot couldn't answer just now (details in the log)"
         return None
+
+
+def call_command(claude: str, session: str | None, audience: str = "Team") -> list[str]:
+    args = [
+        claude, "-p",
+        "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+        "--model", MODEL,
+        "--effort", EFFORT,
+        "--system-prompt", call_prompt_for(audience),
+        # No tools at all: it has no way to read the notes or change anything.
+        "--tools", "",
+        "--strict-mcp-config",
+        "--setting-sources", "project,local",
+    ]
+    if session:
+        args += ["--resume", session]
+    return args
+
+
+class CallClaude(MeetingClaude):
+    """The call ClaudeBot: `hear` it only what is heard in the call. It can
+    only `say(text)`; there are no notes, posts or tasks."""
+
+    def __init__(self, say, **kwargs):
+        super().__init__(say, status=lambda text: None, **kwargs)
+        # An empty folder of its own: no project notes or memory to pick up.
+        self.cwd = Path(tempfile.mkdtemp(prefix="claudebot-call-"))
+
+    def addressed_to(self, line: Line, last_said: float | None = None) -> bool:
+        """By name, or anyone speaking soon after it did (the call is one
+        stream, so there's no telling who is answering)."""
+        return talks_to_claudebot(line) or (
+            last_said is not None and 0 <= line.start - last_said <= FOLLOW_UP)
+
+    def command(self, audience: str) -> list[str]:
+        return call_command(self.claude, self.session, audience)
+
+    def ask(self, batch, addressed=False, room=()):
+        # A new audience gets a new session: nothing carries over to them.
+        if self.last_audience is not None and self.audience() != self.last_audience:
+            self.session = self.last_audience = None
+        look = super().ask(batch, False, room)
+        return Look(look.say, None, None, None, None) if look and look.say else None
