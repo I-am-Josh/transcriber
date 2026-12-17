@@ -2698,6 +2698,19 @@ wheels = [
 ]
 
 [[package]]
+name = "silero-vad"
+version = "6.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "packaging" },
+    { name = "torch" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f0/05/a31b79c4a1e4939cb9212b59bb366b1d53715eb0f838163399db6cabc0e3/silero_vad-6.3.tar.gz", hash = "sha256:5f865b6e0dc352a2b8f49626bb5cb58c356d4d17e2dd3557c7c1b285af699a83", size = 25129741, upload-time = "2026-11-23T09:19:48.928Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/45/e4/5b8e7edbd7dd64c56a5f2b6794cef3479a9cf6953cd369386a94e5a45f21/silero_vad-6.3-py3-none-any.whl", hash = "sha256:4ac390372ab796e13051684f3f61bb87e2ee49ed947626285f4d55a19e6a3b90", size = 7169709, upload-time = "2026-11-23T09:19:47.07Z" },
+]
+
+[[package]]
 name = "smart-open"
 version = "10.0.4"
 source = { registry = "https://pypi.org/simple" }
@@ -3123,6 +3136,7 @@ dependencies = [
     { name = "parakeet-mlx" },
     { name = "pyobjc-framework-applicationservices" },
     { name = "pyobjc-framework-cocoa" },
+    { name = "silero-vad" },
     { name = "sounddevice" },
 ]
 
@@ -3140,6 +3154,7 @@ requires-dist = [
     { name = "parakeet-mlx", specifier = ">=0.7.0" },
     { name = "pyobjc-framework-applicationservices", specifier = ">=13.0" },
     { name = "pyobjc-framework-cocoa", specifier = ">=13.0" },
+    { name = "silero-vad", specifier = ">=6.3" },
     { name = "sounddevice", specifier = ">=0.5.6" },
 ]
 

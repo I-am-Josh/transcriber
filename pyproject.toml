@@ -12,6 +12,7 @@ dependencies = [
     "parakeet-mlx>=0.7.0",
     "pyobjc-framework-applicationservices>=13.0",
     "pyobjc-framework-cocoa>=13.0",
+    "silero-vad>=6.3",
     "sounddevice>=0.5.6",
 ]
 

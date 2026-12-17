@@ -86,6 +86,38 @@ class Kokoro:
         return resample_24k_to_16k(pcm).tobytes()
 
 
+class SpeechDetector:
+    """How likely the call audio the tab just sent is someone talking (0 to 1),
+    from Silero VAD: the tab gives way only for speech, not for a cough, a
+    click, hum or fan noise. Called with 16 kHz float32 batches; runs whole
+    512-sample windows, keeps the rest for the next batch, and returns the
+    highest window's chance (None before a whole window)."""
+
+    WINDOW = 512  # samples: what Silero takes at 16 kHz
+
+    def __init__(self, model=None):
+        self.model = model  # window -> probability; Silero, loaded on first use
+        self.rest = np.zeros(0, np.float32)
+        self.lock = threading.Lock()
+
+    def _silero(self):
+        import torch
+        from silero_vad import load_silero_vad
+        torch.set_num_threads(1)
+        silero = load_silero_vad()
+        return lambda window: silero(torch.from_numpy(window), RATE).item()
+
+    def __call__(self, pcm: np.ndarray) -> float | None:
+        with self.lock:
+            if self.model is None:
+                self.model = self._silero()
+            audio = np.concatenate([self.rest, np.asarray(pcm, np.float32)])
+            whole = len(audio) // self.WINDOW * self.WINDOW
+            self.rest = audio[whole:]
+            chances = [self.model(audio[i:i + self.WINDOW]) for i in range(0, whole, self.WINDOW)]
+            return max(chances) if chances else None
+
+
 class Voice:
     def __init__(self, synthesize=None, clock=time.time, settings=SETTINGS):
         self.synthesize = synthesize if synthesize is not None else Kokoro()
@@ -104,6 +136,8 @@ class Voice:
         self.on_room = None
         # Called with the call's audio as the tab hears it (16 kHz float32).
         self.on_call = None
+        # How likely the call audio is speech, sent back to the tab (SpeechDetector).
+        self.detect_speech = SpeechDetector()
         self.loading = False
         self.lock = threading.Lock()
         threading.Thread(target=self.make_speech, daemon=True).start()
@@ -201,22 +235,34 @@ class Voice:
                     return
                 body = self.rfile.read(length)
                 # Handed on before answering, so it is in when the tab hears back.
+                answer = None  # for /hear: {"speech": chance}, when it can tell
                 try:
                     if self.path == "/hear":
+                        pcm = np.frombuffer(body[: len(body) // 2 * 2], np.int16).astype(np.float32) / 32768
                         if voice.on_call is not None:
-                            pcm = np.frombuffer(body[: len(body) // 2 * 2], np.int16)
-                            voice.on_call(pcm.astype(np.float32) / 32768)
+                            voice.on_call(pcm)
+                        try:
+                            chance = voice.detect_speech(pcm)
+                        except Exception as error:
+                            print(f"[voice] speech check failed: {error}", flush=True)
+                            chance = None
+                        if chance is not None:
+                            answer = json.dumps({"speech": round(float(chance), 3)}).encode()
                     else:
                         text = body.decode("utf-8", "replace").strip()
                         if text and voice.on_room is not None:
                             voice.on_room(text)
                 except Exception as error:
                     print(f"[voice] {self.path} failed: {error}", flush=True)
-                self.send_response(204)
+                self.send_response(200 if answer else 204)
                 if origin:
                     self.send_header("Access-Control-Allow-Origin", origin)
-                self.send_header("Content-Length", "0")
+                if answer:
+                    self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(answer or b"")))
                 self.end_headers()
+                if answer:
+                    self.wfile.write(answer)
 
             def log_message(self, *args):
                 pass

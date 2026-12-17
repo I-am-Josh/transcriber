@@ -241,3 +241,59 @@ def test_room_notes_from_other_websites_are_refused(served):
     with pytest.raises(urllib.error.HTTPError):
         send_room("Sarah joined the call.", "https://example.com")
     assert heard == []
+
+
+def send_hear(samples, origin="http://localhost:3001"):
+    body = np.asarray(samples, np.int16).tobytes()
+    request = urllib.request.Request(
+        "http://127.0.0.1:8793/hear", data=body, method="POST",
+        headers={"Origin": origin, "Content-Type": "text/plain;charset=x-user-defined"})
+    return urllib.request.urlopen(request, timeout=5)
+
+
+def test_call_audio_is_answered_with_how_likely_it_is_speech(served):
+    heard = []
+    served.on_call = heard.append
+    served.detect_speech = lambda pcm: 0.875
+    reply = send_hear([1000] * 4000)
+    assert reply.status == 200
+    assert reply.headers["Access-Control-Allow-Origin"] == "http://localhost:3001"
+    assert json.loads(reply.read()) == {"speech": 0.875}
+    assert len(heard) == 1 and len(heard[0]) == 4000
+
+
+def test_call_audio_still_goes_through_when_the_speech_check_fails(served):
+    heard = []
+    served.on_call = heard.append
+
+    def broken(pcm):
+        raise RuntimeError("no model")
+    served.detect_speech = broken
+    assert send_hear([0] * 4000).status == 204
+    assert len(heard) == 1
+
+
+def test_speech_detector_runs_whole_windows_and_carries_the_rest_over():
+    windows = []
+
+    def model(window):
+        windows.append(len(window))
+        return 0.9 if window.max() > 0 else 0.1
+    detector = mv.SpeechDetector(model=model)
+    assert detector(np.zeros(700, np.float32)) == 0.1  # one window, 188 samples left over
+    assert detector(np.ones(400, np.float32)) == 0.9  # 188 + 400: one more window
+    assert windows == [512, 512]
+
+
+def test_speech_detector_reports_none_before_a_whole_window():
+    detector = mv.SpeechDetector(model=lambda window: 1.0)
+    assert detector(np.zeros(100, np.float32)) is None
+
+
+def test_speech_detector_tells_speech_from_noise():
+    """The real Silero model: steady noise and hum are not speech."""
+    detector = mv.SpeechDetector()
+    rng = np.random.default_rng(0)
+    assert detector((rng.standard_normal(8000) * 0.1).astype(np.float32)) < 0.5
+    hum = (0.2 * np.sin(2 * np.pi * 120 * np.arange(8000) / 16000)).astype(np.float32)
+    assert detector(hum) < 0.5
