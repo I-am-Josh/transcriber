@@ -71,8 +71,21 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   Haiku, prompt caching), not the CLI: the call voice needs no tools.
 - Stream the reply sentence by sentence into the voice.
 
-## Open question
+## Decisions
 
-Where should the voice bot run for Convose users: from Josh's Mac through a
-tab in the call (as now), or on a server so it can join any call without
-Josh's Mac? This decides most of the design.
+- **Where it runs (2026-12-18, Claude's call; Josh handed these over):** from
+  Josh's Mac through the bot tab in the call, as now. It already reaches Convose
+  users that way. Build each piece so it could later move to a server (the
+  call ClaudeBot hears only the tab's audio and room notes, nothing Mac-only).
+- **Thinking:** keep the Claude Code CLI (it runs on Josh's plan; there is no
+  API key), but as one long-running session per call (`meeting_claude.Session`),
+  started when ClaudeBot is invited. Measured: a reply's first words 0.7 to 1.1 s
+  after the line arrives, against about 2 s when each look started the CLI.
+
+## Progress log
+
+- 2026-12-18: the tab sends call audio to Transcriber (`/hear`), so the call
+  ClaudeBot hears the call (convose-web 9eb8c6d7d); notes/call split finished.
+- 2026-12-18: persistent session for the call ClaudeBot.
+- Next: give way only for real speech, not noise or a "yeah"; then cut the
+  0.7 s end-of-line pause with a proper end-of-turn check.

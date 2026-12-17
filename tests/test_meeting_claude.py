@@ -495,3 +495,99 @@ def test_prompt_stays_on_the_current_thread():
         assert "Stay on the current thread" in prompt
         assert "ambiguous request as continuing it" in prompt
         assert "clearly asks for a different one" in prompt
+
+
+class FakeProcess:
+    """A `claude -p --input-format stream-json` that answers each message it's sent."""
+
+    def __init__(self, args, answers, **kwargs):
+        import queue
+        self.args, self.answers, self.sent = args, answers, []
+        self.out = queue.Queue()
+        self.stdin = self
+        self.stdout = iter(self.out.get, None)
+        self.killed = False
+
+    def write(self, text):
+        message = json.loads(text)["message"]["content"]
+        self.sent.append(message)
+        answer = self.answers.pop(0)
+        if answer is None:
+            return  # never answers
+        self.out.put(json.dumps({"type": "stream_event", "event": {
+            "type": "content_block_delta", "delta": {"text": answer}}}) + "\n")
+        self.out.put(json.dumps({"type": "result", "result": answer, "session_id": "s9"}) + "\n")
+
+    def flush(self):
+        pass
+
+    def close(self):
+        self.out.put(None)
+
+    def poll(self):
+        return 0 if self.killed else None
+
+    def kill(self):
+        self.killed = True
+        self.out.put(None)
+
+    def wait(self, timeout=None):
+        return 0
+
+
+def session_with(answers):
+    started = []
+
+    def popen(args, **kwargs):
+        started.append(FakeProcess(args, answers))
+        return started[-1]
+    return mc.Session(popen=popen), started
+
+
+def test_session_keeps_one_claude_running_across_looks():
+    run, started = session_with(['{"say": "Hi."}', '{"say": "Pizza."}'])
+    lines = []
+    args = ["claude", "-p", "--model", "sonnet"]
+    first = run(args, input="Call: hi", on_line=lines.append, timeout=5, cwd=None)
+    second = run(args + ["--resume", "s9"], input="Call: food?", on_line=lines.append, timeout=5, cwd=None)
+    assert len(started) == 1
+    assert "--input-format" in started[0].args and "stream-json" in started[0].args
+    assert started[0].sent == ["Call: hi", "Call: food?"]
+    assert mc._answer(first.stdout)["result"] == '{"say": "Hi."}'
+    assert mc._answer(second.stdout)["result"] == '{"say": "Pizza."}'
+    assert any("content_block_delta" in l for l in lines)  # streamed for the early say
+
+
+def test_session_starts_a_new_claude_when_the_prompt_changes():
+    run, started = session_with(["PASS", "PASS"])
+    run(["claude", "--system-prompt", "team"], input="a", on_line=print, timeout=5, cwd=None)
+    run(["claude", "--system-prompt", "users"], input="b", on_line=print, timeout=5, cwd=None)
+    assert len(started) == 2 and started[0].killed
+
+
+def test_session_gives_up_on_a_silent_claude_and_starts_afresh():
+    run, started = session_with([None, "PASS"])
+    with pytest.raises(subprocess.TimeoutExpired):
+        run(["claude"], input="a", on_line=print, timeout=0.1, cwd=None)
+    assert started[0].killed
+    run(["claude"], input="b", on_line=print, timeout=5, cwd=None)
+    assert len(started) == 2
+
+
+def test_session_warm_starts_claude_before_the_first_look():
+    run, started = session_with(["PASS"])
+    run.warm(["claude"], cwd=None)
+    assert len(started) == 1
+    run(["claude"], input="a", on_line=print, timeout=5, cwd=None)
+    assert len(started) == 1
+    run.close()
+    assert started[0].killed
+
+
+def test_call_claudebot_uses_a_session_and_closes_it_on_stop():
+    call = mc.CallClaude(say=lambda text: None, claude="claude")
+    assert isinstance(call.run, mc.Session)
+    closed = []
+    call.run.close = lambda: closed.append(True)
+    call.stop()
+    assert closed == [True]

@@ -394,6 +394,90 @@ def stream(args, input, on_line, timeout, cwd, **kwargs) -> subprocess.Completed
     return subprocess.CompletedProcess(args, process.returncode, "".join(lines), "")
 
 
+class Session:
+    """A `run` for looks that keeps one `claude -p` running between them
+    (--input-format stream-json), so a look doesn't wait for Claude Code to
+    start and load its session: the first words come about a second sooner.
+    A new prompt (the audience changed), a crash or a timeout starts a new one."""
+
+    def __init__(self, popen=subprocess.Popen):
+        self.popen = popen
+        self.process = None
+        self.key = None  # its args without --resume: what it was started with
+        self.lock = threading.Lock()
+
+    @staticmethod
+    def _key(args):
+        args = list(args)
+        if "--resume" in args:
+            i = args.index("--resume")
+            del args[i:i + 2]
+        return args
+
+    def _start(self, args, cwd):
+        key = self._key(args)
+        if self.process is not None and self.process.poll() is None and key == self.key:
+            return self.process
+        self._kill()
+        self.key = key
+        self.process = self.popen([*args, "--input-format", "stream-json"], cwd=cwd, text=True,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, bufsize=1)
+        return self.process
+
+    def _kill(self):
+        if self.process is not None:
+            try:
+                self.process.kill()
+                self.process.wait(timeout=5)
+            except Exception:
+                pass
+        self.process = None
+
+    def warm(self, args, cwd):
+        """Starts Claude Code now, so even the first look is quick."""
+        with self.lock:
+            self._start(args, cwd)
+
+    def close(self):
+        with self.lock:
+            self._kill()
+
+    def __call__(self, args, input, on_line, timeout, cwd, **kwargs) -> subprocess.CompletedProcess:
+        with self.lock:
+            process = self._start(args, cwd)
+            late = threading.Event()
+
+            def give_up():
+                late.set()
+                process.kill()
+
+            timer = threading.Timer(timeout, give_up)
+            timer.start()
+            lines, done = [], False
+            try:
+                process.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": input}}) + "\n")
+                process.stdin.flush()
+                for line in process.stdout:
+                    lines.append(line)
+                    on_line(line)
+                    try:
+                        done = json.loads(line).get("type") == "result"
+                    except (ValueError, AttributeError):
+                        done = False
+                    if done:
+                        break
+            except OSError:
+                pass  # it died: started afresh below
+            finally:
+                timer.cancel()
+            if not done:
+                self._kill()
+                if late.is_set():
+                    raise subprocess.TimeoutExpired(args, timeout)
+            return subprocess.CompletedProcess(args, 0, "".join(lines), "")
+
+
 class EarlySay:
     """Reads the stream and calls `say(text)` as soon as the reply's "say"
     string is complete, without waiting for the rest of the JSON."""
@@ -648,9 +732,23 @@ class CallClaude(MeetingClaude):
     only `say(text)`; there are no notes, posts or tasks."""
 
     def __init__(self, say, **kwargs):
+        # One Claude Code kept running: it replies about a second sooner.
+        kwargs.setdefault("run", Session())
         super().__init__(say, status=lambda text: None, **kwargs)
         # An empty folder of its own: no project notes or memory to pick up.
         self.cwd = Path(tempfile.mkdtemp(prefix="claudebot-call-"))
+
+    def start(self):
+        super().start()
+        if self.claude is not None and isinstance(self.run, Session):
+            threading.Thread(target=self.run.warm, args=(self.command(self.audience()), self.cwd),
+                             daemon=True).start()
+
+    def stop(self):
+        super().stop()
+        close = getattr(self.run, "close", None)
+        if close is not None:
+            close()
 
     def addressed_to(self, line: Line, last_said: float | None = None) -> bool:
         """By name, or anyone speaking soon after it did (the call is one
