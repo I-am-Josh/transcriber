@@ -20,7 +20,7 @@ import threading
 import traceback
 from pathlib import Path
 
-from claude_tasks import run_process
+from claude_tasks import login_env, run_process
 from meeting_claude import FOLDER, MODEL, find_claude
 
 TIMEOUT = 900  # seconds
@@ -228,7 +228,8 @@ class TaskRunner:
 
     def _run(self, request: str, transcript: str, settings: Path, task_id: str | None = None) -> str:
         print(f"[task] starting: {request}", flush=True)
-        kwargs = {}
+        # Opened from Finder the app has macOS's bare PATH, without uv or npm for the tests.
+        kwargs = {"env": login_env()}
         if task_id is not None:
             kwargs["on_start"] = lambda process: self.board.attach(task_id, process)
         try:

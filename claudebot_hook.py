@@ -5,7 +5,9 @@ Checks Edit, Write and NotebookEdit calls with claudebot_guard. Every Bash comma
 checks (`npm test`, `CI=true npm test`, `npm run lint` without --fix, `npx tsc --noEmit`, `uv run pytest`),
 joined with && or ;. Anything else is refused, and git adds and commits are checked with
 claudebot_guard, which never lets them change ClaudeBot's own guard files in transcriber
-(claudebot_guard.py, claudebot_hook.py, meeting_task.py). Prints a deny decision, or nothing to allow. Remembers per
+(claudebot_guard.py, claudebot_hook.py, meeting_task.py). Prints a deny decision; for a Bash
+command it has checked, an allow decision, since Claude Code otherwise asks before `cd <repo> && git`
+and a task has nobody to ask; for an edit it lets through, nothing (the permission mode allows it). Remembers per
 session which repos it has checkpointed and which files it created in
 ~/.claudebot/<session_id>.json. Fails closed: whatever goes wrong denies the call.
 """
@@ -159,6 +161,14 @@ def deny(reason: str) -> str:
     }})
 
 
+def allow() -> str:
+    return json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "allow",
+        "permissionDecisionReason": "ClaudeBot guard: a checked git or test command",
+    }})
+
+
 def _decide(event: dict, state: dict, now: float, home: Path) -> tuple[bool, str]:
     tool = event.get("tool_name", "")
     tool_input = event.get("tool_input") or {}
@@ -186,7 +196,8 @@ def _decide(event: dict, state: dict, now: float, home: Path) -> tuple[bool, str
 
 
 def main(stdin_text: str, home: Path | None = None, now: float | None = None) -> str:
-    """The hook's stdout: a deny decision, or "" to let the call through."""
+    """The hook's stdout: a deny decision, an allow decision for a checked Bash command,
+    or "" to leave an allowed edit to the permission mode."""
     try:
         event = json.loads(stdin_text)
         home = home or Path.home()
@@ -195,7 +206,9 @@ def main(stdin_text: str, home: Path | None = None, now: float | None = None) ->
         allowed, reason = _decide(event, state, time.time() if now is None else now, home)
         state_file.parent.mkdir(parents=True, exist_ok=True)
         state_file.write_text(json.dumps(state))
-        return "" if allowed else deny(reason)
+        if not allowed:
+            return deny(reason)
+        return allow() if event.get("tool_name") == "Bash" else ""
     except Exception as error:  # a crashing hook would let the call through
         return deny(f"the check failed ({error!r})")
 

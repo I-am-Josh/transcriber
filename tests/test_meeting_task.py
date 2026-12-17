@@ -98,6 +98,15 @@ def test_runs_in_desktop_with_a_15_minute_limit(fake_run, calls):
     assert calls[0]["kwargs"]["timeout"] == 900
 
 
+def test_runs_with_the_terminals_path_so_uv_and_npm_are_found(fake_run, calls, monkeypatch):
+    """Opened from Finder the app has macOS's bare PATH, without uv or npm."""
+    monkeypatch.setattr(mt, "login_env", lambda: {"PATH": "/opt/homebrew/bin:/usr/bin"})
+    r = runner([], fake_run)
+    r.start("x", "")
+    r.join()
+    assert calls[0]["kwargs"]["env"]["PATH"] == "/opt/homebrew/bin:/usr/bin"
+
+
 def test_prompt_has_request_recent_transcript_and_rules(fake_run, calls):
     transcript = "\n".join(f"line {i}" for i in range(100))
     r = runner([], fake_run)

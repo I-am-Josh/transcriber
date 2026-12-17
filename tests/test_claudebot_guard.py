@@ -247,6 +247,24 @@ def test_hook_lets_the_repos_checks_through(tmp_path, home, command):
     repo = make_repo(tmp_path / "r", "main")  # on main and busy, but checks don't change files
     touch(guard.project_folder(repo, home) / "s.jsonl", mtime=NOW)
     event = hook_input(repo, "Bash", command=command.replace("{repo}", str(repo)))
+    assert hook_decision(claudebot_hook.main(event, home=home, now=NOW)) == "allow"
+
+
+def hook_decision(out):
+    return json.loads(out)["hookSpecificOutput"]["permissionDecision"] if out else None
+
+
+def test_hook_approves_a_checked_cd_and_git_command(repo, home):
+    """Claude Code asks before `cd <repo> && git ...`, and a task has nobody to ask,
+    so the hook approves the commands it has checked itself."""
+    event = hook_input(repo.parent, "Bash", command=f"cd {repo} && git status --short")
+    out = json.loads(claudebot_hook.main(event, home=home, now=NOW))["hookSpecificOutput"]
+    assert out["hookEventName"] == "PreToolUse"
+    assert out["permissionDecision"] == "allow"
+
+
+def test_hook_leaves_file_edits_to_the_permission_mode(repo, home):
+    event = hook_input(repo.parent, "Edit", file_path=str(repo / "b.txt"))
     assert claudebot_hook.main(event, home=home, now=NOW) == ""
 
 
@@ -298,7 +316,7 @@ def test_outside_a_repo_only_new_files_are_allowed(tmp_path, home):
 def bash(repo, home, command, cwd=None):
     """The hook's decision for a Bash command: True when allowed."""
     out = claudebot_hook.main(hook_input(cwd or repo, "Bash", command=command), home=home, now=NOW)
-    return out == ""
+    return hook_decision(out) == "allow"
 
 
 COMMIT_WITH_HEREDOC = """git add a.txt && git commit -m "$(cat <<'EOF'
