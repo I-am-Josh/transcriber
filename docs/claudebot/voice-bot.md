@@ -87,5 +87,11 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-18: the tab sends call audio to Transcriber (`/hear`), so the call
   ClaudeBot hears the call (convose-web 9eb8c6d7d); notes/call split finished.
 - 2026-12-18: persistent session for the call ClaudeBot.
-- Next: give way only for real speech, not noise or a "yeah"; then cut the
-  0.7 s end-of-line pause with a proper end-of-turn check.
+- 2026-12-18: gives way only for speech: Transcriber runs Silero VAD on the
+  call audio and answers each /hear with the chance it was speech; the tab
+  pauses only when it is both loud enough and speech (transcriber 85765fb,
+  convose-web 7ee4cd008). A "yeah" still needs 0.7 s to stop it.
+- Next: an end-of-turn check (Smart Turn) so it can answer sooner than the
+  0.7 s pause when a turn is clearly over, and wait through mid-sentence
+  pauses; then start speaking on the first sentence; then check it live in
+  the Convose Team Private Group and log real reply gaps.
