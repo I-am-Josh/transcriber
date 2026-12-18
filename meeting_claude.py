@@ -638,9 +638,7 @@ class MeetingClaude:
     def step(self):
         with self.lock:
             # After a dropped reply, look again at once: a question may still be open.
-            if not (self.dropped and self.new) and not due(
-                    self.new, self.last_heard, self.last_asked, self.clock(), self.last_said,
-                    self.addressed_to):
+            if not (self.dropped and self.new) and not self.is_due():
                 return
             room, self.room = self.room, []
             batch, self.new = sorted(self.new, key=lambda l: l.start), []
@@ -677,6 +675,11 @@ class MeetingClaude:
             if look.task:
                 self.start_task(look.task)
         self.status(self.problem or "listening")
+
+    def is_due(self) -> bool:
+        """Under the lock."""
+        return due(self.new, self.last_heard, self.last_asked, self.clock(), self.last_said,
+                   self.addressed_to)
 
     def on_dropped(self):
         """A reply was left out, unheard."""
@@ -825,6 +828,23 @@ class CallClaude(MeetingClaude):
         """They're still talking to it: what they say next is still for it,
         though the reply was never heard (else a long pause left it silent)."""
         self.last_said = self.clock()
+
+    def is_due(self) -> bool:
+        """Not for what was said before its last reply went out, unless by
+        name: that was the rest of what it just answered ("…TV series?" then
+        "Why do you think that is?") and a second reply to it is the same
+        answer again. It goes along with the next look."""
+        if self.last_said is not None and not any(
+                l.start >= self.last_said or talks_to_claudebot(l) for l in self.new):
+            return False
+        return super().is_due()
+
+    def cut_off(self):
+        """The tab gave its line up: someone talked over it. What they said
+        is answered next, like after a reply that was never said."""
+        with self.lock:
+            self.dropped = True
+        self.wake.set()
 
     def ask(self, batch, addressed=False, room=()):
         """While a reply to someone talking to it is slow to come, it says a

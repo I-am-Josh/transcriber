@@ -207,3 +207,4 @@ class CallBot:
             with self.lock:
                 self.speaking_until = min(self.speaking_until, now)
             self.on_said(Line(CALL_BOT, now, now, "(cut off)"))
+            self.claude.cut_off()

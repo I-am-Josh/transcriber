@@ -749,3 +749,39 @@ def test_a_yeah_meanwhile_does_not_leave_a_reply_out():
     call.hear([Line("Call", 999, 1000, "ClaudeBot, can you hear me?")])
     call.step()
     assert said == ["Sure."]
+
+
+def test_call_claudebot_does_not_answer_again_what_was_said_before_its_reply_went_out():
+    # "…towards TV series?" answered; "Why do you think that is?", said as the
+    # answer was made, was answered again: the same answer twice.
+    said, calls = [], []
+    clock = Clock()
+    look = '{"say": "Series give you room to follow characters."}'
+    call = mc.CallClaude(say=said.append, claude="claude", run=fake_claude([look, look, look], calls),
+                         clock=clock)
+    call.hear_room("People in this call with you right now: Josh.")
+    call.hear([Line("Call", 990, 999, "Is there a shift from movies towards TV series?")])
+    call.step()
+    assert len(said) == 1 and call.last_said == 1000.0
+    call.hear([Line("Call", 999.5, 1003, "Why do you think that is?")])
+    clock.now = 1004
+    call.step()
+    assert len(said) == 1 and len(calls) == 1  # no second look for it
+    call.hear([Line("Call", 1006, 1008, "Hmm, maybe it's the time it takes.")])
+    clock.now = 1009
+    call.step()  # something said after it: answered, the earlier line along with it
+    assert len(said) == 2 and "Why do you think that is?" in calls[-1][1]
+
+
+def test_call_claudebot_answers_what_was_said_over_a_line_that_was_cut_off():
+    said = []
+    clock = Clock()
+    look = '{"say": "Fair enough."}'
+    call = mc.CallClaude(say=said.append, claude="claude", run=fake_claude([look, look], []), clock=clock)
+    call.hear([Line("Call", 990, 999, "ClaudeBot, suggest a topic.")])
+    call.step()
+    call.hear([Line("Call", 999.5, 1002, "Actually never mind that one.")])
+    call.cut_off()
+    clock.now = 1003
+    call.step()
+    assert len(said) == 2

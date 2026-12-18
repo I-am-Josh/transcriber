@@ -20,6 +20,9 @@ class FakeClaude:
     def start(self):
         self.started = True
 
+    def cut_off(self):
+        self.was_cut_off = True
+
     def stop(self):
         self.stopped = True
 
