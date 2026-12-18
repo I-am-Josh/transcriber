@@ -776,3 +776,23 @@ def test_meeting_notes_start_without_claudebot_until_it_is_invited(monkeypatch):
     finally:
         dictation.meeting.raw.put(None)
         dictation.meeting.thread.join(timeout=2)
+
+
+def test_a_restart_drops_running_meeting_notes_without_asking(monkeypatch, tmp_path):
+    flag = tmp_path / "restarting"
+    monkeypatch.setattr(dictate, "RESTART_FLAG", flag)
+    monkeypatch.setattr(dictate, "MeetingWindow", lambda *args, **kwargs: FakeWindow())
+    monkeypatch.setattr(dictate.SystemAudio, "start", lambda self: None)
+    dictation = dictate.Dictation(overlay=None, menu=FakeMenu())
+    stops = []
+    dictation.dev_server.stop = lambda wait=False: stops.append(wait)
+    dictation.meeting_notes()
+    meeting = dictation.meeting
+    flag.touch()
+    try:
+        assert dictation.should_quit() == dictate.AppKit.NSTerminateNow
+        assert dictation.meeting is None and not flag.exists()
+        assert stops == []  # the dev server stays up for the bot tab
+    finally:
+        meeting.raw.put(None)
+        meeting.thread.join(timeout=2)

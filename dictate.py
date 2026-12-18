@@ -80,6 +80,8 @@ SILENT_OTHER_SIDE = (
     "in System Settings → Privacy & Security → Screen & System Audio Recording."
 )
 LOADING_MODEL = "Loading the model…"
+# restart.sh makes this just before it quits Transcriber (see should_quit).
+RESTART_FLAG = pathlib.Path.home() / ".transcriber-restarting"
 ROOM_HEARD = 50  # room notes kept for a call ClaudeBot added later
 FINISHING = "Finishing…"
 FLUSH = "flush"  # in Meeting.raw: end both sides' lines now, the window is closing
@@ -1623,6 +1625,14 @@ class Dictation:
         """Quitting during a meeting asks about its notes first."""
         if self.call_bot is not None:
             self.call_bot.stop()
+        if RESTART_FLAG.exists():
+            # restart.sh: back in a moment. Running notes are dropped without
+            # asking (the call log still has their lines), and the dev server
+            # stays up for the bot tab.
+            RESTART_FLAG.unlink(missing_ok=True)
+            if self.meeting is not None:
+                self.end_meeting()
+            return AppKit.NSTerminateNow
         if self.meeting is None:
             self.dev_server.stop(wait=True)
             return AppKit.NSTerminateNow
