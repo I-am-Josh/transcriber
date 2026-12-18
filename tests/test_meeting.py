@@ -2,7 +2,7 @@ from datetime import datetime
 
 import numpy as np
 
-from meeting import BOT, is_claude_voice
+from meeting import BOT, CALL_BOT, is_claude_voice
 from meeting import (SILENCE_WARN_SECONDS, Line, SilenceWatch, Transcript, default_file_name,
                      format_line, is_echo)
 
@@ -223,3 +223,13 @@ def test_a_reply_to_claude_is_not_its_voice():
 
 def test_the_same_words_much_later_are_not_its_voice():
     assert not is_claude_voice(them("Check the bot tabs console when Covo cuts out.", T0 + 600, T0 + 603), [SAID])
+
+
+def test_a_short_claude_line_coming_back_garbled_is_its_voice():
+    from meeting import is_claude_voice
+    said = [Line(CALL_BOT, 100, 100, "Hmmmmmmm.")]
+    assert is_claude_voice(Line("Them", 100.5, 102, "Itch mm mm mm mm mm."), said)
+    assert is_claude_voice(Line("Them", 101, 101.5, "Hum."), [Line(CALL_BOT, 100, 100, "Hum.")])
+    assert not is_claude_voice(Line("Them", 110, 112, "What do you mean?"), said)  # later: a reply
+    go_on = [Line(CALL_BOT, 100, 100, "Go on.")]
+    assert not is_claude_voice(Line("Them", 101, 105, "so the thing I wanted to ask was this"), go_on)

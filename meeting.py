@@ -56,12 +56,21 @@ def is_echo(me: Line, *them: Line) -> bool:
 # for it when it starts within this long of Claude's line being written...
 CLAUDE_VOICE_WITHIN = 120  # seconds: the voice waits for a quiet moment, then takes a while to say
 CLAUDE_VOICE_MATCH = 0.7  # ...and this share of its words are in that line
+SHORT_SAID = 2  # words: a Claude line this short...
+SHORT_SAID_WITHIN = 2.5  # ...takes a short line starting within these seconds of it
+SHORT_ECHO = 6  # words: longer is someone talking (after its "Go on.", say)
 
 
 def is_claude_voice(line: Line, spoken: list[Line]) -> bool:
     """True if `line` looks like one of the `spoken` Claude lines (or part of
     one: a long line is heard in pieces) coming back from the call."""
     words = _words(line.text)
+    for said in spoken:
+        # A line of a word or two ("Hum.") comes back garbled ("Itch mm mm"):
+        # anything heard while it was being said is taken for it.
+        if len(words) <= SHORT_ECHO and len(_words(said.text)) <= SHORT_SAID and (
+                said.start - ECHO_SLACK <= line.start <= said.start + SHORT_SAID_WITHIN):
+            return True
     if len(words) < ECHO_MIN_WORDS:
         return False
     for said in spoken:
