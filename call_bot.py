@@ -20,6 +20,9 @@ from speech import Segmenter
 
 CALL_GAP = 2  # seconds without call audio that end its line (the tab sends none when alone)
 GAP_EVERY = 0.5  # seconds between checks for that
+# Seconds someone must have been talking for a reply to them to be left out:
+# a "yeah" or "mm" while it gets ready isn't them carrying on.
+TALKING_AGAIN = 1.5
 
 
 class CallBot:
@@ -36,7 +39,7 @@ class CallBot:
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.claude = claude(say=self.say, audience=lambda: self.audience,
-                             talking=lambda: self.segmenter.talking)
+                             talking=self.talking)
 
     def start(self):
         self.claude.start()
@@ -70,6 +73,11 @@ class CallBot:
             self.lines.extend(cut)
         if cut:
             self.wake()
+
+    def talking(self):
+        """Someone in the call has been talking for a while, right now."""
+        since = self.segmenter.open_since
+        return since is not None and self.segmenter.now - since >= TALKING_AGAIN
 
     def hear_room(self, text, at=None):
         self.claude.hear_room(text, at)

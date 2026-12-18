@@ -119,4 +119,13 @@ def test_its_claudebot_knows_when_someone_in_the_call_is_talking():
     bot = make()[0]
     assert not bot.claude.talking()
     bot.segmenter.talking = True
+    bot.segmenter.now = 100.0
+    bot.segmenter.start_index = bot.segmenter.fed - 16000 * 2  # two seconds in
     assert bot.claude.talking()
+
+
+def test_a_short_sound_is_not_someone_talking_again():
+    bot = make()[0]
+    bot.segmenter.talking = True
+    bot.segmenter.start_index = bot.segmenter.fed  # it has only just begun
+    assert not bot.claude.talking()

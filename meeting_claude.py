@@ -44,6 +44,8 @@ FOLLOW_UP = 30  # seconds after ClaudeBot speaks in which Josh's next words are 
 TIMEOUT = 240  # a look that takes longer is too late to help
 NOTHING = "PASS"
 # Said while a slow reply to it is made. Words: Kokoro makes "Hmm" and "Mm" sound robotic.
+# The tab's room note naming who's in the call (convose-web src/bot/roomContext.js).
+PEOPLE = re.compile(r"People in this call with you right now: ([^.]*)\.")
 THINKING = ("Let me think.", "One sec.", "Let me see.")
 THINKING_AFTER = 1.2  # seconds a reply to someone talking to it may take before one is said
 THINKING_GAP = 15  # seconds; no second one sooner
@@ -662,6 +664,7 @@ class MeetingClaude:
             self.withheld = None
         if self.withheld:
             print(f"[claude] dropped, the talk moved on: {self.withheld!r}", flush=True)
+            self.on_dropped()
         self.dropped = self.withheld is not None
         if look:
             for label, text in (
@@ -674,6 +677,9 @@ class MeetingClaude:
             if look.task:
                 self.start_task(look.task)
         self.status(self.problem or "listening")
+
+    def on_dropped(self):
+        """A reply was left out, unheard."""
 
     def outdated(self, batch) -> bool:
         """A reply to `batch` would now come too late to fit. Never twice in a
@@ -776,6 +782,7 @@ class CallClaude(MeetingClaude):
         # An empty folder of its own: no project notes or memory to pick up.
         self.cwd = Path(tempfile.mkdtemp(prefix="claudebot-call-"))
         self.looks = 0  # in this session
+        self.alone_with = False  # one person in the call besides it: all they say is to it
         self.thinking_said = 0  # how many "Let me think"s, to vary them
         self.thinking_at = float("-inf")  # when the last one was said
         self.recent = collections.deque(maxlen=FRESH_KEEP)  # the call's latest lines, its own included
@@ -799,11 +806,25 @@ class CallClaude(MeetingClaude):
         in a row ("Great, so..."). Such lines go along with the next look."""
         if talks_to_claudebot(line):
             return True
+        if self.alone_with and not only_filler(line.text):
+            return True  # just the two of them: it's a conversation
         return (last_said is not None and 0 <= line.start - last_said <= FOLLOW_UP
                 and not only_filler(line.text))
 
     def command(self, audience: str) -> list[str]:
         return call_command(self.claude, self.session, audience)
+
+    def hear_room(self, text: str, at: float | None = None):
+        people = PEOPLE.match(text)
+        if people:
+            names = [n for n in re.split(r",\s*|\s+and\s+", people.group(1).strip().rstrip(".")) if n]
+            self.alone_with = len(names) == 1
+        super().hear_room(text, at)
+
+    def on_dropped(self):
+        """They're still talking to it: what they say next is still for it,
+        though the reply was never heard (else a long pause left it silent)."""
+        self.last_said = self.clock()
 
     def ask(self, batch, addressed=False, room=()):
         """While a reply to someone talking to it is slow to come, it says a

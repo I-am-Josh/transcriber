@@ -693,3 +693,25 @@ def test_no_let_me_think_once_the_reply_has_started(monkeypatch):
 def test_users_prompt_fits_how_many_are_in_the_call():
     assert "With one person and you" in mc.USERS_PROMPT
     assert "interests they share" in mc.USERS_PROMPT
+
+
+def test_one_to_one_every_line_is_for_the_call_claudebot():
+    call = mc.CallClaude(say=lambda text: None, claude="claude", run=fake_claude([], []), clock=Clock())
+    line = Line("Call", 990, 991, "Are you there?")
+    assert not call.addressed_to(line, last_said=None)
+    call.hear_room("People in this call with you right now: Josh.", 980)
+    assert call.addressed_to(line, last_said=None)
+    assert not call.addressed_to(Line("Call", 990, 991, "Yeah."), last_said=None)
+    call.hear_room("People in this call with you right now: Josh and Sarah.", 985)
+    assert not call.addressed_to(line, last_said=None)
+
+
+def test_after_a_dropped_reply_the_next_lines_still_count_as_answers():
+    said = []
+    talking = [True]
+    call = mc.CallClaude(say=said.append, claude="claude",
+                         run=fake_claude(['{"say": "Here is a topic."}'], []),
+                         clock=Clock(), talking=lambda: talking[0])
+    call.hear([Line("Call", 999, 1000, "ClaudeBot, suggest a topic")])
+    call.step()
+    assert said == [] and call.addressed_to(Line("Call", 1000.5, 1001, "Are you there?"), call.last_said)
