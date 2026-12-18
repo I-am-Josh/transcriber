@@ -116,3 +116,9 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   "Mm" / "Mm-hmm" sound robotic: fillers are words now ("Let me think.", "Go
   on."), never once its reply has started, at most one per 15 s. Users prompt:
   lead one-to-one, connect people through shared interests in groups.
+- 2026-12-18 20:13 call: silences of 15-75 s. A reply left out because of an
+  "Mm." and then a PASS, after which "Are you there?" was outside the 30 s
+  follow-up window. Now: left out only when someone has talked 1.5 s, the
+  window reopens after a left-out reply, and one-to-one every line is for it.
+  Kokoro's lone "hum" ends cleanly in the audio (checked); the glitch is how
+  the model says the bare word, so fillers stay words.
