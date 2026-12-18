@@ -130,3 +130,15 @@ def test_a_short_sound_is_not_someone_talking_again():
     bot.segmenter.talking = True
     bot.segmenter.start_index = bot.segmenter.fed  # it has only just begun
     assert not bot.claude.talking()
+
+
+def test_its_own_voice_coming_back_is_not_answered():
+    bot, _, _ = make()
+    bot.clock = lambda: 100.0
+    bot.played("Let's play Twenty Questions. Ready?", 7.0)
+    utterance = Line(CALL, 106.5, 107.2, "")
+    bot.write_down(utterance, "Second.")
+    assert bot.claude.heard == []
+    bot.write_down(Line(CALL, 106, 109, ""), "Wait, can we play something else instead?")
+    bot.write_down(Line(CALL, 110, 110.5, ""), "Ready.")
+    assert [l.text for l in bot.claude.heard] == ["Wait, can we play something else instead?", "Ready."]

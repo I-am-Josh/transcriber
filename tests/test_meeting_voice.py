@@ -339,7 +339,7 @@ def test_a_reloaded_tabs_open_request_does_not_take_the_next_line(served, monkey
 
 def test_the_tab_saying_a_line_started_playing_is_passed_on(served):
     played = []
-    served.on_played = played.append
+    served.on_played = lambda text, seconds: played.append(text)
     request = urllib.request.Request(
         "http://127.0.0.1:8793/log", data="[bot] line 7 playing: Hi Josh, how are you?".encode(),
         method="POST", headers={"Origin": "http://localhost:3001", "Content-Type": "text/plain;charset=UTF-8"})

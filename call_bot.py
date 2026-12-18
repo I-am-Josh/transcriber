@@ -23,6 +23,10 @@ GAP_EVERY = 0.5  # seconds between checks for that
 # Seconds someone must have been talking for a reply to them to be left out:
 # a "yeah" or "mm" while it gets ready isn't them carrying on.
 TALKING_AGAIN = 1.5
+# A line of this many words or fewer, starting before its own line ended (or
+# this many seconds after), is taken for its voice coming back.
+ECHO_WORDS = 3
+ECHO_AFTER = 1.0
 
 
 class CallBot:
@@ -36,6 +40,7 @@ class CallBot:
         self.clock = clock
         self.segmenter = Segmenter(CALL)
         self.lines = collections.deque()  # Utterances cut, not yet transcribed
+        self.speaking_until = 0.0  # when the line it's playing ends
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.claude = claude(say=self.say, audience=lambda: self.audience,
@@ -92,9 +97,22 @@ class CallBot:
             return self.lines.popleft() if self.lines else None
 
     def write_down(self, utterance, text):
+        if utterance is not None and text and self.own_voice(utterance, text):
+            print(f"[call] left out, its own voice coming back: {text!r}", flush=True)
+            call_log.write("call", "Call (its own voice?)", text, utterance.start)
+            return
         if utterance is not None and text and not self.stopped.is_set():
             call_log.write("call", utterance.speaker, text, utterance.start)
             self.claude.hear([Line(utterance.speaker, utterance.start, utterance.end, text)])
+
+    def own_voice(self, utterance, text):
+        """A few words heard while it was playing, or just after: its voice
+        coming back through someone's mic ("Second." as it said "Ready?"),
+        which it would answer. Longer is someone really talking over it."""
+        with self.lock:
+            until = self.speaking_until
+        return (len(text.split()) <= ECHO_WORDS
+                and utterance.start <= until + ECHO_AFTER)
 
     # The call ClaudeBot's thread
     def say(self, text):
@@ -104,9 +122,11 @@ class CallBot:
     # The voice server's threads: the tab has started playing one of its lines.
     # Written down now, when it's heard, not when it was made: a reply can wait
     # for a quiet moment, or be replaced by a newer one and never be heard.
-    def played(self, text):
+    def played(self, text, seconds=0.0):
         if self.stopped.is_set():
             return
         now = self.clock()
+        with self.lock:
+            self.speaking_until = max(self.speaking_until, now + seconds)
         call_log.write("call", CALL_BOT, text, now)
         self.on_said(Line(CALL_BOT, now, now, text))

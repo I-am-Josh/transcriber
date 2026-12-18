@@ -122,3 +122,9 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   window reopens after a left-out reply, and one-to-one every line is for it.
   Kokoro's lone "hum" ends cleanly in the audio (checked); the glitch is how
   the model says the bare word, so fillers stay words.
+- 2026-12-18 20:50 call: two replies back to back ("Let's play Twenty
+  Questions… Ready?" then "Great, Josh, I'm thinking of…"). The call heard
+  "Second." as the first ended, and Josh's mic heard nothing: its own voice
+  coming back through his call tab's mic, which it answered (one-to-one, every
+  line is for it). Now a line of 3 words or fewer starting while it plays, or
+  within 1 s after, is left out ("Call (its own voice?)" in the call log).

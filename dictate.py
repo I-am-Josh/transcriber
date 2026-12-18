@@ -1463,10 +1463,10 @@ class Dictation:
             self.tasks_window.set_call(audience)
 
     # The voice server's threads: the tab started playing one of its lines
-    def call_played(self, text):
+    def call_played(self, text, seconds=0.0):
         bot = self.call_bot
         if bot is not None:
-            bot.played(text)
+            bot.played(text, seconds)
 
     # The call ClaudeBot's thread: what it said goes in the meeting notes too
     def call_bot_said(self, line):
