@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 from typing import NamedTuple
 
+import call_log
 from meeting import BOT, CALL_BOT, Line, format_line
 
 ROOM = "Room"  # the speaker of a note from the Convose call itself
@@ -828,6 +829,7 @@ class CallClaude(MeetingClaude):
         """They're still talking to it: what they say next is still for it,
         though the reply was never heard (else a long pause left it silent)."""
         self.last_said = self.clock()
+        call_log.write("call", f"{CALL_BOT} (thinking)", f"left out, the talk moved on: {self.withheld}")
 
     def is_due(self) -> bool:
         """Not for what was said before its last reply went out, unless by
@@ -895,7 +897,12 @@ class CallClaude(MeetingClaude):
             self.preface = "\n".join([FRESH, *self.recent])
         self.looks += 1
         self.recent.extend(format_line(l) for l in sorted(batch, key=lambda l: l.start))
+        started = self.clock()
         look = super().ask(batch, False, room)
+        # Every look in the call log, so a silence or a reply can be traced.
+        call_log.write("call", f"{CALL_BOT} (thinking)",
+                       f"looked at {len(batch)} line(s) in {self.clock() - started:.1f}s: "
+                       + (f"say {look.say!r}" if look and look.say else "nothing to say"))
         if look and look.say:
             self.recent.append(f"ClaudeBot (you): {look.say}")
         return Look(look.say, None, None, None, None) if look and look.say else None

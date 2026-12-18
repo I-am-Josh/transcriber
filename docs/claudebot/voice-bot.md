@@ -140,3 +140,11 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   pause, and short bursts never added up. Now 1.5 s (convose-web
   claudeYield abandonTalkMs). Pauses, carry-ons and cut-offs go in the call
   log, and a line given up is marked "(cut off)" in the notes.
+- 2026-12-18 (McDonald's): noise kept the call's line open for 20 s and the
+  tab waiting for a quiet that never came. Lines now end when Silero hears no
+  speech for 0.8 s, and the tab's gate waits for quiet in speech, not level.
+  It also answered one question twice: "…TV series?" then "Why do you think
+  that is?" said while the answer was made. Lines said before its reply went
+  out no longer start a look (unless by name, or the reply was cut off). Each
+  look and dropped reply is in the call log as "Call bot (thinking)".
+  Still open: people's voices around the caller cut it off ("This is six").
