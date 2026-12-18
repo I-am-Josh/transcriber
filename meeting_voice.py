@@ -300,6 +300,10 @@ class Voice:
                 break
             if self.fresh(item):
                 body = json.dumps({key: item[key] for key in ("id", "kind", "text", "pcm")}).encode()
+                print(f"[voice] line {item['id']} handed to the tab", flush=True)
+            else:
+                print(f"[voice] line {item['id']} dropped, too old or ClaudeBot left: "
+                      f"{item['text'][:60]!r}", flush=True)
         self.last_asked = self.clock()
         return body
 
