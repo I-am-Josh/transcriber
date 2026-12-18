@@ -1,0 +1,9 @@
+import pytest
+
+import call_log
+
+
+@pytest.fixture(autouse=True)
+def private_call_log(tmp_path, monkeypatch):
+    """Tests never write into the real call log."""
+    monkeypatch.setattr(call_log, "FOLDER", tmp_path / "calls")

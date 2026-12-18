@@ -33,6 +33,7 @@ from PyObjCTools import AppHelper
 
 from meeting import BOT, Line, format_line, SilenceWatch, Transcript, default_file_name, is_claude_voice
 import bg_jobs
+import call_log
 from claude_tasks import Tasks, resume_command
 from dev_server import STARTING as DEV_STARTING, DevServer
 from call_bot import CallBot
@@ -818,10 +819,12 @@ class Meeting:
                 line = Line(utterance.speaker, utterance.start, utterance.end, text)
                 if text and not is_claude_voice(line, self.claude_spoken):
                     self.transcript.add(line)
+                    call_log.write("notes", line.speaker, text, line.start)
                 self.pending -= 1
             # Here, like every other line, so the window's indices stay in step.
             for line in self.claude_said:
                 self.transcript.add(line)
+                call_log.write("notes", line.speaker, line.text, line.start)
             self.claude_said = []
             self.take_waiting()
             # Held Me lines wait for Them lines still being spoken, and for
@@ -1608,6 +1611,7 @@ def main():
     app.setDelegate_(delegate)
     app.setMainMenu_(build_main_menu(menu_bar.actions))
     dictation.start_tasks()
+    call_log.prune()
     threading.Thread(target=dictation.run, daemon=True).start()
 
     mic = Microphone(dictation.on_audio)

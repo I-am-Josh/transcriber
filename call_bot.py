@@ -12,6 +12,8 @@ import collections
 import threading
 import time
 
+import call_log
+
 from meeting import CALL, CALL_BOT, Line
 from meeting_claude import CallClaude
 from speech import Segmenter
@@ -82,10 +84,12 @@ class CallBot:
 
     def write_down(self, utterance, text):
         if utterance is not None and text and not self.stopped.is_set():
+            call_log.write("call", utterance.speaker, text, utterance.start)
             self.claude.hear([Line(utterance.speaker, utterance.start, utterance.end, text)])
 
     # The call ClaudeBot's thread
     def say(self, text):
         now = self.clock()
+        call_log.write("call", CALL_BOT, text, now)
         self.voice.say(text)
         self.on_said(Line(CALL_BOT, now, now, text))
