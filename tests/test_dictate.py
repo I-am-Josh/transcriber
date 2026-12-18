@@ -586,7 +586,7 @@ class FakeCallBot:
     def stop(self):
         self.stopped = True
 
-    def feed(self, pcm, now):
+    def feed(self, pcm, now, speech=None):
         self.fed.append(pcm)
 
     def hear_room(self, text, at=None):

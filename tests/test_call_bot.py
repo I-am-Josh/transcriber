@@ -188,3 +188,31 @@ def test_giving_way_is_logged_and_a_line_given_up_is_marked_in_the_notes():
     bot.gave_way("cut off")
     assert [l.text for l in lines] == ["A long answer.", "(cut off)"]
     assert bot.speaking_until <= lines[-1].start  # it's no longer playing
+
+
+def test_in_a_noisy_room_a_line_ends_when_the_speech_does():
+    bot, _, woken = make()
+    now = 100.0
+    bot.feed(talk(1.0, loud=False), now, speech=0.0)
+    now += 1.0
+    for _ in range(10):  # someone talking for a second
+        now += 0.1
+        bot.feed(talk(0.1), now, speech=0.9)
+    assert bot.segmenter.talking and not bot.has_work()
+    for _ in range(10):  # then loud noise, no one talking
+        now += 0.1
+        bot.feed(talk(0.1), now, speech=0.05)
+    assert bot.has_work() and woken
+    assert not bot.segmenter.talking
+
+
+def test_noise_alone_is_not_someone_talking():
+    bot = make()[0]
+    bot.feed(talk(1.0, loud=False), 100.0, speech=0.0)
+    bot.feed(talk(0.5), 100.5, speech=0.9)
+    now = 100.5
+    for _ in range(25):  # noise keeps the line open: but the speech is over
+        now += 0.1
+        bot.feed(talk(0.1), now, speech=None)
+    assert bot.segmenter.talking
+    assert not bot.claude.talking()

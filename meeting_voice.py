@@ -152,7 +152,8 @@ class Voice:
         self.lengths = {}  # item id -> seconds of speech, till the tab plays it
         # Called with "paused", "carried on" or "cut off" as the tab gives way.
         self.on_give_way = None
-        # Called with the call's audio as the tab hears it (16 kHz float32).
+        # Called with the call's audio as the tab hears it (16 kHz float32),
+        # and how likely it is speech (None when that can't be told).
         self.on_call = None
         # How likely the call audio is speech, sent back to the tab (SpeechDetector).
         self.detect_speech = SpeechDetector()
@@ -267,13 +268,13 @@ class Voice:
                 try:
                     if self.path == "/hear":
                         pcm = np.frombuffer(body[: len(body) // 2 * 2], np.int16).astype(np.float32) / 32768
-                        if voice.on_call is not None:
-                            voice.on_call(pcm)
                         try:
                             chance = voice.detect_speech(pcm)
                         except Exception as error:
                             print(f"[voice] speech check failed: {error}", flush=True)
                             chance = None
+                        if voice.on_call is not None:
+                            voice.on_call(pcm, chance)
                         if chance is not None:
                             answer = json.dumps({"speech": round(float(chance), 3)}).encode()
                     elif self.path == "/log":

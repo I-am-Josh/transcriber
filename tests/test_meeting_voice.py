@@ -253,7 +253,7 @@ def send_hear(samples, origin="http://localhost:3001"):
 
 def test_call_audio_is_answered_with_how_likely_it_is_speech(served):
     heard = []
-    served.on_call = heard.append
+    served.on_call = lambda pcm, speech: heard.append(pcm)
     served.detect_speech = lambda pcm: 0.875
     reply = send_hear([1000] * 4000)
     assert reply.status == 200
@@ -264,7 +264,7 @@ def test_call_audio_is_answered_with_how_likely_it_is_speech(served):
 
 def test_call_audio_still_goes_through_when_the_speech_check_fails(served):
     heard = []
-    served.on_call = heard.append
+    served.on_call = lambda pcm, speech: heard.append(pcm)
 
     def broken(pcm):
         raise RuntimeError("no model")

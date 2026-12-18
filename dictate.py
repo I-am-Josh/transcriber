@@ -1458,10 +1458,10 @@ class Dictation:
             bot.hear_room(text, time.time())
 
     # The voice server's threads: the call's audio, for the call ClaudeBot
-    def call_audio(self, pcm):
+    def call_audio(self, pcm, speech=None):
         bot = self.call_bot
         if bot is not None:
-            bot.feed(pcm, time.time())
+            bot.feed(pcm, time.time(), speech)
 
     # Main thread: the dashboard's "ClaudeBot → call" buttons. `audience` is
     # "Team" or "Users"; None takes it out of the call.

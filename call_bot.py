@@ -32,6 +32,12 @@ ECHO_AFTER = 1.0
 SPEAKING = re.compile(r"(?:^|\. )(No one|[^.]+?) (?:is|are) speaking right now\.")
 SPEAKING_KEEP = 2000  # changes kept, enough for a long call's recent lines
 SPEAKING_SLACK = 0.5  # seconds: the call shows someone speaking a little late
+# In a noisy room (a café's music, clatter, chatter) the level never falls far
+# enough for the segmenter to end a line: one ran 20 s, through three
+# questions, and nothing was answered till it ended. The speech check
+# (Silero) ends it instead, once nobody has been talking for this long.
+SPEECH_CHANCE = 0.5
+SPEECH_PAUSE = 0.8  # seconds
 
 
 def speaking_names(text):
@@ -61,6 +67,7 @@ class CallBot:
         self.segmenter = Segmenter(CALL)
         self.lines = collections.deque()  # Utterances cut, not yet transcribed
         self.speaking_until = 0.0  # when the line it's playing ends
+        self.speech_at = None  # when the speech check last heard someone talking
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.claude = claude(say=self.say, audience=lambda: self.audience,
@@ -76,11 +83,17 @@ class CallBot:
         self.voice.forget()  # what it hasn't said yet is no longer wanted
 
     # The voice server's threads
-    def feed(self, pcm, now):
+    def feed(self, pcm, now, speech=None):
+        """`speech`: how likely this audio is someone talking, or None."""
         if self.stopped.is_set():
             return
         with self.lock:
             cut = self.segmenter.feed(pcm, now)
+            if speech is not None:
+                if speech >= SPEECH_CHANCE:
+                    self.speech_at = now
+                elif self.speech_ended(now):
+                    cut += self.segmenter.flush(now)
             self.lines.extend(cut)
         if cut:
             self.wake()
@@ -99,10 +112,20 @@ class CallBot:
         if cut:
             self.wake()
 
+    def speech_ended(self, now):
+        """A line is open, but the speech check has heard nobody talking for a
+        while: only noise is keeping it open."""
+        since = self.segmenter.open_since
+        if since is None or self.speech_at is None:
+            return False
+        return now - max(self.speech_at, since) >= SPEECH_PAUSE
+
     def talking(self):
         """Someone in the call has been talking for a while, right now."""
         since = self.segmenter.open_since
-        return since is not None and self.segmenter.now - since >= TALKING_AGAIN
+        if since is None or self.segmenter.now - since < TALKING_AGAIN:
+            return False
+        return not self.speech_ended(self.segmenter.now)
 
     def hear_room(self, text, at=None):
         names = speaking_names(text)
