@@ -134,3 +134,9 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   during the line ("Eapen:" instead of "Them:"). Josh's own are left out (Me
   has them), and this Mac's own Them audio is dropped meanwhile so nothing is
   written twice. The call log shows "Call (Eapen)".
+- 2026-12-18: talked over, it paused and then carried on with a stale line
+  ("Sorry… check your volume" after Josh said it was his volume), then played
+  the queued next one. The tab gave up a line only after 3 s of talk in one
+  pause, and short bursts never added up. Now 1.5 s (convose-web
+  claudeYield abandonTalkMs). Pauses, carry-ons and cut-offs go in the call
+  log, and a line given up is marked "(cut off)" in the notes.

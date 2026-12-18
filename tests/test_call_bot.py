@@ -176,3 +176,15 @@ def test_a_heard_line_with_no_one_shown_speaking_has_no_name():
     bot.feed(talk(1.5, loud=False), 103.0)
     bot.write_down(bot.next_utterance(), "Hello there.")
     assert heard[0].name is None
+
+
+def test_giving_way_is_logged_and_a_line_given_up_is_marked_in_the_notes():
+    lines = []
+    bot, _, _ = make(on_said=lines.append)
+    bot.played("A long answer.", seconds=8.0)
+    bot.gave_way("paused")
+    bot.gave_way("carried on")
+    assert [l.text for l in lines] == ["A long answer."]
+    bot.gave_way("cut off")
+    assert [l.text for l in lines] == ["A long answer.", "(cut off)"]
+    assert bot.speaking_until <= lines[-1].start  # it's no longer playing

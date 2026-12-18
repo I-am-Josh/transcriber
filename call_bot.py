@@ -171,3 +171,16 @@ class CallBot:
             self.speaking_until = max(self.speaking_until, now + seconds)
         call_log.write("call", CALL_BOT, text, now)
         self.on_said(Line(CALL_BOT, now, now, text))
+
+    # The voice server's threads: the tab gave way to someone talking over it.
+    # In the call log, so what was really heard can be followed afterwards; a
+    # line given up is marked in the notes too, where it was shown in full.
+    def gave_way(self, what):
+        if self.stopped.is_set():
+            return
+        now = self.clock()
+        call_log.write("call", CALL_BOT, f"({what})", now)
+        if what == "cut off":
+            with self.lock:
+                self.speaking_until = min(self.speaking_until, now)
+            self.on_said(Line(CALL_BOT, now, now, "(cut off)"))

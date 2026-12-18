@@ -1055,6 +1055,7 @@ class Dictation:
         self.voice = Voice()  # Claude's, in the call; only answers while it's invited
         self.voice.on_room = self.room_note
         self.voice.on_played = self.call_played
+        self.voice.on_give_way = self.call_gave_way
         self.voice.on_call = self.call_audio
         self.dev_server = DevServer()  # convose-web's, for the voice tab; one per app
         self.call_bot = None  # a CallBot while ClaudeBot is in the call; set on the main thread
@@ -1489,6 +1490,12 @@ class Dictation:
         bot = self.call_bot
         if bot is not None:
             bot.played(text, seconds)
+
+    # The voice server's threads: the tab paused, carried on or cut off a line
+    def call_gave_way(self, what):
+        bot = self.call_bot
+        if bot is not None:
+            bot.gave_way(what)
 
     # The worker thread: what the call ClaudeBot heard goes in the notes too
     def call_bot_heard(self, line):

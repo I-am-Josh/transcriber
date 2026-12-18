@@ -345,3 +345,15 @@ def test_the_tab_saying_a_line_started_playing_is_passed_on(served):
         method="POST", headers={"Origin": "http://localhost:3001", "Content-Type": "text/plain;charset=UTF-8"})
     assert urllib.request.urlopen(request, timeout=5).status == 204
     assert played == ["Hi Josh, how are you?"]
+
+
+def test_the_tab_giving_way_is_passed_on(served):
+    seen = []
+    served.on_give_way = seen.append
+    for text in ("[bot] someone started talking — pausing", "[bot] they kept talking — giving the line up",
+                 "[bot] context: Josh is speaking right now."):
+        request = urllib.request.Request(
+            "http://127.0.0.1:8793/log", data=text.encode(), method="POST",
+            headers={"Origin": "http://localhost:3001", "Content-Type": "text/plain;charset=UTF-8"})
+        assert urllib.request.urlopen(request, timeout=5).status == 204
+    assert seen == ["paused", "cut off"]

@@ -42,6 +42,12 @@ MAX_AGE = 15  # seconds an item may wait for the tab before it's too late to say
 ROOM_MAX = 4000  # bytes; a room note is a sentence or two
 HEAR_MAX = 400_000  # bytes of call audio in one request (over 12 s)
 PLAYING = re.compile(r"\[bot\] line (\d+) playing: (.*)", re.DOTALL)
+# The tab giving way to someone talking over ClaudeBot (claudeYield.js)
+GIVING_WAY = {
+    "[bot] someone started talking — pausing": "paused",
+    "[bot] quiet again — carrying on": "carried on",
+    "[bot] they kept talking — giving the line up": "cut off",
+}
 LOG_MAX = 4000  # bytes; a line of the tab's own log, for Transcriber's
 LOCAL = re.compile(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$")
 # "src/bot/elevenLabs.js:108" is better said as "elevenLabs.js".
@@ -144,6 +150,8 @@ class Voice:
         # really starts playing it (its "[bot] line N playing: …" log line).
         self.on_played = None  # with (text, seconds it lasts)
         self.lengths = {}  # item id -> seconds of speech, till the tab plays it
+        # Called with "paused", "carried on" or "cut off" as the tab gives way.
+        self.on_give_way = None
         # Called with the call's audio as the tab hears it (16 kHz float32).
         self.on_call = None
         # How likely the call audio is speech, sent back to the tab (SpeechDetector).
@@ -277,6 +285,8 @@ class Voice:
                         if playing and voice.on_played is not None:
                             seconds = voice.lengths.pop(int(playing.group(1)), 0.0)
                             voice.on_played(playing.group(2), seconds)
+                        if text in GIVING_WAY and voice.on_give_way is not None:
+                            voice.on_give_way(GIVING_WAY[text])
                     else:
                         text = body.decode("utf-8", "replace").strip()
                         if text and voice.on_room is not None:
