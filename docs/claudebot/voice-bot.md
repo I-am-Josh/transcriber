@@ -154,3 +154,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   the long ones got talked over. Next, in a fresh session: a slim Claude-mode
   path in the tab (player + yield + one quiet wait), dropping the old
   ElevenLabs gate, stale budget and chat posting.
+- 2026-12-18: ClaudeBot has its own slim path in the tab (convose-web
+  src/bot/claudeRuntime.js + claudeTurn.js): a line waits for 0.8 s without
+  speech, plays, gives way when talked over, and is dropped (never posted to
+  chat) if it can't start within 10 s. runtime.js is the ElevenLabs bot only.

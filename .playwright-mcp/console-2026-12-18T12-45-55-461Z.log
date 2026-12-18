@@ -1,0 +1,8 @@
+[     575ms] [INFO] %cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold @ http://localhost:3001/static/js/bundle.js:260069
+[     827ms] [WARNING] Mac OS @ http://localhost:3001/static/js/bundle.js:304490
+[     896ms] [WARNING] The AudioContext was not allowed to start. It must be resumed (or created) after a user gesture on the page. https://developer.chrome.com/blog/autoplay/#web_audio @ http://localhost:3001/static/js/src_bot_index_js.chunk.js:457
+[     897ms] [WARNING] The ScriptProcessorNode is deprecated. Use AudioWorkletNode instead. (https://bit.ly/audio-worklet) @ http://localhost:3001/static/js/src_bot_index_js.chunk.js:175
+[     897ms] [LOG] [bot] ready — speaking for Claude @ http://localhost:3001/static/js/bundle.js:304490
+[     905ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8791/speech:0
+[     912ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8791/log:0
+[    2788ms] [LOG] ⏱️ [api] POST https://be-v2.convose.com/users/guest — 1960ms @ http://localhost:3001/static/js/bundle.js:304490

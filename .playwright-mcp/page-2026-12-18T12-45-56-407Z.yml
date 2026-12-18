@@ -1,0 +1,12 @@
+- main [ref=e4]:
+  - generic [ref=e6]:
+    - generic [ref=e7]:
+      - button [ref=e8] [cursor=pointer]
+      - generic [ref=e12]:
+        - heading "Cookies" [level=2] [ref=e28]
+        - article [ref=e29]:
+          - text: are used by Convose.
+          - link "Learn more" [ref=e30] [cursor=pointer]:
+            - /url: http://localhost:3001/privacy#cookies
+    - region "Notifications Alt+T"
+    - generic [ref=e40]: Your internet connection was restored
