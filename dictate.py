@@ -130,6 +130,11 @@ def fix_words(text, fixes):
     return text
 
 
+def drop_full_stop(text):
+    """Dictation doesn't end on a full stop: it reads as curt. ? and ! stay."""
+    return text[:-1] if text.endswith(".") and not text.endswith("..") else text
+
+
 def transcribe(model, audio):
     """Same as model.transcribe(file), but straight from memory, so no ffmpeg."""
     mel = get_logmel(mx.array(audio, dtype=mx.float32), model.preprocessor_config)
@@ -1265,7 +1270,7 @@ class Dictation:
             # One full pass over the whole recording is a little more accurate
             # than the live preview.
             start = time.time()
-            text = fix_words(transcribe(model, audio), fixes)
+            text = drop_full_stop(fix_words(transcribe(model, audio), fixes))
             if not text:
                 self.ui(self.overlay.hide)
                 continue

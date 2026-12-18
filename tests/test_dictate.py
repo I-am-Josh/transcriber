@@ -812,3 +812,11 @@ def test_a_restart_drops_running_meeting_notes_without_asking(monkeypatch, tmp_p
     finally:
         meeting.raw.put(None)
         meeting.thread.join(timeout=2)
+
+
+def test_drop_full_stop():
+    from dictate import drop_full_stop
+    assert drop_full_stop("Hello there.") == "Hello there"
+    assert drop_full_stop("Is it done?") == "Is it done?"
+    assert drop_full_stop("Wait...") == "Wait..."
+    assert drop_full_stop("") == ""
