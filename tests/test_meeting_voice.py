@@ -297,3 +297,11 @@ def test_speech_detector_tells_speech_from_noise():
     assert detector((rng.standard_normal(8000) * 0.1).astype(np.float32)) < 0.5
     hum = (0.2 * np.sin(2 * np.pi * 120 * np.arange(8000) / 16000)).astype(np.float32)
     assert detector(hum) < 0.5
+
+
+def test_the_tabs_log_lines_go_into_transcribers_log(served, capsys):
+    request = urllib.request.Request(
+        "http://127.0.0.1:8793/log", data="[bot] mic is not live — holding".encode(), method="POST",
+        headers={"Origin": "http://localhost:3001", "Content-Type": "text/plain;charset=UTF-8"})
+    assert urllib.request.urlopen(request, timeout=5).status == 204
+    assert "[tab] [bot] mic is not live — holding" in capsys.readouterr().out

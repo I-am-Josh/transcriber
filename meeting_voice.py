@@ -37,6 +37,7 @@ LISTENER_GONE = WAIT + 10  # no request for this long: no tab is listening
 MAX_AGE = 15  # seconds an item may wait for the tab before it's too late to say
 ROOM_MAX = 4000  # bytes; a room note is a sentence or two
 HEAR_MAX = 400_000  # bytes of call audio in one request (over 12 s)
+LOG_MAX = 4000  # bytes; a line of the tab's own log, for Transcriber's
 LOCAL = re.compile(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$")
 # "src/bot/elevenLabs.js:108" is better said as "elevenLabs.js".
 PATH = re.compile(r"(?:[\w.-]+/)+([\w-]+\.\w+)(?::\d+)?")
@@ -229,7 +230,7 @@ class Voice:
                 as plain text, so the browser sends it without a preflight."""
                 origin = self.headers.get("Origin", "")
                 length = int(self.headers.get("Content-Length") or 0)
-                limit = {"/room": ROOM_MAX, "/hear": HEAR_MAX}.get(self.path, 0)
+                limit = {"/room": ROOM_MAX, "/hear": HEAR_MAX, "/log": LOG_MAX}.get(self.path, 0)
                 if (origin and not LOCAL.match(origin)) or not 0 < length <= limit:
                     self.send_error(404)
                     return
@@ -248,6 +249,10 @@ class Voice:
                             chance = None
                         if chance is not None:
                             answer = json.dumps({"speech": round(float(chance), 3)}).encode()
+                    elif self.path == "/log":
+                        # What the tab did with ClaudeBot's lines (spoken, held, posted, given
+                        # up), so a line that was never heard can be traced afterwards.
+                        print(f"[tab] {body.decode('utf-8', 'replace').strip()}", flush=True)
                     else:
                         text = body.decode("utf-8", "replace").strip()
                         if text and voice.on_room is not None:
