@@ -35,7 +35,8 @@ class CallBot:
         self.lines = collections.deque()  # Utterances cut, not yet transcribed
         self.lock = threading.Lock()
         self.stopped = threading.Event()
-        self.claude = claude(say=self.say, audience=lambda: self.audience)
+        self.claude = claude(say=self.say, audience=lambda: self.audience,
+                             talking=lambda: self.segmenter.talking)
 
     def start(self):
         self.claude.start()

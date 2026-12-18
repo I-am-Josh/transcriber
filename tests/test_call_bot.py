@@ -6,8 +6,8 @@ from speech import SAMPLE_RATE
 
 
 class FakeClaude:
-    def __init__(self, say, audience):
-        self.say, self.audience = say, audience
+    def __init__(self, say, audience, talking=lambda: False):
+        self.say, self.audience, self.talking = say, audience, talking
         self.heard, self.room = [], []
         self.started = self.stopped = False
 
@@ -113,3 +113,10 @@ def test_nothing_is_taken_in_after_it_stops():
     bot.feed(talk(1.5), 101.5)
     bot.feed(talk(1.5, loud=False), 103.0)
     assert not bot.has_work()
+
+
+def test_its_claudebot_knows_when_someone_in_the_call_is_talking():
+    bot = make()[0]
+    assert not bot.claude.talking()
+    bot.segmenter.talking = True
+    assert bot.claude.talking()

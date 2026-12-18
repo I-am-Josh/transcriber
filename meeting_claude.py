@@ -168,7 +168,9 @@ of what you said. Otherwise speak only when it is clearly worth it, and reply \
 Stay on the current thread: read an ambiguous request as continuing it, and \
 change topic only when someone clearly asks for a different one or the talk has \
 died out. Answer where the talk is now: never answer something the latest \
-lines have already moved past.
+lines have already moved past. If the latest line is unfinished (it stops \
+mid-sentence, like "um, my question is"), reply {NOTHING}: they are still \
+talking, and the rest will come.
 
 You only talk: you cannot make changes, look at code or take notes from here, so \
 never claim to.
@@ -748,7 +750,9 @@ class CallClaude(MeetingClaude):
     """The call ClaudeBot: `hear` it only what is heard in the call. It can
     only `say(text)`; there are no notes, posts or tasks."""
 
-    def __init__(self, say, **kwargs):
+    def __init__(self, say, talking=lambda: False, **kwargs):
+        """`talking()`: someone in the call is speaking right now."""
+        self.talking = talking
         # One Claude Code kept running: it replies about a second sooner.
         kwargs.setdefault("run", Session())
         super().__init__(say, status=lambda text: None, **kwargs)
@@ -781,6 +785,13 @@ class CallClaude(MeetingClaude):
 
     def command(self, audience: str) -> list[str]:
         return call_command(self.claude, self.session, audience)
+
+    def outdated(self, batch) -> bool:
+        """Also when someone has started talking again: a reply now would land
+        after they've said more ("Go ahead, Josh" once he'd gone on)."""
+        if not self.dropped and self.talking():
+            return True
+        return super().outdated(batch)
 
     def ask(self, batch, addressed=False, room=()):
         # A new audience gets a new session: nothing carries over to them.

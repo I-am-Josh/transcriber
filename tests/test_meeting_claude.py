@@ -623,3 +623,24 @@ def test_call_claudebot_does_not_answer_a_bare_okay_great():
     assert not call.addressed_to(Line("Call", 10, 11, "Yeah, yeah."), last_said=5)
     assert call.addressed_to(Line("Call", 10, 11, "Okay, what model are you?"), last_said=5)
     assert call.addressed_to(Line("Call", 10, 11, "ClaudeBot, yeah."), last_said=None)
+
+
+def test_call_claudebot_drops_a_reply_when_someone_has_started_talking_again():
+    # "Um my question is" → it answered "Go ahead, Josh" while he went on.
+    said = []
+    talking = [False]
+    look = '{"say": "Go ahead, Josh, I\'m listening."}'
+    call = mc.CallClaude(say=said.append, claude="claude", run=fake_claude([look, look], []),
+                         clock=Clock(), talking=lambda: talking[0])
+    call.hear([Line("Call", 999, 1000, "ClaudeBot, um my question is")])
+    talking[0] = True
+    call.step()
+    assert said == []  # left out: he's still going
+    talking[0] = False
+    call.hear([Line("Call", 1000.5, 1001, "can you see my interests?")])
+    call.step()  # at once, with the whole question; never dropped twice in a row
+    assert said == ["Go ahead, Josh, I'm listening."]
+
+
+def test_the_call_prompt_waits_out_an_unfinished_sentence():
+    assert "unfinished" in mc.CALL_PROMPT
