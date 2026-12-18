@@ -82,6 +82,11 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   started when ClaudeBot is invited. Measured: a reply's first words 0.7 to 1.1 s
   after the line arrives, against about 2 s when each look started the CLI.
 
+- **Tokens (2026-12-18):** the call ClaudeBot runs Haiku with Convose users
+  (small talk) and Sonnet with the team. Its session starts afresh every 40
+  looks with only the last 30 lines, so a long call doesn't make every look
+  bigger. Lasting goals live in this file, not in a session.
+
 ## Progress log
 
 - 2026-12-18: the tab sends call audio to Transcriber (`/hear`), so the call
@@ -91,6 +96,10 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   call audio and answers each /hear with the chance it was speech; the tab
   pauses only when it is both loud enough and speech (transcriber 85765fb,
   convose-web 7ee4cd008). A "yeah" still needs 0.7 s to stop it.
+- 2026-12-18: the tab sends call audio from the start (it waited up to 20 s
+  for its first /speech answer, so ClaudeBot was deaf at first).
+- 2026-12-18: the Claude tasks window is the dashboard; ClaudeBot joins the
+  call from its bar, for Users or Team, without meeting notes (`call_bot.py`).
 - Next: an end-of-turn check (Smart Turn) so it can answer sooner than the
   0.7 s pause when a turn is clearly over, and wait through mid-sentence
   pauses; then start speaking on the first sentence; then check it live in

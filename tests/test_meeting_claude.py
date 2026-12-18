@@ -591,3 +591,27 @@ def test_call_claudebot_uses_a_session_and_closes_it_on_stop():
     call.run.close = lambda: closed.append(True)
     call.stop()
     assert closed == [True]
+
+
+def test_call_claudebot_uses_haiku_for_users_and_sonnet_for_the_team():
+    users = mc.call_command("claude", None, "Users")
+    team = mc.call_command("claude", None, "Team")
+    assert users[users.index("--model") + 1] == "haiku"
+    assert team[team.index("--model") + 1] == mc.MODEL
+
+
+def test_call_claudebot_starts_a_fresh_short_session_now_and_then():
+    calls = []
+    call = mc.CallClaude(say=lambda text: None, claude="claude", run=fake_claude(["PASS"] * 50, calls),
+                         clock=Clock())
+    closed = []
+    call.run.close = lambda: closed.append(True)
+    for i in range(mc.FRESH_AFTER + 1):
+        call.ask([Line("Call", i, i + 1, f"line {i}")])
+    last_args, last_input = calls[-1]
+    assert "--resume" not in last_args  # a new session
+    assert closed == [True]
+    # ...that knows the recent talk, but not all of it
+    assert "line 40" in last_input and "line 39" in last_input
+    assert f"line {mc.FRESH_AFTER - mc.FRESH_KEEP - 1}\n" not in last_input
+    assert "line 0\n" not in last_input

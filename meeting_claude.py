@@ -12,6 +12,7 @@ any tools in an empty folder, and can only say something.
 Each is one session per meeting. Most looks end in silence: it answers NOTHING
 unless it has something worth saying.
 """
+import collections
 import json
 import re
 import shutil
@@ -29,6 +30,13 @@ ROOM_KEEP = 200  # room notes waiting for a look; older ones are dropped
 
 FOLDER = Path.home() / "Desktop"  # where the Convose repos live
 MODEL = "sonnet"
+USERS_MODEL = "haiku"  # the call ClaudeBot with Convose users: small talk, quicker and cheaper
+# The call ClaudeBot's session grows with every look; after this many it starts
+# afresh, with only the last FRESH_KEEP lines of talk, so each look stays small.
+FRESH_AFTER = 40
+FRESH_KEEP = 30
+FRESH = ("[Note from Transcriber: a fresh start, to keep things short. The call so far, "
+         "most recent last; carry on from where it is:]")
 EFFORT = "low"  # for looks: a late answer is worth less than a deeper one
 ASK_EVERY = 45  # seconds between looks when nobody is asking Claude anything
 PAUSE = 3  # ...and only once nobody has said anything for this long
@@ -559,6 +567,7 @@ class MeetingClaude:
         self.spoke = False  # the look in progress has already said its "say"
         self.withheld: str | None = None  # its "say", held back as outdated
         self.dropped = False  # the last look's reply was dropped
+        self.preface = None  # put before the next look's transcript, once
         self.thread = threading.Thread(target=self.loop, daemon=True)
 
     def start(self):
@@ -663,6 +672,9 @@ class MeetingClaude:
         transcript = "\n".join(format_line(l) for l in lines)
         if self.dropped:
             transcript = DROPPED + "\n" + transcript
+        if self.preface:
+            transcript = self.preface + "\n" + transcript
+            self.preface = None
         if self.last_audience is not None and audience != self.last_audience:
             transcript = SWITCHED[audience] + "\n" + transcript
         self.last_audience = audience
@@ -714,7 +726,7 @@ def call_command(claude: str, session: str | None, audience: str = "Team") -> li
     args = [
         claude, "-p",
         "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-        "--model", MODEL,
+        "--model", USERS_MODEL if audience == "Users" else MODEL,
         "--effort", EFFORT,
         "--system-prompt", call_prompt_for(audience),
         # No tools at all: it has no way to read the notes or change anything.
@@ -737,6 +749,8 @@ class CallClaude(MeetingClaude):
         super().__init__(say, status=lambda text: None, **kwargs)
         # An empty folder of its own: no project notes or memory to pick up.
         self.cwd = Path(tempfile.mkdtemp(prefix="claudebot-call-"))
+        self.looks = 0  # in this session
+        self.recent = collections.deque(maxlen=FRESH_KEEP)  # the call's latest lines, its own included
 
     def start(self):
         super().start()
@@ -763,5 +777,16 @@ class CallClaude(MeetingClaude):
         # A new audience gets a new session: nothing carries over to them.
         if self.last_audience is not None and self.audience() != self.last_audience:
             self.session = self.last_audience = None
+            self.looks = 0
+        elif self.looks >= FRESH_AFTER:
+            self.session, self.looks = None, 0
+            close = getattr(self.run, "close", None)
+            if close is not None:
+                close()
+            self.preface = "\n".join([FRESH, *self.recent])
+        self.looks += 1
+        self.recent.extend(format_line(l) for l in sorted(batch, key=lambda l: l.start))
         look = super().ask(batch, False, room)
+        if look and look.say:
+            self.recent.append(f"ClaudeBot (you): {look.say}")
         return Look(look.say, None, None, None, None) if look and look.say else None
