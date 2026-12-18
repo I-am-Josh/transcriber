@@ -573,8 +573,9 @@ class FakeDashboard:
 class FakeCallBot:
     made = []
 
-    def __init__(self, audience, voice, wake, on_said=None):
+    def __init__(self, audience, voice, wake, on_said=None, on_heard=None):
         self.audience, self.voice, self.wake, self.on_said = audience, voice, wake, on_said
+        self.on_heard = on_heard
         self.started = self.stopped = False
         self.fed, self.room = [], []
         FakeCallBot.made.append(self)
@@ -640,6 +641,21 @@ def test_what_the_call_claudebot_says_reaches_running_meeting_notes(monkeypatch)
     dictation.meeting = Meeting(dictation, FakeWindow())
     dictation.call_bot_said(dictate.Line(CALL_BOT, 1.0, 1.0, "Hi!"))
     assert [l.text for l in dictation.meeting.claude_said] == ["Hi!"]
+
+
+def test_with_claudebot_in_the_call_the_notes_name_the_other_side(monkeypatch):
+    dictation = dashboard_dictation(monkeypatch)
+    dictation.meeting = meeting = Meeting(dictation, FakeWindow())
+    dictation.set_call_bot("Team")
+    heard = dictation.call_bot.on_heard
+    heard(dictate.Line("Them", 100.0, 102.0, "We can share the load.", "Eapen"))
+    heard(dictate.Line("Them", 103.0, 104.0, "That's my line.", "Josh"))  # already in as Me's
+    meeting.pending = 1
+    # What this Mac heard of the other side: the call bot has it, with a name
+    meeting.write_down(Utterance("Them", 100.0, 102.0, None), "We can share the load.")
+    assert [(l.speaker, l.name, l.text) for l in meeting.transcript.lines] == [
+        ("Them", "Eapen", "We can share the load.")]
+    assert dictate.format_line(meeting.transcript.lines[0]).endswith("Eapen: We can share the load.")
 
 
 def test_dev_server_button_starts_and_stops_it(monkeypatch):

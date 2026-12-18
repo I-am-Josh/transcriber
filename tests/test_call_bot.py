@@ -1,6 +1,6 @@
 import numpy as np
 
-from call_bot import CALL_GAP, CallBot
+from call_bot import CALL_GAP, CallBot, speaking_names
 from meeting import CALL, CALL_BOT, Line
 from speech import SAMPLE_RATE
 
@@ -36,10 +36,11 @@ class FakeVoice:
         self.forgotten += 1
 
 
-def make(audience="Users", on_said=None):
+def make(audience="Users", on_said=None, on_heard=None):
     woken = []
     voice = FakeVoice()
-    bot = CallBot(audience, voice, wake=lambda: woken.append(1), claude=FakeClaude, on_said=on_said)
+    bot = CallBot(audience, voice, wake=lambda: woken.append(1), claude=FakeClaude, on_said=on_said,
+                  on_heard=on_heard)
     return bot, voice, woken
 
 
@@ -142,3 +143,36 @@ def test_its_own_voice_coming_back_is_not_answered():
     bot.write_down(Line(CALL, 106, 109, ""), "Wait, can we play something else instead?")
     bot.write_down(Line(CALL, 110, 110.5, ""), "Ready.")
     assert [l.text for l in bot.claude.heard] == ["Wait, can we play something else instead?", "Ready."]
+
+
+def test_notes_on_who_is_speaking_are_read():
+    assert speaking_names("Josh is speaking right now.") == {"Josh"}
+    assert speaking_names("Eapen and Josh are speaking right now.") == {"Eapen", "Josh"}
+    assert speaking_names("A, B and C are speaking right now.") == {"A", "B", "C"}
+    assert speaking_names("Eapen left the call. No one is speaking right now.") == set()
+    assert speaking_names("People in this call with you right now: Josh. Josh is speaking right now.") == {"Josh"}
+    assert speaking_names("Eapen joined the call.") is None
+
+
+def test_a_heard_line_goes_to_the_notes_named_by_who_spoke_most():
+    heard = []
+    bot, _, _ = make(on_heard=heard.append)
+    bot.hear_room("Eapen and Josh are speaking right now.", 100.0)  # Josh's noise flickers on
+    bot.hear_room("Eapen is speaking right now.", 100.5)
+    bot.hear_room("No one is speaking right now.", 104.0)
+    bot.feed(talk(1.0, loud=False), 100.0)
+    bot.feed(talk(2.0), 102.0)
+    bot.feed(talk(1.5, loud=False), 103.5)
+    bot.write_down(bot.next_utterance(), "We can share the load.")
+    assert [(l.speaker, l.name, l.text) for l in heard] == [("Them", "Eapen", "We can share the load.")]
+    assert bot.claude.heard[0].speaker == CALL
+
+
+def test_a_heard_line_with_no_one_shown_speaking_has_no_name():
+    heard = []
+    bot, _, _ = make(on_heard=heard.append)
+    bot.feed(talk(1.0, loud=False), 100.0)
+    bot.feed(talk(1.5), 101.5)
+    bot.feed(talk(1.5, loud=False), 103.0)
+    bot.write_down(bot.next_utterance(), "Hello there.")
+    assert heard[0].name is None

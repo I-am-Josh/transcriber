@@ -31,7 +31,7 @@ from parakeet_mlx import from_pretrained
 from parakeet_mlx.audio import get_logmel
 from PyObjCTools import AppHelper
 
-from meeting import BOT, Line, format_line, SilenceWatch, Transcript, default_file_name, is_claude_voice
+from meeting import BOT, OWNER, Line, format_line, SilenceWatch, Transcript, default_file_name, is_claude_voice
 import bg_jobs
 import call_log
 from claude_tasks import Tasks, resume_command
@@ -695,6 +695,7 @@ class Meeting:
         self.pending = 0  # lines cut but not yet written down (or dropped)
         self.claude_said = []  # Claude's lines, waiting for the worker to write them down
         self.claude_spoken = []  # Claude's lines said aloud in the call, which come back as Them's
+        self.call_heard = []  # Them lines the call ClaudeBot heard, waiting for the worker
         # Worker thread only, under the lock:
         self.waiting = []  # (number, Utterance) taken off `utterances`, not yet transcribed
         self.numbered = 0
@@ -822,10 +823,17 @@ class Meeting:
         with self.lock:
             if utterance is not None:
                 line = Line(utterance.speaker, utterance.start, utterance.end, text)
-                if text and not is_claude_voice(line, self.claude_spoken):
+                if text and self.from_call_bot(line):
+                    call_log.write("notes", "Them (the call bot has it)", text, line.start)
+                elif text and not is_claude_voice(line, self.claude_spoken):
                     self.transcript.add(line)
                     call_log.write("notes", line.speaker, text, line.start)
                 self.pending -= 1
+            for line in self.call_heard:
+                if not is_claude_voice(line, self.claude_spoken):
+                    self.transcript.add(line)
+                    call_log.write("notes", line.name or line.speaker, line.text, line.start)
+            self.call_heard = []
             # Here, like every other line, so the window's indices stay in step.
             for line in self.claude_said:
                 self.transcript.add(line)
@@ -922,6 +930,20 @@ class Meeting:
             for at, text in self.room_notes:  # ...and on who is in the call
                 claude.hear_room(text, at)
         claude.start()
+
+    # While ClaudeBot is in the call, it hears the other side, and knows who
+    # spoke: its lines replace what this Mac's own audio heard of them.
+    def from_call_bot(self, line):
+        return line.speaker == "Them" and getattr(self.dictation, "call_bot", None) is not None
+
+    # The worker thread: a line the call ClaudeBot heard, named by who spoke.
+    # Josh's own are already in as Me's.
+    def call_heard_line(self, line):
+        if line.name == OWNER:
+            return
+        with self.lock:
+            self.call_heard.append(line)
+        self.dictation.events.put("meeting")
 
     # The call ClaudeBot's thread: what it said in the call, for the notes
     def call_said(self, line):
@@ -1451,7 +1473,7 @@ class Dictation:
             self.voice.start()
             self.voice.load()
             bot = CallBot(audience, self.voice, wake=lambda: self.events.put("meeting"),
-                          on_said=self.call_bot_said)
+                          on_said=self.call_bot_said, on_heard=self.call_bot_heard)
             for at, text in list(self.room_heard):  # who's in the call, and their interests
                 bot.hear_room(text, at)
             self.call_bot = bot
@@ -1467,6 +1489,12 @@ class Dictation:
         bot = self.call_bot
         if bot is not None:
             bot.played(text, seconds)
+
+    # The worker thread: what the call ClaudeBot heard goes in the notes too
+    def call_bot_heard(self, line):
+        meeting = self.meeting
+        if meeting is not None:
+            meeting.call_heard_line(line)
 
     # The call ClaudeBot's thread: what it said goes in the meeting notes too
     def call_bot_said(self, line):

@@ -128,3 +128,9 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   coming back through his call tab's mic, which it answered (one-to-one, every
   line is for it). Now a line of 3 words or fewer starting while it plays, or
   within 1 s after, is left out ("Call (its own voice?)" in the call log).
+- 2026-12-18: the notes missed the other side (Eapen) in a call while the
+  call bot heard him. While ClaudeBot is in the call, the notes now take the
+  other side from the call bot, named by who the call showed speaking most
+  during the line ("Eapen:" instead of "Them:"). Josh's own are left out (Me
+  has them), and this Mac's own Them audio is dropped meanwhile so nothing is
+  written twice. The call log shows "Call (Eapen)".

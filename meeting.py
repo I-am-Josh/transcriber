@@ -24,6 +24,9 @@ BOT = "ClaudeBot"
 CALL_BOT = "Call bot"
 # What the voice tab hears in the call: only the call ClaudeBot gets these lines.
 CALL = "Call"
+# Josh's name in the Convose call: what the call heard from him is already in
+# the notes as Me's.
+OWNER = "Josh"
 
 
 class Line(NamedTuple):
@@ -31,6 +34,9 @@ class Line(NamedTuple):
     start: float  # Unix time
     end: float
     text: str
+    # Who it was, when known: a Them line the call ClaudeBot heard, named by
+    # who the call showed speaking ("Eapen"). Shown in place of "Them".
+    name: str | None = None
 
 
 def _words(text: str) -> list[str]:
@@ -87,9 +93,10 @@ def format_line(line: Line, tab: bool = False) -> str:
     With `tab`, a tab instead, for the window: its font isn't monospaced, so
     spaces can't line the words up there, but a tab stop can."""
     time = datetime.fromtimestamp(line.start).strftime("%H:%M")
+    speaker = line.name or line.speaker
     if tab:
-        return f"[{time}] {line.speaker}:\t{line.text}"
-    return f"[{time}] {line.speaker + ':':<5} {line.text}"
+        return f"[{time}] {speaker}:\t{line.text}"
+    return f"[{time}] {speaker + ':':<5} {line.text}"
 
 
 def default_file_name(started: datetime) -> str:

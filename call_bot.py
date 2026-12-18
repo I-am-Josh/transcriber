@@ -9,6 +9,7 @@ It talks to one audience, chosen when it's added: the Convose team or users.
 Nothing from Josh's mic or his notes reaches it.
 """
 import collections
+import re
 import threading
 import time
 
@@ -27,16 +28,35 @@ TALKING_AGAIN = 1.5
 # this many seconds after), is taken for its voice coming back.
 ECHO_WORDS = 3
 ECHO_AFTER = 1.0
+# The tab's notes on who is speaking ("Eapen and Josh are speaking right now.")
+SPEAKING = re.compile(r"(?:^|\. )(No one|[^.]+?) (?:is|are) speaking right now\.")
+SPEAKING_KEEP = 2000  # changes kept, enough for a long call's recent lines
+SPEAKING_SLACK = 0.5  # seconds: the call shows someone speaking a little late
+
+
+def speaking_names(text):
+    """The names in a note on who is speaking, or None if it says nothing of it."""
+    found = SPEAKING.search(text)
+    if found is None:
+        return None
+    names = found.group(1)
+    if names == "No one":
+        return frozenset()
+    return frozenset(n.strip() for n in re.split(r", | and ", names) if n.strip())
 
 
 class CallBot:
-    def __init__(self, audience, voice, wake, claude=CallClaude, on_said=None, clock=time.time):
+    def __init__(self, audience, voice, wake, claude=CallClaude, on_said=None, on_heard=None,
+                 clock=time.time):
         """`wake()` tells the worker a line is waiting; `on_said(line)` gets
-        each line it says (for the meeting notes, when they're running)."""
+        each line it says and `on_heard(line)` each it hears, a Them line
+        named by who was speaking (for the meeting notes, when they're running)."""
         self.audience = audience  # "Team" or "Users"
         self.voice = voice
         self.wake = wake
         self.on_said = on_said or (lambda line: None)
+        self.on_heard = on_heard or (lambda line: None)
+        self.speaking = collections.deque(maxlen=SPEAKING_KEEP)  # (time, names) as they change
         self.clock = clock
         self.segmenter = Segmenter(CALL)
         self.lines = collections.deque()  # Utterances cut, not yet transcribed
@@ -85,7 +105,25 @@ class CallBot:
         return since is not None and self.segmenter.now - since >= TALKING_AGAIN
 
     def hear_room(self, text, at=None):
+        names = speaking_names(text)
+        if names is not None:
+            with self.lock:
+                self.speaking.append((self.clock() if at is None else at, names))
         self.claude.hear_room(text, at)
+
+    def who_spoke(self, start, end):
+        """Who the call showed speaking for most of start..end, or None."""
+        start, end = start - SPEAKING_SLACK, end + SPEAKING_SLACK
+        with self.lock:
+            changes = list(self.speaking)
+        spoke = collections.Counter()
+        for i, (at, names) in enumerate(changes):
+            until = changes[i + 1][0] if i + 1 < len(changes) else end
+            overlap = min(until, end) - max(at, start)
+            if overlap > 0:
+                for name in names:
+                    spoke[name] += overlap
+        return spoke.most_common(1)[0][0] if spoke else None
 
     # Worker thread
     def has_work(self):
@@ -102,8 +140,11 @@ class CallBot:
             call_log.write("call", "Call (its own voice?)", text, utterance.start)
             return
         if utterance is not None and text and not self.stopped.is_set():
-            call_log.write("call", utterance.speaker, text, utterance.start)
+            name = self.who_spoke(utterance.start, utterance.end)
+            call_log.write("call", f"{utterance.speaker} ({name})" if name else utterance.speaker,
+                           text, utterance.start)
             self.claude.hear([Line(utterance.speaker, utterance.start, utterance.end, text)])
+            self.on_heard(Line("Them", utterance.start, utterance.end, text, name))
 
     def own_voice(self, utterance, text):
         """A few words heard while it was playing, or just after: its voice
