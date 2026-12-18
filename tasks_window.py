@@ -225,6 +225,7 @@ class TasksWindow:
         # MeetingWindow fills this in (see its `pane`); hidden until notes start.
         self.notes_pane = AppKit.NSView.alloc().initWithFrame_(self.split.bounds())
         self.notes_pane.setHidden_(True)
+        self.notes_width = None  # keeps the notes a third of the width (see place_divider)
         self.split.addSubview_(self.notes_pane)
 
         self.scroll = AppKit.NSScrollView.alloc().init()
@@ -369,17 +370,29 @@ class TasksWindow:
         self.call = audience
         self.build_bar()
 
+    def place_divider(self) -> None:
+        """The notes a third of the width, on the right. A constraint: the
+        split view lays its panes out by their constraints, and left to itself
+        it gave the tasks only their narrowest and the notes the rest."""
+        if self.notes_width is None:
+            self.notes_width = self.notes_pane.widthAnchor().constraintEqualToAnchor_multiplier_(
+                self.split.widthAnchor(), NOTES_SHARE)
+            self.notes_width.setPriority_(AppKit.NSLayoutPriorityDefaultHigh)
+        self.notes_width.setActive_(True)
+        self.split.adjustSubviews()
+
     def set_meeting(self, running: bool) -> None:
         """Meeting notes started (shown beside the tasks) or ended (hidden)."""
         self.meeting = running
         self.build_bar()
         if running == self.notes_pane.isHidden():
             self.notes_pane.setHidden_(not running)
-            self.split.adjustSubviews()
             if running:
-                width = self.split.bounds().size.width
-                self.split.setPosition_ofDividerAtIndex_(width * (1 - NOTES_SHARE), 0)
+                self.place_divider()
             else:
+                if self.notes_width is not None:
+                    self.notes_width.setActive_(False)
+                self.split.adjustSubviews()
                 self.window.setTitle_(TITLE)
 
     def section(self, title: str, count: int, folded: bool | None = None):
