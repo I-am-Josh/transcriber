@@ -158,3 +158,8 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   src/bot/claudeRuntime.js + claudeTurn.js): a line waits for 0.8 s without
   speech, plays, gives way when talked over, and is dropped (never posted to
   chat) if it can't start within 10 s. runtime.js is the ElevenLabs bot only.
+- 2026-12-19: first call on the slim path. Every line was cut off ~5 s in:
+  its own voice came back from Josh's speakers (whole sentences, heard as
+  his), and the tab gave way to it. The tab now compares the call's loudness
+  with what it played (best delay up to 700 ms, 2.5 s window, correlation
+  ≥ 0.75 = echo) and doesn't give way to its echo (convose-web claudeEcho.js).
