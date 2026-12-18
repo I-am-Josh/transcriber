@@ -104,3 +104,8 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   0.7 s pause when a turn is clearly over, and wait through mid-sentence
   pauses; then start speaking on the first sentence; then check it live in
   the Convose Team Private Group and log real reply gaps.
+- 2026-12-18 evening: a reply is dropped when someone in the call has started
+  talking again before it's spoken (it answered "um, my question is" with "Go
+  ahead, Josh" after Josh carried on). A half-finished line put to it gets
+  "Mm-hmm."; a reply to it that takes over 1.2 s gets a "Hmm." first (Josh's
+  idea: fillers while it thinks). A bare "okay, great" no longer starts a reply.

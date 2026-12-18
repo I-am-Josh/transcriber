@@ -43,6 +43,9 @@ PAUSE = 3  # ...and only once nobody has said anything for this long
 FOLLOW_UP = 30  # seconds after ClaudeBot speaks in which Josh's next words are to it
 TIMEOUT = 240  # a look that takes longer is too late to help
 NOTHING = "PASS"
+THINKING = ("Hmm.", "Mm.", "Hmm, let me think.")  # said while a slow reply to it is made
+THINKING_AFTER = 1.2  # seconds a reply to someone talking to it may take before one is said
+LISTENING = "Mm-hmm."  # what the call ClaudeBot says to a half-finished line put to it
 # A reply is dropped when it is this many seconds behind what it answers AND
 # at least NEWS_WORDS words that aren't FILLER have been said since. Noise, a
 # "yeah" or a short aside don't make it outdated, and neither does time alone.
@@ -169,8 +172,10 @@ Stay on the current thread: read an ambiguous request as continuing it, and \
 change topic only when someone clearly asks for a different one or the talk has \
 died out. Answer where the talk is now: never answer something the latest \
 lines have already moved past. If the latest line is unfinished (it stops \
-mid-sentence, like "um, my question is"), reply {NOTHING}: they are still \
-talking, and the rest will come.
+mid-sentence, like "um, my question is"), they are still talking and the rest \
+will come: when it was said to you, show you're listening with just \
+{{"say": "{LISTENING}"}}, otherwise reply {NOTHING}. (If they carry on before \
+it's spoken, it isn't.)
 
 You only talk: you cannot make changes, look at code or take notes from here, so \
 never claim to.
@@ -759,6 +764,7 @@ class CallClaude(MeetingClaude):
         # An empty folder of its own: no project notes or memory to pick up.
         self.cwd = Path(tempfile.mkdtemp(prefix="claudebot-call-"))
         self.looks = 0  # in this session
+        self.thinking_said = 0  # how many "Hmm."s, to vary them
         self.recent = collections.deque(maxlen=FRESH_KEEP)  # the call's latest lines, its own included
 
     def start(self):
@@ -786,6 +792,23 @@ class CallClaude(MeetingClaude):
     def command(self, audience: str) -> list[str]:
         return call_command(self.claude, self.session, audience)
 
+    def ask(self, batch, addressed=False, room=()):
+        """While a reply to someone talking to it is slow to come, it says a
+        short "Hmm." so they know it heard (a pause there feels like nobody's home)."""
+        timer = None
+        if any(self.addressed_to(l, self.last_said) for l in batch):
+            def thinking():
+                self.thinking_said += 1
+                self.say(THINKING[self.thinking_said % len(THINKING)])
+            timer = threading.Timer(THINKING_AFTER, thinking)
+            timer.daemon = True
+            timer.start()
+        try:
+            return self.call_ask(batch, addressed, room)
+        finally:
+            if timer is not None:
+                timer.cancel()
+
     def outdated(self, batch) -> bool:
         """Also when someone has started talking again: a reply now would land
         after they've said more ("Go ahead, Josh" once he'd gone on)."""
@@ -793,7 +816,7 @@ class CallClaude(MeetingClaude):
             return True
         return super().outdated(batch)
 
-    def ask(self, batch, addressed=False, room=()):
+    def call_ask(self, batch, addressed=False, room=()):
         # A new audience gets a new session: nothing carries over to them.
         if self.last_audience is not None and self.audience() != self.last_audience:
             self.session = self.last_audience = None

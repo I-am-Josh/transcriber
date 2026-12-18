@@ -642,5 +642,31 @@ def test_call_claudebot_drops_a_reply_when_someone_has_started_talking_again():
     assert said == ["Go ahead, Josh, I'm listening."]
 
 
-def test_the_call_prompt_waits_out_an_unfinished_sentence():
+def test_the_call_prompt_waits_out_an_unfinished_sentence_with_a_mm_hmm():
     assert "unfinished" in mc.CALL_PROMPT
+    assert '{"say": "Mm-hmm."}' in mc.CALL_PROMPT
+
+
+def test_call_claudebot_says_hmm_when_a_reply_to_it_is_slow(monkeypatch):
+    import time as real_time
+    monkeypatch.setattr(mc, "THINKING_AFTER", 0.05)
+    said = []
+
+    def slow(args, input, **kwargs):
+        real_time.sleep(0.3)
+        return subprocess.CompletedProcess(args, 0, json.dumps(
+            {"result": '{"say": "Yes, I can hear you."}', "session_id": "s1"}), "")
+    call = mc.CallClaude(say=said.append, claude="claude", run=slow, clock=Clock())
+    call.hear([Line("Call", 999, 1000, "ClaudeBot, can you hear me?")])
+    call.step()
+    assert said[0] in mc.THINKING and said[1:] == ["Yes, I can hear you."]
+
+
+def test_call_claudebot_says_nothing_extra_when_the_reply_is_quick(monkeypatch):
+    monkeypatch.setattr(mc, "THINKING_AFTER", 5)
+    said = []
+    call = mc.CallClaude(say=said.append, claude="claude",
+                         run=fake_claude(['{"say": "Yes."}'], []), clock=Clock())
+    call.hear([Line("Call", 999, 1000, "ClaudeBot, can you hear me?")])
+    call.step()
+    assert said == ["Yes."]
