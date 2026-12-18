@@ -293,7 +293,7 @@ def test_waiting_for_accessibility_leaves_the_window_alone():
 
 
 def test_meeting_started_after_a_worker_error_says_so(monkeypatch):
-    monkeypatch.setattr(dictate, "MeetingWindow", lambda *args: FakeWindow())
+    monkeypatch.setattr(dictate, "MeetingWindow", lambda *args, **kwargs: FakeWindow())
     monkeypatch.setattr(dictate.SystemAudio, "start", lambda self: None)
     dictation = dictate.Dictation(overlay=None, menu=FakeMenu())
     error = "Transcriber stopped because of an error. Quit and open it again."
@@ -760,3 +760,19 @@ def test_a_call_claudebot_added_later_still_hears_who_is_in_the_call(monkeypatch
                                        "What these people are interested in — Sarah: juggling."]
     dictation.set_call_bot("Team")
     assert len(dictation.call_bot.room) == 2
+
+
+def test_meeting_notes_start_without_claudebot_until_it_is_invited(monkeypatch):
+    made = []
+    monkeypatch.setattr(dictate, "MeetingWindow", lambda *args, **kwargs: made.append(kwargs) or FakeWindow())
+    monkeypatch.setattr(dictate.SystemAudio, "start", lambda self: None)
+    monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
+    dictation = dictate.Dictation(overlay=None, menu=FakeMenu())
+    dictation.meeting_notes()
+    try:
+        assert dictation.meeting.claude is None
+        made[0]["on_claude"]()  # the notes' Invite ClaudeBot button
+        assert dictation.meeting.claude is not None
+    finally:
+        dictation.meeting.raw.put(None)
+        dictation.meeting.thread.join(timeout=2)

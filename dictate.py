@@ -894,8 +894,8 @@ class Meeting:
             if self.claude is not None:
                 self.claude.hear([line for _, line in new])
 
-    # Main thread: the notes ClaudeBot comes with the meeting notes (and goes
-    # with them); this turns it on or off.
+    # Main thread: the notes' Invite / Dismiss ClaudeBot button. Not there
+    # unless invited; it goes when the notes end.
     def toggle_claude(self):
         if self.ended:
             return
@@ -1500,6 +1500,12 @@ class Dictation:
             self.tasks_window.set_dev(state)
 
     # Main thread
+    # Main thread: the notes window is kept for the next meeting, so its
+    # button goes to whichever meeting is running.
+    def toggle_notes_claude(self):
+        if self.meeting is not None:
+            self.meeting.toggle_claude()
+
     def toggle_meeting_notes(self):
         """The dashboard's button: start meeting notes, or end them."""
         if self.meeting is not None:
@@ -1515,10 +1521,11 @@ class Dictation:
         if self.notes_window is None:
             # Beside the tasks in the dashboard when there is one.
             if self.tasks_window is not None:
-                self.notes_window = MeetingWindow(self.close_meeting, pane=self.tasks_window.notes_pane,
+                self.notes_window = MeetingWindow(self.close_meeting, on_claude=self.toggle_notes_claude,
+                                                  pane=self.tasks_window.notes_pane,
                                                   title_prefix=f"{TASKS_TITLE} · ", bottom_space=BAR_SPACE)
             else:
-                self.notes_window = MeetingWindow(self.close_meeting)
+                self.notes_window = MeetingWindow(self.close_meeting, on_claude=self.toggle_notes_claude)
         meeting = Meeting(self, self.notes_window)
         self.meeting = meeting
         meeting.start()
@@ -1527,7 +1534,6 @@ class Dictation:
         elif not self.ready:
             # It records meanwhile; the worker clears this once it can write lines down.
             meeting.set_status(LOADING_MODEL)
-        meeting.toggle_claude()  # the notes ClaudeBot comes with the notes
         self.menu.set_meeting(True)
         if self.tasks_window is not None:
             self.tasks_window.set_meeting(True)
