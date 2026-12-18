@@ -305,3 +305,33 @@ def test_the_tabs_log_lines_go_into_transcribers_log(served, capsys):
         headers={"Origin": "http://localhost:3001", "Content-Type": "text/plain;charset=UTF-8"})
     assert urllib.request.urlopen(request, timeout=5).status == 204
     assert "[tab] [bot] mic is not live — holding" in capsys.readouterr().out
+
+
+def test_a_line_is_kept_for_the_next_tab_when_the_asking_one_has_gone(voice_with_tab):
+    # A reloaded tab: the old page's request is still open but nobody's there.
+    assert voice_with_tab.say("hello")
+    voice_with_tab.work.join()
+    assert voice_with_tab.next_speech(5, alive=lambda: False) is None
+    body = voice_with_tab.next_speech(5)
+    assert body is not None and json.loads(body)["text"] == "hello"
+
+
+def test_a_gone_tab_stops_waiting_without_an_item(voice_with_tab):
+    started = time.monotonic()
+    assert voice_with_tab.next_speech(5, alive=lambda: False) is None
+    assert time.monotonic() - started < 2
+
+
+def test_a_reloaded_tabs_open_request_does_not_take_the_next_line(served, monkeypatch):
+    import socket as sk
+    monkeypatch.setattr(mv, "WAIT", 3)
+    old = sk.create_connection(("127.0.0.1", 8793))
+    old.sendall(b"GET /speech HTTP/1.1\r\nHost: x\r\nOrigin: http://localhost:3000\r\n\r\n")
+    time.sleep(0.3)
+    old.close()  # the page reloaded
+    time.sleep(0.2)
+    assert served.say("hello")
+    served.work.join()
+    time.sleep(0.8)  # the old request notices it's gone
+    body = json.loads(ask().read())
+    assert body["text"] == "hello"

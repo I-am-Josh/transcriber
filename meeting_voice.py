@@ -13,10 +13,13 @@ import itertools
 import json
 import queue
 import re
+import select
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 
@@ -33,6 +36,7 @@ SETTINGS = Path.home() / "Library" / "Application Support" / "Transcriber" / "cl
 RATE = 16000  # what the bot tab's microphone takes: 16 kHz mono 16-bit
 KOKORO_RATE = 24000
 WAIT = 20  # seconds a tab's request waits for something to say
+ALIVE_CHECK = 0.5  # seconds between looks at whether the waiting tab is still there
 LISTENER_GONE = WAIT + 10  # no request for this long: no tab is listening
 MAX_AGE = 15  # seconds an item may wait for the tab before it's too late to say
 ROOM_MAX = 4000  # bytes; a room note is a sentence or two
@@ -212,7 +216,17 @@ class Voice:
                 if self.path != "/speech" or (origin and not LOCAL.match(origin)):
                     self.send_error(404)
                     return
-                body = voice.next_speech(WAIT)
+                connection = self.connection
+
+                def alive():
+                    """The tab hasn't closed its end (a closed one reads as empty)."""
+                    try:
+                        readable, _, _ = select.select([connection], [], [], 0)
+                        return not readable or connection.recv(1, socket.MSG_PEEK) != b""
+                    except OSError:
+                        return False
+
+                body = voice.next_speech(WAIT, alive)
                 self.send_response(200 if body else 204)
                 if origin:
                     self.send_header("Access-Control-Allow-Origin", origin)
@@ -288,15 +302,28 @@ class Voice:
     def fresh(self, item) -> bool:
         return item["generation"] == self.generation and self.clock() - item["made"] <= MAX_AGE
 
-    def next_speech(self, wait: float) -> bytes | None:
-        """The next item for the tab, as JSON, or None after `wait` seconds."""
+    def next_speech(self, wait: float, alive: Callable[[], bool] = lambda: True) -> bytes | None:
+        """The next item for the tab, as JSON, or None after `wait` seconds.
+
+        `alive` says whether the asking tab is still there: a reloaded page
+        leaves its request open, and a line handed to it was never heard.
+        Such a request gets nothing; the line stays for the tab that's there."""
         self.last_asked = self.clock()
         deadline = time.monotonic() + wait
         body = None
         while body is None:
+            left = deadline - time.monotonic()
+            if left <= 0 or not alive():
+                break
             try:
-                item = self.speech.get(timeout=max(0.0, deadline - time.monotonic()))
+                item = self.speech.get(timeout=min(left, ALIVE_CHECK))
             except queue.Empty:
+                continue
+            if not alive():
+                with self.speech.mutex:  # back at the front, for the next request
+                    self.speech.queue.appendleft(item)
+                    self.speech.not_empty.notify()
+                print(f"[voice] line {item['id']} kept: the tab that asked has gone", flush=True)
                 break
             if self.fresh(item):
                 body = json.dumps({key: item[key] for key in ("id", "kind", "text", "pcm")}).encode()
