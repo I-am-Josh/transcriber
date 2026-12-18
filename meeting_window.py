@@ -74,6 +74,9 @@ class MeetingNotesDelegate(AppKit.NSObject):
     def windowDidResize_(self, notification):
         self.owner.layout()
 
+    def paneResized_(self, notification):
+        self.owner.layout()
+
     def claudeClicked_(self, sender):
         self.owner.on_claude()
 
@@ -97,14 +100,20 @@ class MeetingWindow:
                  on_voice: Callable[[str], None] | None = None,
                  on_dev_server: Callable[[], None] | None = None,
                  audiences: list[str] | None = None, audience: str | None = None,
-                 on_audience: Callable[[str], None] | None = None):
+                 on_audience: Callable[[str], None] | None = None,
+                 pane=None, title_prefix: str = "", bottom_space: float = 0):
         """`on_claude` is called when Invite / Dismiss ClaudeBot is clicked;
         without it there's no such button. `voices` are the names in the
         "Voice: …" menu next to it, `voice` the one shown, and `on_voice` is
         called with the one picked. `on_dev_server` is called when the dev
         server button is clicked; without it there's no such button.
         `audiences`, `audience` and `on_audience` are the same for the
-        "Talking to: …" menu (the team, or Convose users)."""
+        "Talking to: …" menu (the team, or Convose users).
+
+        `pane`: an NSView in another window (the dashboard's) to show the notes
+        in, instead of a window of their own; the elapsed time then goes in
+        that window's title, after `title_prefix`, and `bottom_space` pt are
+        left clear at its bottom (the dashboard's floating bar sits there)."""
         self.on_voice = on_voice
         self.on_audience = on_audience
         self.on_dev_server = on_dev_server
@@ -113,6 +122,9 @@ class MeetingWindow:
         self.started = None
         self.timer = None
         self.lengths = []  # length of each paragraph, to find where paragraph i starts
+        self.pane = pane
+        self.title_prefix = title_prefix
+        self.bottom_space = bottom_space
 
         style = (
             AppKit.NSWindowStyleMaskTitled
@@ -120,19 +132,25 @@ class MeetingWindow:
             | AppKit.NSWindowStyleMaskMiniaturizable
             | AppKit.NSWindowStyleMaskResizable
         )
-        self.window = MeetingNotesWindow.alloc().initWithContentRect_styleMask_backing_defer_(
-            ((0, 0), (720, 520)), style, AppKit.NSBackingStoreBuffered, False
-        )
-        self.window.setReleasedWhenClosed_(False)
-        self.window.setContentMinSize_((360, 200))
-        self.window.setAppearance_(AppKit.NSAppearance.appearanceNamed_(AppKit.NSAppearanceNameDarkAqua))
-        self.window.center()
-        self.window.setFrameAutosaveName_("MeetingNotes")  # brings back the last size and place
         self.delegate = MeetingNotesDelegate.alloc().init()
         self.delegate.owner = self
-        self.window.setDelegate_(self.delegate)
+        if pane is not None:
+            self.window = pane.window()  # for its title and its sheets
+            pane.setPostsFrameChangedNotifications_(True)
+            AppKit.NSNotificationCenter.defaultCenter().addObserver_selector_name_object_(
+                self.delegate, "paneResized:", AppKit.NSViewFrameDidChangeNotification, pane)
+        else:
+            self.window = MeetingNotesWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+                ((0, 0), (720, 520)), style, AppKit.NSBackingStoreBuffered, False
+            )
+            self.window.setReleasedWhenClosed_(False)
+            self.window.setContentMinSize_((360, 200))
+            self.window.setAppearance_(AppKit.NSAppearance.appearanceNamed_(AppKit.NSAppearanceNameDarkAqua))
+            self.window.center()
+            self.window.setFrameAutosaveName_("MeetingNotes")  # brings back the last size and place
+            self.window.setDelegate_(self.delegate)
 
-        view = self.window.contentView()
+        view = self.view = pane if pane is not None else self.window.contentView()
         view.setWantsLayer_(True)
         view.layer().setBackgroundColor_(Quartz.CGColorCreateGenericGray(0.08, 0.97))
 
@@ -166,7 +184,8 @@ class MeetingWindow:
         self.text.setAutoresizingMask_(AppKit.NSViewWidthSizable)
         self.scroll.setDocumentView_(self.text)
         view.addSubview_(self.scroll)
-        self.window.setInitialFirstResponder_(self.text)
+        if pane is None:
+            self.window.setInitialFirstResponder_(self.text)
 
         # The system font, with digits of equal width so every time is too.
         font = AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(15, AppKit.NSFontWeightRegular)
@@ -265,7 +284,7 @@ class MeetingWindow:
         hours, rest = divmod(seconds, 3600)
         minutes, seconds = divmod(rest, 60)
         elapsed = f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
-        self.window.setTitle_(f"Meeting notes — {self.started:%H:%M} · {elapsed}")
+        self.window.setTitle_(f"{self.title_prefix}Meeting notes — {self.started:%H:%M} · {elapsed}")
 
     def insert(self, index: int, line: Line) -> None:
         """Show `line` as paragraph `index`. The view follows new lines only
@@ -353,7 +372,7 @@ class MeetingWindow:
         following the end and keep it there: a shorter view would otherwise
         lose the last lines."""
         following = self.at_bottom()
-        width, height = self.window.contentView().bounds().size
+        width, height = self.view.bounds().size
         left = PAD + self.text.textContainer().lineFragmentPadding()  # in line with the text
         right = width - PAD
         bar = 0  # height of the bar under the transcript
@@ -397,6 +416,12 @@ class MeetingWindow:
             self.status.setFrame_(((left, y), (max(0, right - left), size.height)))
             bar = max(bar, size.height)
         bottom = bar + STATUS_GAP if bar else 0
+        if self.bottom_space:  # everything above the space, status line included
+            bottom += self.bottom_space
+            for control in (self.status, self.claude_button, self.voice_menu, self.audience_menu,
+                            self.dev_button, self.claude_label):
+                (x, y), size = control.frame()
+                control.setFrame_(((x, y + self.bottom_space), size))
         self.scroll.setFrame_(((0, bottom), (width, height - bottom)))
         if following:
             self.scroll_to_end()
@@ -463,7 +488,8 @@ class MeetingWindow:
         if self.timer is not None:
             self.timer.invalidate()
             self.timer = None
-        self.window.close()
+        if self.pane is None:  # a pane is hidden by its window's owner
+            self.window.close()
 
     def front(self) -> None:
         self.window.makeKeyAndOrderFront_(None)

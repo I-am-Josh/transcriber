@@ -19,19 +19,24 @@ import AppKit
 import objc
 import Quartz
 
-from meeting_window import DEV_TIPS, DEV_TITLES, VOICE_PREFIX
+from meeting_window import VOICE_PREFIX
 
 PAD = 20  # around the list
 ROW_HEIGHT = 34  # of a row's one line, so every row is the same height collapsed
 ROW_PAD = 12  # inside a row's card
 ROW_GAP = 8  # between rows
 BUTTON_WIDTH = 76
-SCREEN_MARGIN = 40  # pt between the window and the screen's edges
+TITLE = "Transcriber dashboard"
+NOTES_SHARE = 0.5  # of the window's width the meeting notes take when open
 JOBS_EVERY = 2  # seconds between looks at the running jobs
 BUTTON_HEIGHT = 30
 BUTTON_RADIUS = 6
-BAR_SPACE = 96  # pt kept clear under the list, so its last row can scroll above the bar
+BAR_SPACE = 110  # pt kept clear under the list, so its last row can scroll above the bar
 BAR_GAP = 18  # pt between the bar and the window's bottom edge
+BAR_BUTTON_HEIGHT = 44  # every control in the bar, menu included
+BAR_FONT = 15
+BAR_FILL = (0.25, 0.25, 0.28)  # one colour for the whole bar
+BAR_TEXT = (0.97, 0.97, 0.97)
 # What things do, shown on hover.
 BUTTON_TIPS = {
     "Stop": "Shuts down this thing a task left running",
@@ -41,6 +46,7 @@ BUTTON_TIPS = {
     "Done": "Marks this as looked at and moves it to Checked. Nothing in your code changes.",
 }
 CALL_TITLES = {"Users": "ClaudeBot → call · Users", "Team": "ClaudeBot → call · Team"}
+MEETING_TITLES = {False: "Start meeting notes", True: "End meeting notes"}
 CALL_TIPS = {
     "Users": "Puts ClaudeBot in the Convose call to talk with Convose users: a friendly guest that "
              "never talks about the code. The bot tab (?bot=1&voice=claude) must be in the call.",
@@ -153,9 +159,6 @@ class TasksDelegate(AppKit.NSObject):
     def meetingClicked_(self, sender):
         self.owner.on_meeting()
 
-    def devClicked_(self, sender):
-        self.owner.on_dev()
-
     def voiceChanged_(self, sender):
         self.owner.on_voice(sender.titleOfSelectedItem()[len(VOICE_PREFIX):])
 
@@ -168,15 +171,14 @@ class TasksWindow:
                  on_cancel: Callable[[str], None] = lambda task_id: None,
                  on_call: Callable[[str | None], None] | None = None,
                  on_meeting: Callable[[], None] | None = None,
-                 on_dev: Callable[[], None] | None = None,
                  voices: list[str] | None = None, voice: str | None = None,
                  on_voice: Callable[[str], None] | None = None):
         """`jobs` lists what tasks left running (see bg_jobs.py), `on_stop`
         ends one, `on_undo` has a task undo everything it changed, and
         `on_cancel` stops one that's still working. The bar: `on_call` puts
         ClaudeBot in the call for "Users" or "Team" (None takes it out),
-        `on_meeting` starts or shows meeting notes, `on_dev` starts or stops the
-        dev server, and `on_voice` picks one of `voices` (`voice` is shown)."""
+        `on_meeting` starts or ends meeting notes (shown in `notes_pane`, beside
+        the tasks), and `on_voice` picks one of `voices` (`voice` is shown)."""
         self.items = items
         self.on_done = on_done
         self.on_open = on_open
@@ -186,11 +188,9 @@ class TasksWindow:
         self.on_cancel = on_cancel
         self.on_call = on_call
         self.on_meeting = on_meeting
-        self.on_dev = on_dev
         self.voices, self.voice, self.on_voice = voices or [], voice, on_voice
         self.call = None  # the audience ClaudeBot is in the call for, if it is
         self.meeting = False  # meeting notes are running
-        self.dev = None  # the dev server: None, "starting", "on" or "elsewhere"
         self.show_checked = False  # the Checked list is folded away until asked for
         self.expanded: set[str] = set()  # ids of the rows showing their details
         self.shown_jobs = None  # the job ids last shown, so the poll only redraws on a change
@@ -201,20 +201,31 @@ class TasksWindow:
                  | AppKit.NSWindowStyleMaskMiniaturizable | AppKit.NSWindowStyleMaskResizable)
         self.window = AppKit.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
             ((0, 0), (940, 760)), style, AppKit.NSBackingStoreBuffered, False)
-        self.window.setTitle_("Claude tasks")
+        self.window.setTitle_(TITLE)
         self.window.setReleasedWhenClosed_(False)
         self.window.setContentMinSize_((560, 320))
         self.window.setAppearance_(AppKit.NSAppearance.appearanceNamed_(AppKit.NSAppearanceNameDarkAqua))
-        # Nearly the whole screen, a margin short of its edges, every time it opens.
+        # The whole screen (bar the menu bar and Dock), every time it opens.
         screen = AppKit.NSScreen.mainScreen()
         if screen is not None:
-            self.window.setFrame_display_(AppKit.NSInsetRect(screen.visibleFrame(), SCREEN_MARGIN, SCREEN_MARGIN), False)
+            self.window.setFrame_display_(screen.visibleFrame(), False)
         else:
             self.window.center()
 
-        content = self.window.contentView()
+        # Side by side: the tasks, and the meeting notes while they run.
+        self.split = AppKit.NSSplitView.alloc().initWithFrame_(self.window.contentView().bounds())
+        self.split.setVertical_(True)
+        self.split.setDividerStyle_(AppKit.NSSplitViewDividerStyleThin)
+        self.split.setAutoresizingMask_(AppKit.NSViewWidthSizable | AppKit.NSViewHeightSizable)
+        self.window.contentView().addSubview_(self.split)
+        content = AppKit.NSView.alloc().initWithFrame_(self.split.bounds())
         content.setWantsLayer_(True)
         content.layer().setBackgroundColor_(Quartz.CGColorCreateGenericGray(0.07, 1))
+        self.split.addSubview_(content)
+        # MeetingWindow fills this in (see its `pane`); hidden until notes start.
+        self.notes_pane = AppKit.NSView.alloc().initWithFrame_(self.split.bounds())
+        self.notes_pane.setHidden_(True)
+        self.split.addSubview_(self.notes_pane)
 
         self.scroll = AppKit.NSScrollView.alloc().init()
         self.scroll.setTranslatesAutoresizingMaskIntoConstraints_(False)
@@ -259,7 +270,8 @@ class TasksWindow:
             self.bar.layer().setCornerRadius_(16)
             self.bar.layer().setMasksToBounds_(True)
             self.bar.setTranslatesAutoresizingMaskIntoConstraints_(False)
-            content.addSubview_(self.bar)
+            # Over the whole window, tasks and notes alike, so it fits either way.
+            self.window.contentView().addSubview_(self.bar)
             self.bar_row = AppKit.NSStackView.alloc().init()
             self.bar_row.setOrientation_(AppKit.NSUserInterfaceLayoutOrientationHorizontal)
             self.bar_row.setAlignment_(AppKit.NSLayoutAttributeCenterY)
@@ -268,8 +280,9 @@ class TasksWindow:
             self.bar_row.setTranslatesAutoresizingMaskIntoConstraints_(False)
             self.bar.addSubview_(self.bar_row)
             for constraint in (
-                self.bar.centerXAnchor().constraintEqualToAnchor_(content.centerXAnchor()),
-                self.bar.bottomAnchor().constraintEqualToAnchor_constant_(content.bottomAnchor(), -BAR_GAP),
+                self.bar.centerXAnchor().constraintEqualToAnchor_(self.window.contentView().centerXAnchor()),
+                self.bar.bottomAnchor().constraintEqualToAnchor_constant_(
+                    self.window.contentView().bottomAnchor(), -BAR_GAP),
                 self.bar_row.topAnchor().constraintEqualToAnchor_(self.bar.topAnchor()),
                 self.bar_row.bottomAnchor().constraintEqualToAnchor_(self.bar.bottomAnchor()),
                 self.bar_row.leadingAnchor().constraintEqualToAnchor_(self.bar.leadingAnchor()),
@@ -286,7 +299,8 @@ class TasksWindow:
     # Building blocks
 
     def button(self, title: str, action: str, item_id: str | None, fill: tuple, text: tuple,
-               width: float | None = BUTTON_WIDTH, tip: str | None = None):
+               width: float | None = BUTTON_WIDTH, tip: str | None = None,
+               height: float = BUTTON_HEIGHT, size: float = 13):
         """A flat button with small corners: `fill` and `text` are RGB, 0-1.
         `width` None: as wide as its title needs."""
         button = AppKit.NSButton.buttonWithTitle_target_action_(title, self.delegate, action)
@@ -295,13 +309,13 @@ class TasksWindow:
         button.layer().setBackgroundColor_(Quartz.CGColorCreateGenericRGB(*fill, 1))
         button.layer().setCornerRadius_(BUTTON_RADIUS)
         button.setAttributedTitle_(AppKit.NSAttributedString.alloc().initWithString_attributes_(title, {
-            AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_weight_(13, AppKit.NSFontWeightSemibold),
+            AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_weight_(size, AppKit.NSFontWeightSemibold),
             AppKit.NSForegroundColorAttributeName: AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(*text, 1),
         }))
         if width is None:
-            width = button.attributedTitle().size().width + 28
+            width = button.attributedTitle().size().width + 2 * height * 0.6
         button.widthAnchor().constraintEqualToConstant_(width).setActive_(True)
-        button.heightAnchor().constraintEqualToConstant_(BUTTON_HEIGHT).setActive_(True)
+        button.heightAnchor().constraintEqualToConstant_(height).setActive_(True)
         if item_id is not None:
             button.setIdentifier_(item_id)
         button.setToolTip_(tip or BUTTON_TIPS.get(title))
@@ -309,49 +323,64 @@ class TasksWindow:
 
     # The bar
 
+    def bar_button(self, title: str, action: str, item_id: str | None, tip: str):
+        """A button of the bar: all the same colour and height."""
+        return self.button(title, action, item_id, BAR_FILL, BAR_TEXT, width=None, tip=tip,
+                           height=BAR_BUTTON_HEIGHT, size=BAR_FONT)
+
     def build_bar(self) -> None:
         if self.bar is None:
             return
         for view in list(self.bar_row.arrangedSubviews()):
             self.bar_row.removeView_(view)
-        blue, grey = ((0.18, 0.42, 0.92), (1, 1, 1)), ((0.3, 0.3, 0.32), (0.95, 0.95, 0.95))
-        red, light = ((0.8, 0.22, 0.22), (1, 1, 1)), ((0.92, 0.92, 0.93), (0.1, 0.1, 0.12))
         if self.call is None:
-            for audience, colours in (("Users", blue), ("Team", grey)):
-                self.bar_row.addArrangedSubview_(self.button(
-                    CALL_TITLES[audience], "callClicked:", audience, *colours, width=None, tip=CALL_TIPS[audience]))
+            for audience in ("Users", "Team"):
+                self.bar_row.addArrangedSubview_(self.bar_button(
+                    CALL_TITLES[audience], "callClicked:", audience, CALL_TIPS[audience]))
         else:
-            self.bar_row.addArrangedSubview_(self.button(
-                f"Take ClaudeBot out of the call · {self.call}", "callClicked:", "remove", *red, width=None,
-                tip="ClaudeBot stops listening and talking in the Convose call"))
+            self.bar_row.addArrangedSubview_(self.bar_button(
+                f"Take ClaudeBot out of the call · {self.call}", "callClicked:", "remove",
+                "ClaudeBot stops listening and talking in the Convose call"))
         if self.voices:
-            menu = AppKit.NSPopUpButton.alloc().initWithFrame_pullsDown_(((0, 0), (120, 26)), False)
+            # Looks like the buttons: no bezel, the same fill, height and font.
+            menu = AppKit.NSPopUpButton.alloc().initWithFrame_pullsDown_(((0, 0), (120, BAR_BUTTON_HEIGHT)), False)
             menu.addItemsWithTitles_([VOICE_PREFIX + name for name in self.voices])
             if self.voice in self.voices:
                 menu.selectItemWithTitle_(VOICE_PREFIX + self.voice)
+            menu.setBordered_(False)
+            menu.setFont_(AppKit.NSFont.systemFontOfSize_weight_(BAR_FONT, AppKit.NSFontWeightSemibold))
+            menu.setWantsLayer_(True)
+            menu.layer().setBackgroundColor_(Quartz.CGColorCreateGenericRGB(*BAR_FILL, 1))
+            menu.layer().setCornerRadius_(BUTTON_RADIUS)
+            menu.heightAnchor().constraintEqualToConstant_(BAR_BUTTON_HEIGHT).setActive_(True)
+            menu.widthAnchor().constraintEqualToConstant_(
+                menu.intrinsicContentSize().width + 2 * BAR_BUTTON_HEIGHT * 0.4).setActive_(True)
             menu.setTarget_(self.delegate)
             menu.setAction_("voiceChanged:")
             menu.setToolTip_("The voice ClaudeBot uses when it speaks in the call")
             self.bar_row.addArrangedSubview_(menu)
-        self.bar_row.addArrangedSubview_(self.button(
-            "Show meeting notes" if self.meeting else "Start meeting notes", "meetingClicked:", None, *light,
-            width=None, tip="Your private meeting notes: both sides of the call written down, with "
-                            "ClaudeBot's notes and the tasks you ask it for"))
-        self.bar_row.addArrangedSubview_(self.button(
-            DEV_TITLES.get(self.dev, DEV_TITLES[None]), "devClicked:", None, *grey, width=None,
-            tip=DEV_TIPS.get(self.dev, DEV_TIPS[None])))
+        self.bar_row.addArrangedSubview_(self.bar_button(
+            MEETING_TITLES[self.meeting], "meetingClicked:", None,
+            "Your private meeting notes, beside the tasks: both sides of the call written down, "
+            "with ClaudeBot's notes and the tasks you ask it for" if not self.meeting else
+            "Ends the meeting notes; you're asked whether to save them"))
 
     def set_call(self, audience: str | None) -> None:
         self.call = audience
         self.build_bar()
 
     def set_meeting(self, running: bool) -> None:
+        """Meeting notes started (shown beside the tasks) or ended (hidden)."""
         self.meeting = running
         self.build_bar()
-
-    def set_dev(self, state: str | None) -> None:
-        self.dev = state
-        self.build_bar()
+        if running == self.notes_pane.isHidden():
+            self.notes_pane.setHidden_(not running)
+            self.split.adjustSubviews()
+            if running:
+                width = self.split.bounds().size.width
+                self.split.setPosition_ofDividerAtIndex_(width * (1 - NOTES_SHARE), 0)
+            else:
+                self.window.setTitle_(TITLE)
 
     def section(self, title: str, count: int, folded: bool | None = None):
         """A heading; `folded` True or False makes it a button that shows or hides its rows."""
@@ -582,7 +611,6 @@ if __name__ == "__main__":
                          lambda: jobs, lambda job_id: jobs.clear(), lambda task_id: print("undo", task_id),
                          on_call=lambda audience: window.set_call(audience),
                          on_meeting=lambda: window.set_meeting(not window.meeting),
-                         on_dev=lambda: window.set_dev(None if window.dev else "on"),
                          voices=["Puck", "Heart"], voice="Puck", on_voice=print)
     window.show()
     AppHelper.runEventLoop()

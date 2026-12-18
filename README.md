@@ -74,7 +74,7 @@ side too, and those repeats are left out. Holding fn still types as usual during
 a meeting, and what you say also goes into the notes. The word list applies here
 too. The speech model stays loaded for the whole meeting.
 
-**The Claude tasks window is the dashboard.** It opens when Transcriber starts.
+**The Transcriber dashboard** (Claude's tasks) opens full screen when Transcriber starts.
 Click a row to open its details; tasks you've marked Done are folded away under
 **Checked** (click it to show them). A bar floats at the bottom:
 
@@ -85,8 +85,12 @@ Click a row to open its details; tasks you've marked Done are folded away under
   with **Team** it's the usual: Josh and Eapen, the code, the product.
   **Take ClaudeBot out of the call** stops it.
 - **Voice: Puck / Heart** picks its voice (remembered).
-- **Start meeting notes** (or **Show meeting notes**).
-- **Start dev server** / **Stop dev server**.
+- **Start meeting notes**: the notes open beside the tasks, splitting the
+  window; **End meeting notes** asks whether to save them and closes them.
+
+The ClaudeBot call buttons start convose-web's dev server themselves if it isn't
+running. Who joined the call and their profile interests reach ClaudeBot even if
+it's put in the call after they joined.
 
 **ClaudeBot in the call.** For people to hear it, open a second browser tab on
 convose-web's dev server (port 3001), logged into a bot account, with

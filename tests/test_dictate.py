@@ -747,3 +747,16 @@ def test_the_notes_claudebot_keeps_quiet_while_claudebot_is_in_the_call(monkeypa
     dictation.call_bot = None
     meeting.claude.say("Yes, I'm here, Josh.")
     assert [l.text for l in meeting.claude_said][-1] == "Yes, I'm here, Josh."
+
+
+def test_a_call_claudebot_added_later_still_hears_who_is_in_the_call(monkeypatch):
+    # The tab tells who joined and their interests once; ClaudeBot may be
+    # added to the call after that.
+    dictation = dashboard_dictation(monkeypatch)
+    dictation.room_note("Sarah joined the call.")
+    dictation.room_note("What these people are interested in — Sarah: juggling.")
+    dictation.set_call_bot("Users")
+    assert dictation.call_bot.room == ["Sarah joined the call.",
+                                       "What these people are interested in — Sarah: juggling."]
+    dictation.set_call_bot("Team")
+    assert len(dictation.call_bot.room) == 2

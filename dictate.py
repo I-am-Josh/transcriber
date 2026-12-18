@@ -41,7 +41,7 @@ from meeting_claude import ROOM_KEEP, MeetingClaude
 from meeting_task import TaskRunner
 from meeting_voice import VOICES, Voice
 from meeting_window import MeetingWindow
-from tasks_window import TasksWindow
+from tasks_window import BAR_SPACE, TITLE as TASKS_TITLE, TasksWindow
 from speech import (
     DICTATION_ABOVE_NOISE, MIN_SECONDS, SAMPLE_RATE, Segmenter, loudest_run, speech_level, speech_start,
 )
@@ -80,6 +80,7 @@ SILENT_OTHER_SIDE = (
     "in System Settings → Privacy & Security → Screen & System Audio Recording."
 )
 LOADING_MODEL = "Loading the model…"
+ROOM_HEARD = 50  # room notes kept for a call ClaudeBot added later
 FINISHING = "Finishing…"
 FLUSH = "flush"  # in Meeting.raw: end both sides' lines now, the window is closing
 FLUSHED = "flushed"  # in Meeting.utterances: every line from before the close is ahead of this
@@ -354,6 +355,7 @@ class Overlay:
     PAD, WAVE_WIDTH = 18, 70
     MARGIN = 40  # gap to the screen edges once it's as wide as it gets
     MAX_HEIGHT = 0.6  # of the screen; past this the oldest words scroll off
+    BOTTOM = 120  # pt above the screen's bottom edge: over the dashboard's bar, not on it
     LIVE_WIDTH = 1100  # the box keeps this width for the whole dictation, Listening… included
 
     def __init__(self):
@@ -430,7 +432,8 @@ class Overlay:
             text = "…" + " ".join(text.split()[max(1, len(text.split()) // 10):])
         height = max(self.HEIGHT, text_height + 2 * self.PAD)
         x = screen.origin.x + (screen.size.width - width) / 2
-        y = screen.origin.y + (screen.size.height - height - 12 if self.top else 60)
+        # From the bottom: clear of the dashboard's bar of buttons.
+        y = screen.origin.y + (screen.size.height - height - 12 if self.top else self.BOTTOM)
         self.panel.setFrame_display_(((x, y), (width, height)), True)
         self.label.setFrame_(((left, (height - text_height) / 2), (text_width, text_height)))
         self.wave.setFrameOrigin_((self.PAD, height - (self.HEIGHT + 32) / 2))  # level with the first line
@@ -1030,6 +1033,9 @@ class Dictation:
         self.voice.on_call = self.call_audio
         self.dev_server = DevServer()  # convose-web's, for the voice tab; one per app
         self.call_bot = None  # a CallBot while ClaudeBot is in the call; set on the main thread
+        # What the bot tab said about the call (who's in it, their interests),
+        # kept for a call ClaudeBot added later: the tab tells each thing once.
+        self.room_heard = collections.deque(maxlen=ROOM_HEARD)
         self.notes_window = None  # made the first time it's needed, then reused
         # The worker can't write anything down: waiting for Accessibility, or stopped by an error.
         self.stuck = False
@@ -1387,8 +1393,7 @@ class Dictation:
         self.tasks_window = TasksWindow(self.tasks.items, self.task_checked, self.open_task,
                                         bg_jobs.everything, bg_jobs.stop, self.tasks.undo,
                                         self.tasks.cancel,
-                                        on_call=self.set_call_bot, on_meeting=self.meeting_notes,
-                                        on_dev=self.toggle_dev_server,
+                                        on_call=self.set_call_bot, on_meeting=self.toggle_meeting_notes,
                                         voices=list(VOICES), voice=self.voice.voice_name,
                                         on_voice=self.voice.set_voice)
         self.tasks_window.show()
@@ -1418,6 +1423,8 @@ class Dictation:
 
     # The voice server's threads: a note from the call, for both ClaudeBots
     def room_note(self, text):
+        self.room_heard.append((time.time(), text))
+        call_log.write("room", "Room", text)
         meeting, bot = self.meeting, self.call_bot
         if meeting is not None:
             meeting.hear_room(text)
@@ -1442,6 +1449,8 @@ class Dictation:
             self.voice.load()
             bot = CallBot(audience, self.voice, wake=lambda: self.events.put("meeting"),
                           on_said=self.call_bot_said)
+            for at, text in list(self.room_heard):  # who's in the call, and their interests
+                bot.hear_room(text, at)
             self.call_bot = bot
             bot.start()
             self.events.put("meeting_start")  # the worker loads the model if it must
@@ -1491,13 +1500,25 @@ class Dictation:
             self.tasks_window.set_dev(state)
 
     # Main thread
+    def toggle_meeting_notes(self):
+        """The dashboard's button: start meeting notes, or end them."""
+        if self.meeting is not None:
+            self.close_meeting()
+        else:
+            self.meeting_notes()
+
     def meeting_notes(self):
         """The menu item: start meeting notes, or bring their window back."""
         if self.meeting is not None:
             self.meeting.window.front()
             return
         if self.notes_window is None:
-            self.notes_window = MeetingWindow(self.close_meeting)
+            # Beside the tasks in the dashboard when there is one.
+            if self.tasks_window is not None:
+                self.notes_window = MeetingWindow(self.close_meeting, pane=self.tasks_window.notes_pane,
+                                                  title_prefix=f"{TASKS_TITLE} · ", bottom_space=BAR_SPACE)
+            else:
+                self.notes_window = MeetingWindow(self.close_meeting)
         meeting = Meeting(self, self.notes_window)
         self.meeting = meeting
         meeting.start()
