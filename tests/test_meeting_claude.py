@@ -642,9 +642,9 @@ def test_call_claudebot_drops_a_reply_when_someone_has_started_talking_again():
     assert said == ["Go ahead, Josh, I'm listening."]
 
 
-def test_the_call_prompt_waits_out_an_unfinished_sentence_with_a_mm_hmm():
+def test_the_call_prompt_waits_out_an_unfinished_sentence_with_a_go_on():
     assert "unfinished" in mc.CALL_PROMPT
-    assert '{"say": "Mm-hmm."}' in mc.CALL_PROMPT
+    assert '{"say": "Go on."}' in mc.CALL_PROMPT
 
 
 def test_call_claudebot_says_hmm_when_a_reply_to_it_is_slow(monkeypatch):
@@ -670,3 +670,26 @@ def test_call_claudebot_says_nothing_extra_when_the_reply_is_quick(monkeypatch):
     call.hear([Line("Call", 999, 1000, "ClaudeBot, can you hear me?")])
     call.step()
     assert said == ["Yes."]
+
+
+def test_no_let_me_think_once_the_reply_has_started(monkeypatch):
+    import time as real_time
+    monkeypatch.setattr(mc, "THINKING_AFTER", 0.05)
+    said = []
+
+    def streams_then_lingers(args, input, on_line=None, **kwargs):
+        if on_line:
+            on_line(json.dumps({"type": "stream_event", "event": {"type": "content_block_delta",
+                    "delta": {"type": "text_delta", "text": '{"say": "Yes, I can hear you."}'}}}))
+        real_time.sleep(0.3)
+        return subprocess.CompletedProcess(args, 0, json.dumps(
+            {"result": '{"say": "Yes, I can hear you."}', "session_id": "s1"}), "")
+    call = mc.CallClaude(say=said.append, claude="claude", run=streams_then_lingers, clock=Clock())
+    call.hear([Line("Call", 999, 1000, "ClaudeBot, can you hear me?")])
+    call.step()
+    assert said == ["Yes, I can hear you."]
+
+
+def test_users_prompt_fits_how_many_are_in_the_call():
+    assert "With one person and you" in mc.USERS_PROMPT
+    assert "interests they share" in mc.USERS_PROMPT

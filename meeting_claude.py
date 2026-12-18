@@ -43,9 +43,11 @@ PAUSE = 3  # ...and only once nobody has said anything for this long
 FOLLOW_UP = 30  # seconds after ClaudeBot speaks in which Josh's next words are to it
 TIMEOUT = 240  # a look that takes longer is too late to help
 NOTHING = "PASS"
-THINKING = ("Hmm.", "Mm.", "Hmm, let me think.")  # said while a slow reply to it is made
+# Said while a slow reply to it is made. Words: Kokoro makes "Hmm" and "Mm" sound robotic.
+THINKING = ("Let me think.", "One sec.", "Let me see.")
 THINKING_AFTER = 1.2  # seconds a reply to someone talking to it may take before one is said
-LISTENING = "Mm-hmm."  # what the call ClaudeBot says to a half-finished line put to it
+THINKING_GAP = 15  # seconds; no second one sooner
+LISTENING = "Go on."  # to a half-finished line put to it (Kokoro's "Mm-hmm" sounds robotic)  # what the call ClaudeBot says to a half-finished line put to it
 # A reply is dropped when it is this many seconds behind what it answers AND
 # at least NEWS_WORDS words that aren't FILLER have been said since. Noise, a
 # "yeah" or a short aside don't make it outdated, and neither does time alone.
@@ -54,8 +56,9 @@ NEWS_WORDS = 5
 FILLER = frozenset(
     "yeah yes yep yup no nope okay ok alright right sure cool nice great good mm mmm "
     "mhm hmm hm uh um er ah oh so and but well like just thanks thank you".split())
-DROPPED = ("[Note from Transcriber: your last \"say\" was not delivered, because the talk "
-           "had already moved on. Don't repeat it. Answer only what still matters now.]")
+DROPPED = ("[Note from Transcriber: your last \"say\" was never heard: they kept talking, "
+           "so it was left out. If it answered a question that still stands, answer it "
+           "now, taking in what they added. Otherwise answer only what still matters now.]")
 # Parakeet hears "ClaudeBot" as any of these. Plain "Claude" must not wake it.
 NAME = re.compile(r"\b(claude|claud|clawed|clawd|claw|clod|clot|cloud|club)[ -]?bot\b", re.IGNORECASE)
 TOOLS = "Read Grep Glob WebSearch Bash(git log:*) Bash(git show:*) Bash(git diff:*) Bash(git blame:*)"
@@ -218,6 +221,15 @@ clearly asks for one or the conversation has clearly died out. If what you would
 the talk is now, reply {NOTHING}.
 - If a user asks you to change something, say kindly that it's one for the \
 Convose team.
+- Fit how many people are here (the room notes say who's in the call). With one \
+person and you, there's room: carry more of the conversation, answer fully and \
+keep it going with a question of your own. With two or more, your job is to get \
+them talking to each other, not to you: look for interests they share (from the \
+room notes) and bring them together ("Sarah, Josh is into juggling too, have you \
+two tried it?"), hand questions on to the others, and keep your own lines short \
+and fewer.
+- If someone asks what you know about them, such as their interests, tell them \
+plainly: those are on their public profile.
 """
 
 # Put in front of the transcript on the first look after the audience changes,
@@ -764,7 +776,8 @@ class CallClaude(MeetingClaude):
         # An empty folder of its own: no project notes or memory to pick up.
         self.cwd = Path(tempfile.mkdtemp(prefix="claudebot-call-"))
         self.looks = 0  # in this session
-        self.thinking_said = 0  # how many "Hmm."s, to vary them
+        self.thinking_said = 0  # how many "Let me think"s, to vary them
+        self.thinking_at = float("-inf")  # when the last one was said
         self.recent = collections.deque(maxlen=FRESH_KEEP)  # the call's latest lines, its own included
 
     def start(self):
@@ -796,9 +809,15 @@ class CallClaude(MeetingClaude):
         """While a reply to someone talking to it is slow to come, it says a
         short "Hmm." so they know it heard (a pause there feels like nobody's home)."""
         timer = None
-        if any(self.addressed_to(l, self.last_said) for l in batch):
+        if any(self.addressed_to(l, self.last_said) for l in batch) and (
+                self.clock() - self.thinking_at > THINKING_GAP):
+            said_before = self.last_said
+
             def thinking():
+                if self.last_said != said_before or self.stopped.is_set():
+                    return  # its reply has started: no "let me think" after it
                 self.thinking_said += 1
+                self.thinking_at = self.clock()
                 self.say(THINKING[self.thinking_said % len(THINKING)])
             timer = threading.Timer(THINKING_AFTER, thinking)
             timer.daemon = True

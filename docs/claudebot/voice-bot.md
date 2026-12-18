@@ -109,3 +109,10 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   ahead, Josh" after Josh carried on). A half-finished line put to it gets
   "Mm-hmm."; a reply to it that takes over 1.2 s gets a "Hmm." first (Josh's
   idea: fillers while it thinks). A bare "okay, great" no longer starts a reply.
+- 2026-12-18 19:50 call: the "someone's talking again" drop fired on any addition
+  ("That are mine.", "Yeah.") and the note after a drop said "don't repeat it",
+  so it never answered "list my interests" and replied to the "Yeah." instead.
+  The note now says to answer a still-open question again. Kokoro makes "Hmm" /
+  "Mm" / "Mm-hmm" sound robotic: fillers are words now ("Let me think.", "Go
+  on."), never once its reply has started, at most one per 15 s. Users prompt:
+  lead one-to-one, connect people through shared interests in groups.
