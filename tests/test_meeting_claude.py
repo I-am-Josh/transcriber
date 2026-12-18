@@ -715,3 +715,37 @@ def test_after_a_dropped_reply_the_next_lines_still_count_as_answers():
     call.hear([Line("Call", 999, 1000, "ClaudeBot, suggest a topic")])
     call.step()
     assert said == [] and call.addressed_to(Line("Call", 1000.5, 1001, "Are you there?"), call.last_said)
+
+
+def test_call_claudebot_answers_only_the_latest_when_more_was_said_meanwhile():
+    # "What would you…" / "recommend…" each got a reply, played back to back.
+    said = []
+    call = None
+
+    def run(args, input, **kwargs):
+        if len(said) == 0 and "recommend" not in input:
+            call.hear([Line("Call", 1000.2, 1001, "recommend me something to rewatch")])
+            reply = '{"say": "This is a voice call on Convose."}'
+        else:
+            reply = '{"say": "Try Back to the Future."}'
+        return subprocess.CompletedProcess(args, 0, json.dumps({"result": reply, "session_id": "s1"}), "")
+    call = mc.CallClaude(say=said.append, claude="claude", run=run, clock=Clock())
+    call.hear([Line("Call", 999, 1000, "ClaudeBot, what would you")])
+    call.step()
+    assert said == []  # more came while it was made: left out
+    call.step()
+    assert said == ["Try Back to the Future."]
+
+
+def test_a_yeah_meanwhile_does_not_leave_a_reply_out():
+    said = []
+    call = None
+
+    def run(args, input, **kwargs):
+        call.hear([Line("Call", 1000.2, 1000.5, "Yeah.")])
+        return subprocess.CompletedProcess(args, 0, json.dumps(
+            {"result": '{"say": "Sure."}', "session_id": "s1"}), "")
+    call = mc.CallClaude(say=said.append, claude="claude", run=run, clock=Clock())
+    call.hear([Line("Call", 999, 1000, "ClaudeBot, can you hear me?")])
+    call.step()
+    assert said == ["Sure."]

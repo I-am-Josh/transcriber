@@ -850,11 +850,17 @@ class CallClaude(MeetingClaude):
                 timer.cancel()
 
     def outdated(self, batch) -> bool:
-        """Also when someone has started talking again: a reply now would land
-        after they've said more ("Go ahead, Josh" once he'd gone on)."""
-        if not self.dropped and self.talking():
+        """Also when someone has started talking again, or said more while
+        it was made: a reply now would land after they've said more ("Go
+        ahead, Josh" once he'd gone on), and replies would pile up."""
+        if self.dropped:
+            return False  # never twice in a row: someone who keeps talking still gets answered
+        if self.talking():
             return True
-        return super().outdated(batch)
+        # More was said while it was made ("what would you" … "recommend me
+        # something"): only an answer to the latest is wanted, made with it.
+        with self.lock:
+            return any(not only_filler(l.text) for l in self.new)
 
     def call_ask(self, batch, addressed=False, room=()):
         # A new audience gets a new session: nothing carries over to them.
