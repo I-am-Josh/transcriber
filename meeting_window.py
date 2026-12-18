@@ -383,13 +383,14 @@ class MeetingWindow:
             right -= dw + CONTROL_GAP
             bar = max(bar, dh)
             h = h or dh
-        if not self.claude_button.isHidden():
-            if not self.claude_label.isHidden():
-                self.claude_label.sizeToFit()
-                lw, lh = self.claude_label.frame().size
-                lw = min(lw, max(0, right - left) / 2)  # leave room for the status
-                self.claude_label.setFrame_(((right - lw, STATUS_GAP + (h - lh) / 2), (lw, lh)))
-                right -= lw + CONTROL_GAP
+        if not self.claude_label.isHidden():  # with or without the button
+            self.claude_label.sizeToFit()
+            lw, lh = self.claude_label.frame().size
+            lw = min(lw, max(0, right - left) / 2)  # leave room for the status
+            h = h or lh
+            self.claude_label.setFrame_(((right - lw, STATUS_GAP + (h - lh) / 2), (lw, lh)))
+            right -= lw + CONTROL_GAP
+            bar = max(bar, lh)
         if not self.status.isHidden():
             size = self.status.cell().cellSizeForBounds_(((0, 0), (max(0, right - left), 1e5)))
             y = STATUS_GAP + max(0, (bar - size.height) / 2)  # level with the button

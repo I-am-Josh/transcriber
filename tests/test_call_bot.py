@@ -1,0 +1,115 @@
+import numpy as np
+
+from call_bot import CALL_GAP, CallBot
+from meeting import CALL, CALL_BOT, Line
+from speech import SAMPLE_RATE
+
+
+class FakeClaude:
+    def __init__(self, say, audience):
+        self.say, self.audience = say, audience
+        self.heard, self.room = [], []
+        self.started = self.stopped = False
+
+    def hear(self, lines):
+        self.heard += lines
+
+    def hear_room(self, text, at=None):
+        self.room.append((at, text))
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        self.stopped = True
+
+
+class FakeVoice:
+    def __init__(self):
+        self.said, self.forgotten = [], 0
+
+    def say(self, text):
+        self.said.append(text)
+        return True
+
+    def forget(self):
+        self.forgotten += 1
+
+
+def make(audience="Users", on_said=None):
+    woken = []
+    voice = FakeVoice()
+    bot = CallBot(audience, voice, wake=lambda: woken.append(1), claude=FakeClaude, on_said=on_said)
+    return bot, voice, woken
+
+
+def talk(seconds, loud=True):
+    rng = np.random.default_rng(1)
+    level = 0.2 if loud else 0.0005
+    return (rng.standard_normal(int(seconds * SAMPLE_RATE)) * level).astype(np.float32)
+
+
+def test_its_claudebot_talks_to_the_chosen_audience_and_starts_and_stops():
+    bot, voice, _ = make("Team")
+    assert bot.claude.audience() == "Team"
+    bot.start()
+    assert bot.claude.started
+    bot.stop()
+    assert bot.claude.stopped and voice.forgotten == 1
+
+
+def test_call_audio_becomes_lines_for_the_worker_and_wakes_it():
+    bot, _, woken = make()
+    now = 100.0
+    bot.feed(talk(1.0, loud=False), now)
+    now += 1
+    bot.feed(talk(1.5), now + 1.5)
+    bot.feed(talk(1.5, loud=False), now + 3.0)
+    assert bot.has_work() and woken
+    utterance = bot.next_utterance()
+    assert utterance.speaker == CALL
+    assert bot.next_utterance() is None
+
+
+def test_a_written_down_line_goes_to_its_claudebot():
+    bot, _, _ = make()
+    bot.feed(talk(1.0, loud=False), 100.0)
+    bot.feed(talk(1.5), 101.5)
+    bot.feed(talk(1.5, loud=False), 103.0)
+    utterance = bot.next_utterance()
+    bot.write_down(utterance, "ClaudeBot, hi there.")
+    assert [(l.speaker, l.text) for l in bot.claude.heard] == [(CALL, "ClaudeBot, hi there.")]
+    bot.write_down(None, "")  # nothing heard: nothing passed on
+    assert len(bot.claude.heard) == 1
+
+
+def test_a_line_left_open_when_the_tab_stops_sending_is_ended():
+    bot, _, woken = make()
+    bot.feed(talk(1.0, loud=False), 100.0)
+    bot.feed(talk(1.0), 101.0)  # still talking when the audio stops
+    assert not bot.has_work()
+    bot.check_gap(101.0 + CALL_GAP + 0.1)
+    assert bot.has_work()
+
+
+def test_what_it_says_is_spoken_and_passed_on_for_the_notes():
+    lines = []
+    bot, voice, _ = make(on_said=lines.append)
+    bot.claude.say("Hi everyone!")
+    assert voice.said == ["Hi everyone!"]
+    assert [(l.speaker, l.text) for l in lines] == [(CALL_BOT, "Hi everyone!")]
+    assert isinstance(lines[0], Line)
+
+
+def test_room_notes_reach_its_claudebot():
+    bot, _, _ = make()
+    bot.hear_room("Sarah joined the call.", 5.0)
+    assert bot.claude.room == [(5.0, "Sarah joined the call.")]
+
+
+def test_nothing_is_taken_in_after_it_stops():
+    bot, _, woken = make()
+    bot.stop()
+    bot.feed(talk(1.5), 101.5)
+    bot.feed(talk(1.5, loud=False), 103.0)
+    assert not bot.has_work()

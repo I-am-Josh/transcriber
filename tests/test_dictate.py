@@ -416,20 +416,13 @@ def test_invited_claude_catches_up_and_its_lines_are_written_down(monkeypatch):
     assert claude.stopped and meeting.claude is None and window.claude is None
 
 
-class FakeCallClaude(FakeClaude):
-    def __init__(self, say, audience=None):
-        super().__init__(say, status=None, audience=audience)
-
-
-def test_call_claudebots_voice_is_spoken_and_not_written_down_twice(monkeypatch):
-    monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
-    monkeypatch.setattr(dictate, "CallClaude", FakeCallClaude)
+def test_call_claudebots_lines_are_in_the_notes_and_not_written_down_twice(monkeypatch):
     monkeypatch.setattr(dictate.time, "time", lambda: 100.0)
     meeting = Meeting(FakeDictation(), FakeWindow())
     meeting.dictation.voice.tab = True
-    meeting.toggle_claude()
-    meeting.call_claude.say("The watchdog only exempts bots, so check the sender first.")
-    assert meeting.dictation.voice.said == ["The watchdog only exempts bots, so check the sender first."]
+    said = dictate.Line(CALL_BOT, 100.0, 100.0, "The watchdog only exempts bots, so check the sender first.")
+    meeting.call_said(said)
+    assert meeting.dictation.events.get_nowait() == "meeting"
 
     heard = Utterance("Them", 105.0, 109.0, None)
     meeting.pending = 2
@@ -443,7 +436,6 @@ def test_call_claudebots_voice_is_spoken_and_not_written_down_twice(monkeypatch)
 
 def test_the_notes_claudebot_is_never_spoken(monkeypatch):
     monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
-    monkeypatch.setattr(dictate, "CallClaude", FakeCallClaude)
     meeting = Meeting(FakeDictation(), FakeWindow())
     meeting.dictation.voice.tab = True
     meeting.toggle_claude()
@@ -563,58 +555,116 @@ def test_task_report_is_written_but_never_spoken(monkeypatch):
     assert all(l.speaker == BOT for l in meeting.claude_said)
 
 
-def test_inviting_starts_the_dev_server_dismissing_leaves_it_and_ending_stops_it(monkeypatch):
-    monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
-    dictation = FakeDictation()
-    meeting = Meeting(dictation, FakeWindow())
-    meeting.toggle_claude()
-    assert len(dictation.dev_server.ensured) == 1 and dictation.dev_server.stops == 0
-    assert meeting.window.dev == "starting"
-    dictation.dev_server.ensured[0]("starting dev server…")
-    meeting.dev_status("starting dev server…")
-    dictation.dev_server.ensured[0](None)
-    meeting.dev_status(None)
-    assert [args[0] for name, args in dictation.calls if name == "dev_status"] == ["starting dev server…", None]
-    assert meeting.window.dev == "on" and meeting.window.claude == "listening"
-    meeting.toggle_claude()
-    assert dictation.dev_server.stops == 0 and dictation.dev_server.running
-    meeting.toggle_claude()  # invited again: it's already running, so not started twice
-    assert len(dictation.dev_server.ensured) == 1
-    meeting.thread = threading.Thread(target=lambda: None)
-    meeting.thread.start()
-    meeting.end()
-    assert dictation.dev_server.stops == 1
+class FakeDashboard:
+    def __init__(self):
+        self.call = self.dev = None
+        self.meeting = False
+
+    def set_call(self, audience):
+        self.call = audience
+
+    def set_dev(self, state):
+        self.dev = state
+
+    def set_meeting(self, running):
+        self.meeting = running
 
 
-def test_dev_server_button_starts_and_stops_it_without_claudebot():
-    dictation = FakeDictation()
-    meeting = Meeting(dictation, FakeWindow())
-    meeting.toggle_dev_server()
-    assert len(dictation.dev_server.ensured) == 1 and meeting.window.dev == "starting"
-    meeting.dev_status(None)
-    assert meeting.window.dev == "on"
-    meeting.toggle_dev_server()
-    assert dictation.dev_server.stops == 1 and meeting.window.dev is None
-    meeting.toggle_dev_server()
-    assert len(dictation.dev_server.ensured) == 2
+class FakeCallBot:
+    made = []
+
+    def __init__(self, audience, voice, wake, on_said=None):
+        self.audience, self.voice, self.wake, self.on_said = audience, voice, wake, on_said
+        self.started = self.stopped = False
+        self.fed, self.room = [], []
+        FakeCallBot.made.append(self)
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        self.stopped = True
+
+    def feed(self, pcm, now):
+        self.fed.append(pcm)
+
+    def hear_room(self, text, at=None):
+        self.room.append(text)
 
 
-def test_dev_server_problem_stops_it_and_is_shown():
-    dictation = FakeDictation()
-    meeting = Meeting(dictation, FakeWindow())
-    meeting.toggle_dev_server()
-    meeting.dev_status("dev server didn't start (see Transcriber-devserver.log)")
-    assert dictation.dev_server.stops == 1 and meeting.window.dev is None
-    assert meeting.window.status == "dev server didn't start (see Transcriber-devserver.log)"
+class NoticeOverlay:
+    def __init__(self):
+        self.notices = []
+
+    def notice(self, text, seconds=2):
+        self.notices.append(text)
+
+    def stop_waves(self):
+        pass
 
 
-def test_dev_server_already_running_elsewhere_is_left_alone():
-    dictation = FakeDictation()
-    dictation.dev_server = FakeDevServer(elsewhere=True)
-    meeting = Meeting(dictation, FakeWindow())
-    meeting.toggle_dev_server()
-    assert meeting.window.dev == "elsewhere"
-    meeting.toggle_dev_server()
+def dashboard_dictation(monkeypatch, dev_server=None):
+    monkeypatch.setattr(dictate, "CallBot", FakeCallBot)
+    dictation = dictate.Dictation(overlay=NoticeOverlay(), menu=FakeMenu())
+    dictation.voice = FakeVoice()
+    dictation.voice.set_audience = lambda name: setattr(dictation.voice, "audience", name)
+    dictation.dev_server = dev_server or FakeDevServer()
+    dictation.tasks_window = FakeDashboard()
+    dictation.ui = lambda method, *args: method(*args)
+    return dictation
+
+
+def test_claudebot_joins_the_call_for_an_audience_without_meeting_notes(monkeypatch):
+    dictation = dashboard_dictation(monkeypatch)
+    dictation.set_call_bot("Users")
+    bot = dictation.call_bot
+    assert bot.started and bot.audience == "Users" and dictation.voice.audience == "Users"
+    assert dictation.tasks_window.call == "Users"
+    assert len(dictation.dev_server.ensured) == 1  # the voice tab needs the dev server
+    assert dictation.events.get_nowait() == "meeting_start"
+    dictation.call_audio(np.zeros(10, np.float32))
+    dictation.room_note("Sarah joined the call.")
+    assert len(bot.fed) == 1 and bot.room == ["Sarah joined the call."]
+
+    dictation.set_call_bot("Team")  # the other button: a fresh ClaudeBot for the team
+    assert bot.stopped and dictation.call_bot.audience == "Team"
+    assert len(dictation.dev_server.ensured) == 1  # already running
+    dictation.set_call_bot(None)
+    assert dictation.call_bot is None and dictation.tasks_window.call is None
+    assert dictation.dev_server.stops == 0  # the dev server stays: it has its own button
+
+
+def test_what_the_call_claudebot_says_reaches_running_meeting_notes(monkeypatch):
+    dictation = dashboard_dictation(monkeypatch)
+    dictation.call_bot_said(dictate.Line(CALL_BOT, 1.0, 1.0, "Hi!"))  # no meeting: nothing to do
+    dictation.meeting = Meeting(dictation, FakeWindow())
+    dictation.call_bot_said(dictate.Line(CALL_BOT, 1.0, 1.0, "Hi!"))
+    assert [l.text for l in dictation.meeting.claude_said] == ["Hi!"]
+
+
+def test_dev_server_button_starts_and_stops_it(monkeypatch):
+    dictation = dashboard_dictation(monkeypatch)
+    dictation.toggle_dev_server()
+    assert len(dictation.dev_server.ensured) == 1 and dictation.tasks_window.dev == "starting"
+    dictation.dev_status(None)
+    assert dictation.tasks_window.dev == "on"
+    dictation.toggle_dev_server()
+    assert dictation.dev_server.stops == 1 and dictation.tasks_window.dev is None
+
+
+def test_dev_server_problem_stops_it_and_is_shown(monkeypatch):
+    dictation = dashboard_dictation(monkeypatch)
+    dictation.toggle_dev_server()
+    dictation.dev_status("dev server didn't start (see Transcriber-devserver.log)")
+    assert dictation.dev_server.stops == 1 and dictation.tasks_window.dev is None
+    assert dictation.overlay.notices == ["dev server didn't start (see Transcriber-devserver.log)"]
+
+
+def test_dev_server_already_running_elsewhere_is_left_alone(monkeypatch):
+    dictation = dashboard_dictation(monkeypatch, FakeDevServer(elsewhere=True))
+    dictation.toggle_dev_server()
+    assert dictation.tasks_window.dev == "elsewhere"
+    dictation.toggle_dev_server()
     assert dictation.dev_server.stops == 0
 
 

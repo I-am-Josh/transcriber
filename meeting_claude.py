@@ -112,7 +112,7 @@ meeting notes. Its code is in ~/Desktop/transcriber: the meeting notes, both \
 ClaudeBots' prompts (meeting_claude.py, and meeting_task.py for tasks), the call \
 ClaudeBot's Kokoro voice (meeting_voice.py) and starting convose-web's dev server \
 (dev_server.py). Josh can switch that voice between Puck and Heart at any time with \
-the Voice menu in the notes window. A change to transcriber's Python code takes effect \
+the Voice menu in the Claude tasks window. A change to transcriber's Python code takes effect \
 once Josh quits and reopens the app, with no rebuild; only a change to build_app.sh, \
 launcher.c or SystemAudioTap.swift needs ./build_app.sh. \
 The voice bot's core brief, Josh's goals for how you talk in calls and fix \
@@ -134,7 +134,7 @@ convose-mobile-latest, convose-native and transcriber (this app, ClaudeBot inclu
 """
 
 
-# Appended to PROMPT when the "Talking to" menu says Users.
+# Appended to PROMPT when ClaudeBot was put in the call for Users.
 NOTES_USERS_PROMPT = """\
 
 RIGHT NOW THE CALL IS WITH CONVOSE USERS, NOT THE TEAM: "Them" are ordinary \
@@ -169,7 +169,7 @@ Reply with exactly one JSON object, {{"say": "..."}}, one or two short sentences
 of plain spoken text, or with exactly {NOTHING}.
 """
 
-# Appended to CALL_PROMPT when the "Talking to" menu says Users.
+# Appended to CALL_PROMPT when ClaudeBot was put in the call for Users.
 USERS_PROMPT = f"""\
 
 RIGHT NOW YOU ARE TALKING WITH CONVOSE USERS, NOT THE TEAM: ordinary people \

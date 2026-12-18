@@ -74,56 +74,45 @@ side too, and those repeats are left out. Holding fn still types as usual during
 a meeting, and what you say also goes into the notes. The word list applies here
 too. The speech model stays loaded for the whole meeting.
 
-**Invite ClaudeBot** (bottom right of the window) brings ClaudeBot into the
-meeting. It reads what's been said so far, then looks at the new talk at each
-pause, about every 45 seconds, and straight away when someone says "ClaudeBot"
-(plain "Claude" doesn't wake it). When it has something worth saying, its line
-appears in yellow as a line from ClaudeBot. It runs Claude Code (`claude`, which
-must be installed and signed in) in your Desktop folder, where it can read the
-Convose code. Each look uses your Claude plan. **Dismiss ClaudeBot** sends it
-away. Its lines are saved with the notes.
+**The Claude tasks window is the dashboard.** It opens when Transcriber starts.
+Click a row to open its details; tasks you've marked Done are folded away under
+**Checked** (click it to show them). A bar floats at the bottom:
 
-**ClaudeBot's voice and chat in the call.** For the others to hear ClaudeBot,
-open a second browser tab on convose-web's dev server (`npm start` in
-`~/Desktop/convose-web`), logged into a bot account, with `?bot=1&voice=claude`
-at the end of the address, and join the call from it. While ClaudeBot is
-invited, the label in the notes window says "voice on", and each yellow line is
-spoken in the call, once the room is quiet. The speech is made on this Mac with
-Kokoro, so it costs nothing; the **Voice: Puck** menu next to the Invite button
-switches to Heart, and the choice is remembered. The voice loads in the
-background when ClaudeBot is invited. A line the tab can't speak within 15
-seconds is posted in the Convose chat instead. Three kinds of line go to the
-chat only, never spoken, starting with their label: **Takeaways:**,
-**Proposed brain update:** and **Could do:**. They also show in the notes.
-ClaudeBot's voice coming back from the call is not written down a second time.
-**Talking to: Team / Users** (next to the Voice menu) says who ClaudeBot is
-talking with, and is remembered. **Team** is the usual: Josh and Eapen, the
-code, the product. **Users** is for a call with ordinary Convose users:
-ClaudeBot talks like a friendly guest, in short everyday sentences, about
-their interests and how Convose works for them, and never about the code, the
-repos, how it's built or internal plans. Its Takeaways, brain updates and
-Could dos still show in the notes but are not posted to the call's chat.
-Switching mid-meeting applies from its next look. With users it keeps to the thread of the
-conversation like a guest would: it follows on from what was just said, never
-changes the subject or jumps to someone's interests, welcomes a newcomer into
-the current topic, and stays quiet if its point no longer fits.
+- **ClaudeBot → call · Users** / **ClaudeBot → call · Team** put ClaudeBot in the
+  Convose call, with or without meeting notes. With **Users** it talks like a
+  friendly guest, in short everyday sentences, about people's interests and how
+  Convose works for them, never about the code, the repos or internal plans;
+  with **Team** it's the usual: Josh and Eapen, the code, the product.
+  **Take ClaudeBot out of the call** stops it.
+- **Voice: Puck / Heart** picks its voice (remembered).
+- **Start meeting notes** (or **Show meeting notes**).
+- **Start dev server** / **Stop dev server**.
 
-**Who's in the call.** While the voice tab is in the call, it tells ClaudeBot
-who is in it, who joins and leaves, who is speaking, and their profile
-interests (the same notes the ElevenLabs voice bot had). ClaudeBot uses them
-to tell who "Them" is and to talk to people by name. They aren't shown in the
-notes window. Interests are background: it only brings one up when it fits
-what's being talked about.
-Without the tab, ClaudeBot stays text only.
-That tab runs on convose-web's dev server on port 3001 (`npm start` in
-`~/Desktop/convose-web`; its output goes to
-`~/Library/Logs/Transcriber-devserver.log`). The **Start dev server** button in
-the notes window, left of the Voice menu, turns it on and off by itself
-(**Stop dev server** once it's up). Inviting ClaudeBot also starts it if nothing
-is listening there yet; dismissing ClaudeBot leaves it running. Ending the
-meeting or quitting stops it, but only a server Transcriber started itself: if
+**ClaudeBot in the call.** For people to hear it, open a second browser tab on
+convose-web's dev server (port 3001), logged into a bot account, with
+`?bot=1&voice=claude` at the end of the address, and join the call from it. The
+tab sends what it hears in the call to Transcriber, which writes it down for
+the call ClaudeBot, and plays its replies, made on this Mac with Kokoro (free).
+It hears only the call, never your Mac's mic or your notes. It answers when
+someone says "ClaudeBot" or replies to it within 30 seconds, and gives way when
+someone really talks over it (not for a cough, a click or hum). The tab also
+tells it who is in the call, who joins and leaves, who is speaking and their
+profile interests. Adding ClaudeBot starts the dev server if nothing is
+listening on 3001 yet (its output goes to
+`~/Library/Logs/Transcriber-devserver.log`); taking it out leaves the server
+running. Quitting stops it, but only a server Transcriber started itself: if
 something else already listens on 3001, the button says **Dev server on (not
-ours)** and leaves it alone.
+ours)** and leaves it alone. While meeting notes run, what the call ClaudeBot
+says also shows in them.
+
+**The notes ClaudeBot** comes with meeting notes. It reads what's been said,
+then looks at the new talk at each pause, about every 45 seconds, and straight
+away when someone says "ClaudeBot" (plain "Claude" doesn't wake it). Its lines
+appear in yellow and are only for you: never spoken or posted. With them come
+**Takeaways:**, **Proposed brain update:** and **Could do:** lines. It runs
+Claude Code (`claude`, which must be installed and signed in) in your Desktop
+folder, where it can read the Convose code. Each look uses your Claude plan.
+Its lines are saved with the notes.
 
 **Tasks.** When you ask ClaudeBot by name to do something ("ClaudeBot, fix
 the badge colour"), it does it in its own Claude Code session while it keeps
