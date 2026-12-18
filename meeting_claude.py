@@ -44,13 +44,9 @@ PAUSE = 3  # ...and only once nobody has said anything for this long
 FOLLOW_UP = 30  # seconds after ClaudeBot speaks in which Josh's next words are to it
 TIMEOUT = 240  # a look that takes longer is too late to help
 NOTHING = "PASS"
-# Said while a slow reply to it is made. Words: Kokoro makes "Hmm" and "Mm" sound robotic.
 # The tab's room note naming who's in the call (convose-web src/bot/roomContext.js).
 PEOPLE = re.compile(r"People in this call with you right now: ([^.]*)\.")
-THINKING = ("Let me think.", "One sec.", "Let me see.")
-THINKING_AFTER = 1.2  # seconds a reply to someone talking to it may take before one is said
-THINKING_GAP = 15  # seconds; no second one sooner
-LISTENING = "Go on."  # to a half-finished line put to it (Kokoro's "Mm-hmm" sounds robotic)  # what the call ClaudeBot says to a half-finished line put to it
+LISTENING = "Go on."  # to a half-finished line put to it (Kokoro's "Mm-hmm" sounds robotic)
 # A reply is dropped when it is this many seconds behind what it answers AND
 # at least NEWS_WORDS words that aren't FILLER have been said since. Noise, a
 # "yeah" or a short aside don't make it outdated, and neither does time alone.
@@ -187,7 +183,8 @@ You only talk: you cannot make changes, look at code or take notes from here, so
 never claim to.
 
 Reply with exactly one JSON object, {{"say": "..."}}, one or two short sentences \
-of plain spoken text, or with exactly {NOTHING}.
+of plain spoken text, under 25 words in all (a long line gets talked over), or \
+with exactly {NOTHING}.
 """
 
 # Appended to CALL_PROMPT when ClaudeBot was put in the call for Users.
@@ -787,8 +784,6 @@ class CallClaude(MeetingClaude):
         self.cwd = Path(tempfile.mkdtemp(prefix="claudebot-call-"))
         self.looks = 0  # in this session
         self.alone_with = False  # one person in the call besides it: all they say is to it
-        self.thinking_said = 0  # how many "Let me think"s, to vary them
-        self.thinking_at = float("-inf")  # when the last one was said
         self.recent = collections.deque(maxlen=FRESH_KEEP)  # the call's latest lines, its own included
 
     def start(self):
@@ -841,36 +836,6 @@ class CallClaude(MeetingClaude):
             return False
         return super().is_due()
 
-    def cut_off(self):
-        """The tab gave its line up: someone talked over it. What they said
-        is answered next, like after a reply that was never said."""
-        with self.lock:
-            self.dropped = True
-        self.wake.set()
-
-    def ask(self, batch, addressed=False, room=()):
-        """While a reply to someone talking to it is slow to come, it says a
-        short "Hmm." so they know it heard (a pause there feels like nobody's home)."""
-        timer = None
-        if any(self.addressed_to(l, self.last_said) for l in batch) and (
-                self.clock() - self.thinking_at > THINKING_GAP):
-            said_before = self.last_said
-
-            def thinking():
-                if self.last_said != said_before or self.stopped.is_set():
-                    return  # its reply has started: no "let me think" after it
-                self.thinking_said += 1
-                self.thinking_at = self.clock()
-                self.say(THINKING[self.thinking_said % len(THINKING)])
-            timer = threading.Timer(THINKING_AFTER, thinking)
-            timer.daemon = True
-            timer.start()
-        try:
-            return self.call_ask(batch, addressed, room)
-        finally:
-            if timer is not None:
-                timer.cancel()
-
     def outdated(self, batch) -> bool:
         """Also when someone has started talking again, or said more while
         it was made: a reply now would land after they've said more ("Go
@@ -884,7 +849,7 @@ class CallClaude(MeetingClaude):
         with self.lock:
             return any(not only_filler(l.text) for l in self.new)
 
-    def call_ask(self, batch, addressed=False, room=()):
+    def ask(self, batch, addressed=False, room=()):
         # A new audience gets a new session: nothing carries over to them.
         if self.last_audience is not None and self.audience() != self.last_audience:
             self.session = self.last_audience = None

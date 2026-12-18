@@ -148,3 +148,9 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   out no longer start a look (unless by name, or the reply was cut off). Each
   look and dropped reply is in the call log as "Call bot (thinking)".
   Still open: people's voices around the caller cut it off ("This is six").
+- 2026-12-18, simplifying: removed the "Let me think" filler (it raced the
+  real reply, which comes in ~1 s) and the forced re-answer after a cut-off
+  (it fought the tab's "don't repeat" note). Replies are capped at 25 words:
+  the long ones got talked over. Next, in a fresh session: a slim Claude-mode
+  path in the tab (player + yield + one quiet wait), dropping the old
+  ElevenLabs gate, stale budget and chat posting.
