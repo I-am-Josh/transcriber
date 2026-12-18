@@ -92,11 +92,12 @@ def test_a_line_left_open_when_the_tab_stops_sending_is_ended():
     assert bot.has_work()
 
 
-def test_what_it_says_is_spoken_and_passed_on_for_the_notes():
+def test_what_it_says_is_spoken_and_passed_on_for_the_notes_once_played():
     lines = []
     bot, voice, _ = make(on_said=lines.append)
     bot.claude.say("Hi everyone!")
-    assert voice.said == ["Hi everyone!"]
+    assert voice.said == ["Hi everyone!"] and lines == []  # not heard yet
+    bot.played("Hi everyone!")
     assert [(l.speaker, l.text) for l in lines] == [(CALL_BOT, "Hi everyone!")]
     assert isinstance(lines[0], Line)
 

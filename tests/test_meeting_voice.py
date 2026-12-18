@@ -335,3 +335,13 @@ def test_a_reloaded_tabs_open_request_does_not_take_the_next_line(served, monkey
     time.sleep(0.8)  # the old request notices it's gone
     body = json.loads(ask().read())
     assert body["text"] == "hello"
+
+
+def test_the_tab_saying_a_line_started_playing_is_passed_on(served):
+    played = []
+    served.on_played = played.append
+    request = urllib.request.Request(
+        "http://127.0.0.1:8793/log", data="[bot] line 7 playing: Hi Josh, how are you?".encode(),
+        method="POST", headers={"Origin": "http://localhost:3001", "Content-Type": "text/plain;charset=UTF-8"})
+    assert urllib.request.urlopen(request, timeout=5).status == 204
+    assert played == ["Hi Josh, how are you?"]

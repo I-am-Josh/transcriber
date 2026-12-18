@@ -41,6 +41,7 @@ LISTENER_GONE = WAIT + 10  # no request for this long: no tab is listening
 MAX_AGE = 15  # seconds an item may wait for the tab before it's too late to say
 ROOM_MAX = 4000  # bytes; a room note is a sentence or two
 HEAR_MAX = 400_000  # bytes of call audio in one request (over 12 s)
+PLAYING = re.compile(r"\[bot\] line \d+ playing: (.*)", re.DOTALL)
 LOG_MAX = 4000  # bytes; a line of the tab's own log, for Transcriber's
 LOCAL = re.compile(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$")
 # "src/bot/elevenLabs.js:108" is better said as "elevenLabs.js".
@@ -139,6 +140,9 @@ class Voice:
         # Called with each room note the tab sends (who is in the call, who
         # is speaking, their interests): set by dictate.py. From the server's threads.
         self.on_room = None
+        # Called with the text of each of ClaudeBot's lines when the tab
+        # really starts playing it (its "[bot] line N playing: …" log line).
+        self.on_played = None
         # Called with the call's audio as the tab hears it (16 kHz float32).
         self.on_call = None
         # How likely the call audio is speech, sent back to the tab (SpeechDetector).
@@ -266,7 +270,11 @@ class Voice:
                     elif self.path == "/log":
                         # What the tab did with ClaudeBot's lines (spoken, held, posted, given
                         # up), so a line that was never heard can be traced afterwards.
-                        print(f"[tab] {body.decode('utf-8', 'replace').strip()}", flush=True)
+                        text = body.decode("utf-8", "replace").strip()
+                        print(f"[tab] {text}", flush=True)
+                        playing = PLAYING.match(text)
+                        if playing and voice.on_played is not None:
+                            voice.on_played(playing.group(1))
                     else:
                         text = body.decode("utf-8", "replace").strip()
                         if text and voice.on_room is not None:

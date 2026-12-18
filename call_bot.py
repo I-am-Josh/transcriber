@@ -98,7 +98,15 @@ class CallBot:
 
     # The call ClaudeBot's thread
     def say(self, text):
+        call_log.write("call", f"{CALL_BOT} (ready)", text, self.clock())
+        self.voice.say(text)
+
+    # The voice server's threads: the tab has started playing one of its lines.
+    # Written down now, when it's heard, not when it was made: a reply can wait
+    # for a quiet moment, or be replaced by a newer one and never be heard.
+    def played(self, text):
+        if self.stopped.is_set():
+            return
         now = self.clock()
         call_log.write("call", CALL_BOT, text, now)
-        self.voice.say(text)
         self.on_said(Line(CALL_BOT, now, now, text))
