@@ -615,3 +615,11 @@ def test_call_claudebot_starts_a_fresh_short_session_now_and_then():
     assert "line 40" in last_input and "line 39" in last_input
     assert f"line {mc.FRESH_AFTER - mc.FRESH_KEEP - 1}\n" not in last_input
     assert "line 0\n" not in last_input
+
+
+def test_call_claudebot_does_not_answer_a_bare_okay_great():
+    call = mc.CallClaude(say=lambda text: None, claude="claude", run=fake_claude([], []), clock=Clock())
+    assert not call.addressed_to(Line("Call", 10, 11, "Okay, great."), last_said=5)
+    assert not call.addressed_to(Line("Call", 10, 11, "Yeah, yeah."), last_said=5)
+    assert call.addressed_to(Line("Call", 10, 11, "Okay, what model are you?"), last_said=5)
+    assert call.addressed_to(Line("Call", 10, 11, "ClaudeBot, yeah."), last_said=None)

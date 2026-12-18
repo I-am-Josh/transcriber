@@ -733,3 +733,17 @@ def test_control_down_before_fn_goes_to_claude(monkeypatch):
     dictation.on_flags_changed(FakeEvent(CONTROL_KEYCODE, fn))
     dictation.on_flags_changed(FakeEvent(dictate.FN_KEYCODE, 0))
     assert dictation.to_claude
+
+
+def test_the_notes_claudebot_keeps_quiet_while_claudebot_is_in_the_call(monkeypatch):
+    monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
+    dictation = FakeDictation()
+    meeting = Meeting(dictation, FakeWindow())
+    meeting.toggle_claude()
+    dictation.call_bot = object()  # the call ClaudeBot answers; two answers confuse
+    meeting.claude.say("Yes, I'm here, Josh.")
+    meeting.claude.post("Takeaways:", "x")
+    assert [l.text for l in meeting.claude_said] == ["Takeaways: x"]
+    dictation.call_bot = None
+    meeting.claude.say("Yes, I'm here, Josh.")
+    assert [l.text for l in meeting.claude_said][-1] == "Yes, I'm here, Josh."

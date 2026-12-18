@@ -244,6 +244,11 @@ def addressed_to_claudebot(line: Line, last_said: float | None = None) -> bool:
     return talks_to_claudebot(line) or answers_claudebot(line, last_said)
 
 
+def only_filler(text: str) -> bool:
+    """Nothing but "yeah", "okay", "great" and the like."""
+    return all(w in FILLER for w in re.findall(r"[\w']+", text.lower()))
+
+
 def moved_on(newer: list[Line]) -> bool:
     """Enough has been said in `newer` to leave an unsent reply behind."""
     words = (w for l in newer if l.speaker not in (BOT, CALL_BOT)
@@ -766,9 +771,13 @@ class CallClaude(MeetingClaude):
 
     def addressed_to(self, line: Line, last_said: float | None = None) -> bool:
         """By name, or anyone speaking soon after it did (the call is one
-        stream, so there's no telling who is answering)."""
-        return talks_to_claudebot(line) or (
-            last_said is not None and 0 <= line.start - last_said <= FOLLOW_UP)
+        stream, so there's no telling who is answering). A bare "okay, great"
+        or "yeah" after it spoke isn't one: answering that made it reply twice
+        in a row ("Great, so..."). Such lines go along with the next look."""
+        if talks_to_claudebot(line):
+            return True
+        return (last_said is not None and 0 <= line.start - last_said <= FOLLOW_UP
+                and not only_filler(line.text))
 
     def command(self, audience: str) -> list[str]:
         return call_command(self.claude, self.session, audience)

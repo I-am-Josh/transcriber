@@ -905,7 +905,7 @@ class Meeting:
         tasks = self.tasks = TaskRunner(say=self.claude_notes, late_say=self.claude_notes,
                                         board=self.dictation.tasks)
         claude = MeetingClaude(
-            say=self.claude_notes,
+            say=self.notes_claude_says,
             post=self.claudebot_posts,
             start_task=lambda request: self.start_task(claude, tasks, request),
             status=lambda text: self.dictation.ui(self.show_claude, claude, text),
@@ -935,6 +935,15 @@ class Meeting:
             claude = self.claude
         if claude is not None:
             claude.hear_room(text, now)
+
+    # The notes ClaudeBot's thread: its replies. While ClaudeBot is also in the
+    # call, that one answers, and two answers to one question confuse: these
+    # are left out (takeaways, could-dos and tasks still come).
+    def notes_claude_says(self, text):
+        if getattr(self.dictation, "call_bot", None) is not None:
+            print(f"[claude] notes reply left out, ClaudeBot is in the call: {text!r}", flush=True)
+            return
+        self.claude_notes(text)
 
     # A line for the notes only: not spoken, not posted
     def claude_notes(self, text):
