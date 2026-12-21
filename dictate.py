@@ -307,7 +307,9 @@ def type_text(text, keep_on_clipboard=False, board=None):
         Quartz.CGEventSetFlags(event, Quartz.kCGEventFlagMaskCommand)
         Quartz.CGEventPost(Quartz.kCGSessionEventTap, event)
     if not keep_on_clipboard:
-        time.sleep(0.3)
+        # The app reads the clipboard whenever it gets round to the ⌘V; on a
+        # busy Mac that was past 0.3s, so it pasted the old clipboard (an image).
+        time.sleep(1.5)
         # Unless you copied something else in the meantime.
         if board.changeCount() == ours:
             restore_clipboard(board, old)
