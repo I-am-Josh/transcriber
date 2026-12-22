@@ -6,8 +6,8 @@ from speech import SAMPLE_RATE, Utterance
 
 
 class FakeClaude:
-    def __init__(self, say, audience, talking=lambda: False):
-        self.say, self.audience, self.talking = say, audience, talking
+    def __init__(self, say, audience, talking=lambda: False, speech_at=lambda: 0.0):
+        self.say, self.audience, self.talking, self.speech_at = say, audience, talking, speech_at
         self.heard, self.room = [], []
         self.started = self.stopped = False
         self.plays, self.unheard_at = 0, []
@@ -332,3 +332,10 @@ def test_claude_is_told_who_surely_said_a_line():
     bot.write_down(Utterance(CALL, 102.0, 105.0, None), "We are preparing some of Samsung.")
     bot.write_down(Utterance(CALL, 112.0, 115.0, None), "Oh really?")
     assert [(l.speaker, l.name) for l in bot.claude.heard] == [(CALL, "Jamal"), (CALL, None)]
+
+
+def test_speech_not_written_down_yet_is_known():
+    bot, _, _ = make()
+    assert bot.claude.speech_at() == 0.0
+    bot.feed(talk(0.25, loud=False), 100.0, speech=0.9)  # too quiet to start a line
+    assert bot.claude.speech_at() == 100.0

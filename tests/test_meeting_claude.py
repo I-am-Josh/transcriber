@@ -866,3 +866,22 @@ def test_names_misheard():
         assert mc.NAME.search(text)
     for text in ("It should stop the bot accounts.", "I built this voice bot, so", "Most bot accounts"):
         assert not mc.NAME.search(text)
+
+
+def test_speech_not_written_down_yet_is_no_silence():
+    # 2026-12-22 21:54: "Nobody has said anything for 8 seconds" as a 5 s line
+    # was being transcribed, and again with the next look.
+    call, clock = group_call()
+    call.run = fake_claude(["PASS", "PASS"], [])
+    call.hear([said(clock, "The environment, the house.")])
+    clock.now += mc.LULL
+    call.speech_at = lambda: clock.now - 1
+    assert not call.is_due()
+    call.speech_at = lambda: clock.now - mc.LULL
+    sent = []
+    call.sending = lambda batch, transcript: sent.append(transcript)
+    call.step()
+    call.dropped = True
+    call.hear([said(clock, "I don't understand.")])
+    call.step()
+    assert ["Nobody has said" in transcript for transcript in sent] == [True, False]

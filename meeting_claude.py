@@ -803,9 +803,11 @@ class CallClaude(MeetingClaude):
     """The call ClaudeBot: `hear` it only what is heard in the call. It can
     only `say(text)`; there are no notes, posts or tasks."""
 
-    def __init__(self, say, talking=lambda: False, **kwargs):
-        """`talking()`: someone in the call is speaking right now."""
+    def __init__(self, say, talking=lambda: False, speech_at=lambda: 0.0, **kwargs):
+        """`talking()`: someone in the call is speaking right now.
+        `speech_at()`: when speech was last heard in the call, written down or not."""
         self.talking = talking
+        self.speech_at = speech_at
         # One Claude Code kept running: it replies about a second sooner.
         kwargs.setdefault("run", Session())
         super().__init__(say, status=lambda text: None, **kwargs)
@@ -898,7 +900,7 @@ class CallClaude(MeetingClaude):
         answer again. It goes along with the next look."""
         self.lull = False
         if self.audience() == "Users" and self.people and self.last_heard and not self.talking():
-            quiet = self.clock() - max(self.last_heard, self.last_asked or 0.0, self.quiet_from)
+            quiet = self.clock() - max(self.last_heard, self.speech_at(), self.last_asked or 0.0, self.quiet_from)
             if quiet >= QUESTION_WAIT and self.new and self.new[-1].text.rstrip().endswith("?"):
                 return True
             if quiet >= LULL and not self.nudged:
@@ -939,6 +941,7 @@ class CallClaude(MeetingClaude):
                 close()
             self.preface = "\n".join([FRESH, *self.recent])
         if self.lull:
+            self.lull = False  # a look after a dropped reply starts without is_due()
             now = self.clock()
             room = [*room, Line(ROOM, now, now, f"Nobody has said anything for {LULL} seconds. "
                                 "If the last thing said was unclear, ask them what they meant.")]

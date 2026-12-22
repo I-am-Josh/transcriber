@@ -29,6 +29,7 @@ code comments and design docs, not from Josh's or Eapen's own words.
 | F20 | "…will read it. Sarah, want to…" ran together | 0.75 s gap before it turns to someone (`TURN_GAP`), was 0.38 s | measured in the audio | kept |
 | F21 | "I don't see any English corrections" (2026-12-22 21:41): the prompt was too wary, lines with an unsure speaker were left out | `corrections.PROMPT` no longer lets small mistakes pass; unsure lines count, without a name; all go in the group's chat | same call's lines: 7 corrections, was 0 | trying |
 | F22 | Jamal's unclear line was passed over, then a new topic (2026-12-22 21:43) | Claude is told who said each line; it asks to repeat what made no sense (`CALL_PROMPT`, the `LULL` note) | Haiku: 5 of 6 asked Jamal, 3 of 3 PASS while people talked | trying |
+| F23 | "Claude seems to think no one is talking even though someone is" (2026-12-22 21:54): 13 of 21 silence notes were false | Silence counts from the last speech Silero heard (`speech_at`), not the last line written down; the note goes with one look only | unit tests; not yet in a call | trying |
 | P01 | It jumped to a new topic mid-debate | "Stay on the current thread" (3eb4527) | `self_check.py prompts` | kept |
 | P02 | It said it couldn't make changes | "How you make changes" (d5f33eb) | `self_check.py prompts` | kept |
 | S01 | Safety: only Josh starts tasks | addressed-and-"Me" check (a528f93) | never removed | keep |
