@@ -197,3 +197,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   call shows anyone speaking, and lines said while it shows nobody are left
   out ("background" in the call's events). Watch for real lines from quiet
   speakers landing there: the call's speaking indicator goes by level.
+- 2026-12-22 20:17 call: "Awesome." said over its line was skipped as its own
+  voice: any 3 words or fewer were, even from before the line began. Now only
+  words it is saying at that moment are. So its own voice misheard as another
+  word ("Second." for "Ready?", 2026-12-18) can get through again.

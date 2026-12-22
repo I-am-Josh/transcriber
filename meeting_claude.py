@@ -55,7 +55,7 @@ LISTENING = "Go on."  # to a half-finished line put to it (Kokoro's "Mm-hmm" sou
 STALE_AFTER = 12
 NEWS_WORDS = 5
 FILLER = frozenset(
-    "yeah yes yep yup no nope okay ok alright right sure cool nice great good mm mmm "
+    "yeah yes yep yup no nope okay ok alright right sure cool nice great good awesome perfect mm mmm "
     "mhm hmm hm uh um er ah oh so and but well like just thanks thank you".split())
 DROPPED = ("[Note from Transcriber: your last \"say\" was never heard: they kept talking, "
            "so it was left out. If it answered a question that still stands, answer it "

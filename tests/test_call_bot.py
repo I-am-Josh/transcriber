@@ -148,12 +148,21 @@ def test_its_own_voice_coming_back_is_not_answered():
     bot, _, _ = make()
     bot.clock = lambda: 100.0
     bot.played("Let's play Twenty Questions. Ready?", 7.0)
-    utterance = Line(CALL, 106.5, 107.2, "")
-    bot.write_down(utterance, "Second.")
+    bot.write_down(Line(CALL, 106.5, 107.2, ""), "Ready.")
     assert bot.claude.heard == []
-    bot.write_down(Line(CALL, 106, 109, ""), "Wait, can we play something else instead?")
-    bot.write_down(Line(CALL, 110, 110.5, ""), "Ready.")
-    assert [l.text for l in bot.claude.heard] == ["Wait, can we play something else instead?", "Ready."]
+    bot.write_down(Line(CALL, 108, 108.5, ""), "Ready.")  # too late to be its own
+    assert [l.text for l in bot.claude.heard] == ["Ready."]
+
+
+def test_a_word_said_over_it_is_heard():
+    # 2026-12-22 20:20: "Awesome." over the end of its line was left out, and
+    # so was a "Yeah." from before the line had even started.
+    bot, _, _ = make()
+    bot.clock = lambda: 100.0
+    bot.played("Three times three is nine, Josh!", 2.5)
+    bot.write_down(Line(CALL, 98.0, 99.5, ""), "Three.")
+    bot.write_down(Line(CALL, 101.0, 103.3, ""), "Awesome.")
+    assert [l.text for l in bot.claude.heard] == ["Three.", "Awesome."]
 
 
 def test_notes_on_who_is_speaking_are_read():
@@ -198,7 +207,7 @@ def test_giving_way_is_logged_and_a_line_given_up_is_marked_in_the_notes():
     assert [l.text for l in lines] == ["A long answer."]
     bot.gave_way("cut off")
     assert [l.text for l in lines] == ["A long answer.", "(cut off)"]
-    assert bot.speaking_until <= lines[-1].start  # it's no longer playing
+    assert bot.spoken[-1][2] <= lines[-1].start  # it's no longer playing
 
 
 def test_in_a_noisy_room_a_line_ends_when_the_speech_does():

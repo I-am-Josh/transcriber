@@ -29,7 +29,8 @@ TALKING_AGAIN = 1.5
 # A line of this many words or fewer, starting before its own line ended (or
 # this many seconds after), is taken for its voice coming back.
 ECHO_WORDS = 3
-ECHO_AFTER = 1.0
+WORD = re.compile(r"[\w']+")
+ECHO_AFTER = 0.5  # seconds: its voice takes up to 0.7 s to come back, its last word included
 # The tab's notes on who is speaking ("Eapen and Josh are speaking right now.")
 SPEAKING = re.compile(r"(?:^|\. )(No one|[^.]+?) (?:is|are) speaking right now\.")
 SPEAKING_KEEP = 2000  # changes kept, enough for a long call's recent lines
@@ -77,7 +78,7 @@ class CallBot:
         self.line_speech = line_speech or LineSpeech()  # audio -> seconds of speech in it
         self.segmenter = Segmenter(CALL)
         self.lines = collections.deque()  # Utterances cut, not yet transcribed
-        self.speaking_until = 0.0  # when the line it's playing ends
+        self.spoken = collections.deque(maxlen=3)  # its last lines played: [words, from, until]
         self.waiting = None  # its latest reply, while the tab hasn't started playing it
         self.paused = False  # the tab has stopped mid-line for someone talking
         self.shown = collections.deque(maxlen=SPEAKING_KEEP)  # (time, does the call show anyone speaking)
@@ -232,13 +233,15 @@ class CallBot:
             self.voice.withdraw()
 
     def own_voice(self, utterance, text):
-        """A few words heard while it was playing, or just after: its voice
-        coming back through someone's mic ("Second." as it said "Ready?"),
-        which it would answer. Longer is someone really talking over it."""
+        """A few words heard while it was saying those same words, or just
+        after: its voice coming back through someone's mic. Other words are
+        someone talking over it ("Awesome.")."""
+        words = WORD.findall(text.lower())
+        if len(words) > ECHO_WORDS:
+            return False
         with self.lock:
-            until = self.speaking_until
-        return (len(text.split()) <= ECHO_WORDS
-                and utterance.start <= until + ECHO_AFTER)
+            return any(start <= utterance.start <= until + ECHO_AFTER and said.issuperset(words)
+                       for said, start, until in self.spoken)
 
     # The call ClaudeBot's thread
     def say(self, text):
@@ -255,7 +258,7 @@ class CallBot:
             return
         now = self.clock()
         with self.lock:
-            self.speaking_until = max(self.speaking_until, now + seconds)
+            self.spoken.append([set(WORD.findall(text.lower())), now, now + seconds])
             self.paused = False
             if self.waiting == text:
                 self.waiting = None
@@ -275,5 +278,6 @@ class CallBot:
             self.paused = what == "paused"
         if what == "cut off":
             with self.lock:
-                self.speaking_until = min(self.speaking_until, now)
+                if self.spoken:
+                    self.spoken[-1][2] = min(self.spoken[-1][2], now)
             self.on_said(Line(CALL_BOT, now, now, "(cut off)"))

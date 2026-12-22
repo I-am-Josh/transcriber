@@ -23,6 +23,7 @@ code comments and design docs, not from Josh's or Eapen's own words.
 | F14 | "It is hearing things that I'm not saying" (2026-12-22): noises transcribed as "Yeah.", "Mm-hmm." | A line needs 0.25 s of speech (Silero) before it is transcribed: `CallBot.next_utterance`, `LineSpeech` | offline: noises 0 of 212 kept, real short words 144 of 144 | kept |
 | F15 | "It's a good thing." answered while Josh was silent (2026-12-22 20:11): people near his mic | A line is left out when the call showed nobody speaking around it, unless it has ClaudeBot's name: `CallBot.background`, `/hear?speaking=` | unit tests only; not yet in a call | trying |
 | F16 | "You mentioned German and juggling": they were only on his profile | `CALL_PROMPT` says nobody said the interests in the call | 6 of 6 replies to the same lines no longer say "mentioned" | kept |
+| F17 | "Awesome." said over its line was skipped as its own voice (2026-12-22 20:20) | Only words it was saying at that moment are its own voice: `CallBot.own_voice`; "awesome" and "perfect" alone need no reply | replay of all calls: 51 of 52 skipped lines now heard, 4 would get a reply | trying |
 | P01 | It jumped to a new topic mid-debate | "Stay on the current thread" (3eb4527) | `self_check.py prompts` | kept |
 | P02 | It said it couldn't make changes | "How you make changes" (d5f33eb) | `self_check.py prompts` | kept |
 | S01 | Safety: only Josh starts tasks | addressed-and-"Me" check (a528f93) | never removed | keep |
