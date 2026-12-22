@@ -33,6 +33,7 @@ code comments and design docs, not from Josh's or Eapen's own words.
 | F24 | Which user is talking? (2026-12-22): 66 of 186 lines sent to Claude had no name | The tab sends the names shown speaking with each 1/4 s of audio (`/hear?speaking=`), silences included; the room's notes left those out | unit tests; not yet in a call | trying |
 | F25 | "Go on, I'm listening" said over someone still talking (2026-12-22 22:27) | The rule to say "Go on." to a half-finished line is gone: it stays quiet, and asks only after a silence | the same moment replayed with the real model; not yet in a call | trying |
 | F26 | 10 s before it answered one person (2026-12-22 22:28): it chose silence in 1 s, then waited out the 8 s rule | Alone with one person, a silence is 3 s (`LULL_ALONE`) | unit tests, replay with the real model; not yet in a call | trying |
+| F27 | 33 s of silence after a "Yeah." to its own question (2026-12-22 22:30) | A bare "yeah" didn't count as anyone talking, so its one try per silence stayed used up; it now counts when it answers what it said in the silence | unit test; not yet in a call | trying |
 | P01 | It jumped to a new topic mid-debate | "Stay on the current thread" (3eb4527) | `self_check.py prompts` | kept |
 | P02 | It said it couldn't make changes | "How you make changes" (d5f33eb) | `self_check.py prompts` | kept |
 | S01 | Safety: only Josh starts tasks | addressed-and-"Me" check (a528f93) | never removed | keep |

@@ -915,3 +915,17 @@ def test_a_silence_is_shorter_with_one_person():
     call.sending = lambda batch, transcript: sent.append(transcript)
     call.step()
     assert f"Nobody has said anything for {mc.LULL_ALONE} seconds" in sent[0]
+
+
+def test_a_yeah_to_what_it_asked_in_a_silence_is_an_answer():
+    # 2026-12-22 22:30: its question got "Yeah.", then 33 s of nothing.
+    call, clock = group_call()
+    call.hear([said(clock, "In English it's a stadium.")])
+    clock.now += mc.LULL
+    assert call.is_due() and call.lull
+    clock.now += 1
+    call.played(6.0)  # "Is that the name of the stadium?"
+    clock.now += 7
+    call.hear([said(clock, "Yeah.")])
+    clock.now += mc.LULL
+    assert call.is_due() and call.lull

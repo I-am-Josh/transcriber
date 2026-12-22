@@ -823,6 +823,7 @@ class CallClaude(MeetingClaude):
         self.people = set()  # who else is in the call
         self.alone_with = False  # one person in the call besides it: all they say is to it
         self.quiet_from = 0.0  # when its latest line ends
+        self.broke_silence = False  # and it did
         self.nudged = False  # it was asked to speak up in this silence already
         self.lull = False  # the look about to start is for a silence
         self.answering_chat = False  # the look in progress is for something typed
@@ -881,8 +882,9 @@ class CallClaude(MeetingClaude):
         call_events.add("left out", text=self.withheld)
 
     def hear(self, lines):
-        if any(not only_filler(l.text) for l in lines):
-            self.nudged = False
+        # A bare "yeah" counts when it answers what it said in the silence.
+        if self.broke_silence or any(not only_filler(l.text) for l in lines):
+            self.nudged = self.broke_silence = False
         super().hear(lines)
 
     def played(self, seconds=0.0):
@@ -891,6 +893,7 @@ class CallClaude(MeetingClaude):
         and what was said meanwhile isn't an answer to it."""
         self.last_said = self.clock()
         self.quiet_from = self.last_said + seconds
+        self.broke_silence = self.nudged
 
     def unheard(self, at: float):
         """Its latest reply was withdrawn before anyone heard it, for a line
