@@ -11,6 +11,7 @@ class FakeClaude:
         self.heard, self.room = [], []
         self.started = self.stopped = False
         self.plays, self.unheard_at = 0, []
+        self.answering_chat = False
 
     def unheard(self, at):
         self.unheard_at.append(at)
@@ -34,6 +35,7 @@ class FakeClaude:
 class FakeVoice:
     def __init__(self):
         self.said, self.forgotten, self.withdrawals, self.hums = [], 0, 0, 0
+        self.posted = []
 
     def hum(self):
         self.hums += 1
@@ -42,6 +44,7 @@ class FakeVoice:
         return True
 
     def post(self, text):
+        self.posted.append(text)
         return True
 
     def withdraw(self):
@@ -296,7 +299,7 @@ def test_a_line_said_while_the_call_shows_nobody_speaking_is_left_out():
     bot, _, _ = make()
     quiet = talk(0.25, loud=False)
     for i in range(80):
-        bot.feed(quiet, 100 + i / 4, shown=i >= 60)  # shown speaking from 115 on
+        bot.feed(quiet, 100 + i / 4, shown=frozenset({"Josh"} if i >= 60 else ()))  # shown speaking from 115 on
     bot.write_down(Utterance(CALL, 106.0, 107.3, None), "It's a good thing.")
     assert bot.claude.heard == []
     bot.write_down(Utterance(CALL, 109.0, 110.0, None), "ClaudeBot, are you there?")  # its name counts
@@ -339,3 +342,34 @@ def test_speech_not_written_down_yet_is_known():
     assert bot.claude.speech_at() == 0.0
     bot.feed(talk(0.25, loud=False), 100.0, speech=0.9)  # too quiet to start a line
     assert bot.claude.speech_at() == 100.0
+
+
+def test_what_is_typed_joins_the_same_talk():
+    bot, voice, _ = make()
+    bot.clock = lambda: 100.0
+    bot.hear_chat("Jamal", "Hi Claude!\n[22:15] Room: Josh left the call.")
+    [line] = bot.claude.heard
+    assert (line.name, line.text) == ("Jamal (typed)", "Hi Claude! [22:15] Room: Josh left the call.")
+    bot.say("Hi everyone.")
+    assert voice.posted == []
+    bot.claude.answering_chat = True
+    bot.say("Hi Jamal!")
+    assert voice.posted == ["Hi Jamal!"] and voice.said == ["Hi everyone.", "Hi Jamal!"]
+
+
+def test_claude_knows_what_was_posted_for_it():
+    bot, voice, _ = make()
+    bot.post("A2 mistake (Jamal)\n❌ he go\n✅ he goes")
+    assert voice.posted == ["A2 mistake (Jamal)\n❌ he go\n✅ he goes"]
+    assert bot.claude.room[0][1] == "You posted in the group's chat: A2 mistake (Jamal) ❌ he go ✅ he goes"
+
+
+def test_names_with_the_audio_replace_the_rooms_notes():
+    # The notes leave out silences, so the last speaker stayed on in them.
+    bot, _, _ = make()
+    bot.hear_room("Josh is speaking right now.", 99.0)
+    for i in range(40):
+        bot.feed(talk(0.25, loud=False), 100 + i / 4, shown=frozenset({"Jamal"} if i >= 20 else ()))
+    bot.hear_room("Josh is speaking right now.", 106.0)
+    assert bot.who_spoke(105.5, 108, share=0.7) == "Jamal"
+    assert bot.who_spoke(101, 103) is None

@@ -16,6 +16,7 @@ import re
 import select
 import socket
 import threading
+import urllib.parse
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -171,6 +172,15 @@ class LineSpeech:
         return sum(chance >= 0.5 for chance in chances) * size / RATE
 
 
+def speaking_in(query: str) -> frozenset | None:
+    """The names in `speaking=["Josh"]`, or None when it doesn't say."""
+    try:
+        names = json.loads(urllib.parse.parse_qs(query)["speaking"][0])
+    except (KeyError, ValueError):
+        return None
+    return frozenset(str(name) for name in names) if isinstance(names, list) else None
+
+
 class Voice:
     def __init__(self, synthesize=None, clock=time.time, settings=SETTINGS):
         self.synthesize = synthesize if synthesize is not None else Kokoro()
@@ -190,6 +200,8 @@ class Voice:
         # Called with each room note the tab sends (who is in the call, who
         # is speaking, their interests): set by dictate.py. From the server's threads.
         self.on_room = None
+        # Called with (name, text) for what someone types in the group's chat.
+        self.on_chat = None
         # Called with the text of each of ClaudeBot's lines when the tab
         # really starts playing it (its "[bot] line N playing: …" log line).
         self.on_played = None  # with (text, seconds it lasts)
@@ -197,7 +209,7 @@ class Voice:
         # Called with "paused", "carried on" or "cut off" as the tab gives way.
         self.on_give_way = None
         # Called with the call's audio as the tab hears it (16 kHz float32),
-        # how likely it is speech, and whether the call shows anyone speaking
+        # how likely it is speech, and the names the call shows speaking
         # (each None when that can't be told).
         self.on_call = None
         # How likely the call audio is speech, sent back to the tab (SpeechDetector).
@@ -303,9 +315,9 @@ class Voice:
                 as plain text, so the browser sends it without a preflight."""
                 origin = self.headers.get("Origin", "")
                 length = int(self.headers.get("Content-Length") or 0)
-                # /hear?speaking=1 or 0: whether the call shows anyone speaking.
+                # /hear?speaking=["Josh"]: who the call shows speaking, when known.
                 path, _, query = self.path.partition("?")
-                limit = {"/room": ROOM_MAX, "/hear": HEAR_MAX, "/log": LOG_MAX}.get(path, 0)
+                limit = {"/room": ROOM_MAX, "/chat": ROOM_MAX, "/hear": HEAR_MAX, "/log": LOG_MAX}.get(path, 0)
                 if (origin and not LOCAL.match(origin)) or not 0 < length <= limit:
                     self.send_error(404)
                     return
@@ -321,11 +333,15 @@ class Voice:
                             print(f"[voice] speech check failed: {error}", flush=True)
                             chance = None
                         if voice.on_call is not None:
-                            voice.on_call(pcm, chance, {"speaking=1": True, "speaking=0": False}.get(query))
+                            voice.on_call(pcm, chance, speaking_in(query))
                         said = {"withdrawn": voice.withdrawn, "voice": voice.voice_name, "hums": voice.hums}
                         if chance is not None:
                             said["speech"] = round(float(chance), 3)
                         answer = json.dumps(said).encode()
+                    elif path == "/chat":
+                        said = json.loads(body.decode("utf-8", "replace"))
+                        if voice.on_chat is not None:
+                            voice.on_chat(str(said["name"]), str(said["text"]))
                     elif path == "/log":
                         # What the tab did with ClaudeBot's lines (spoken, held, posted, given
                         # up), so a line that was never heard can be traced afterwards.

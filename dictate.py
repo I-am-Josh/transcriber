@@ -1114,6 +1114,7 @@ class Dictation:
         self.meeting = None  # set and cleared on the main thread; others take a copy once
         self.voice = Voice()  # Claude's, in the call; only answers while it's invited
         self.voice.on_room = self.room_note
+        self.voice.on_chat = self.chat_message
         self.voice.on_played = self.call_played
         self.voice.on_give_way = self.call_gave_way
         self.voice.on_call = self.call_audio
@@ -1522,6 +1523,12 @@ class Dictation:
             meeting.hear_room(text)
         if bot is not None:
             bot.hear_room(text, time.time())
+
+    # The voice server's threads: someone typed in the group's chat
+    def chat_message(self, name, text):
+        bot = self.call_bot
+        if bot is not None:
+            bot.hear_chat(name, text)
 
     # The voice server's threads: the call's audio, for the call ClaudeBot
     def call_audio(self, pcm, speech=None, shown=None):

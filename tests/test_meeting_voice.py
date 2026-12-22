@@ -370,15 +370,24 @@ def test_the_tab_is_told_which_lines_are_withdrawn(served):
     assert json.loads(get_speech(served))["text"] == "A newer one."
 
 
-def test_call_audio_says_whether_the_call_shows_anyone_speaking(served):
+def test_call_audio_says_who_the_call_shows_speaking(served):
     shown = []
-    served.on_call = lambda pcm, speech, on: shown.append(on)
+    served.on_call = lambda pcm, speech, names: shown.append(names)
     served.detect_speech = lambda pcm: None
-    for query in ("", "?speaking=1", "?speaking=0"):
+    for query in ("", "?speaking=%5B%5D", "?speaking=%5B%22Josh%20%26%20Co%22%5D", "?speaking=1"):
         urllib.request.urlopen(urllib.request.Request(
             "http://127.0.0.1:8793/hear" + query, data=bytes(800), method="POST",
             headers={"Origin": "http://localhost:3001"}), timeout=5)
-    assert shown == [None, True, False]
+    assert shown == [None, frozenset(), frozenset({"Josh & Co"}), None]
+
+
+def test_what_is_typed_in_the_chat_arrives(served):
+    typed = []
+    served.on_chat = lambda name, text: typed.append((name, text))
+    urllib.request.urlopen(urllib.request.Request(
+        "http://127.0.0.1:8793/chat", data=json.dumps({"name": "Jamal", "text": "Hi 👋"}).encode(), method="POST",
+        headers={"Origin": "http://localhost:3001"}), timeout=5)
+    assert typed == [("Jamal", "Hi 👋")]
 
 
 def test_a_gap_before_it_turns_to_someone():

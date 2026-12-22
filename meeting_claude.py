@@ -28,6 +28,7 @@ import call_log
 from meeting import BOT, CALL_BOT, Line, format_line
 
 ROOM = "Room"  # the speaker of a note from the Convose call itself
+CHAT = "Chat"  # the speaker of what someone typed in the group's chat
 ROOM_KEEP = 200  # room notes waiting for a look; older ones are dropped
 
 FOLDER = Path.home() / "Desktop"  # where the Convose repos live
@@ -49,6 +50,7 @@ NOTHING = "PASS"
 PEOPLE = re.compile(r"People in this call with you right now: ([^.]*)\.")
 # ...and its notes on who came and went since.
 CAME_OR_WENT = re.compile(r"(?:^|\. )([^.]*?) (joined|left) the call(?=\.)")
+CLAUDE = re.compile(r"\bclaude\b", re.IGNORECASE)  # enough of a name when typed
 ALONE = "You are the only one in this call right now."
 # With Convose users, it is also asked to speak up when a question to the room
 # has had no answer for this long, and once in each silence of this long.
@@ -170,7 +172,10 @@ seem to want.
 CALL_PROMPT = f"""\
 You are ClaudeBot, a participant in a live voice call on Convose, a social app \
 where people meet others through shared interests. Lines under a person's name are \
-what they said in the call; lines from "Call" too, when it's unsure who spoke. Lines from "Room" are not speech: \
+what they said in the call; lines from "Call" too, when it's unsure who spoke. \
+"Sam (typed)" is the same Sam, typing in the group's chat: it is all one \
+conversation, so a talk begun aloud can go on in the chat and back. Your answer to \
+something typed is spoken and also put in the chat for you. Lines from "Room" are not speech: \
 they say who is in the call, who joined or left, who is speaking and what \
 people are interested in (from their public profiles). Use them to tell who is \
 talking; never read them out. Nobody said those interests in the call, so never \
@@ -820,6 +825,7 @@ class CallClaude(MeetingClaude):
         self.quiet_from = 0.0  # when its latest line ends
         self.nudged = False  # it was asked to speak up in this silence already
         self.lull = False  # the look about to start is for a silence
+        self.answering_chat = False  # the look in progress is for something typed
         self.recent = collections.deque(maxlen=FRESH_KEEP)  # the call's latest lines, its own included
 
     def start(self):
@@ -839,7 +845,7 @@ class CallClaude(MeetingClaude):
         stream, so there's no telling who is answering). A bare "okay, great"
         or "yeah" after it spoke isn't one: answering that made it reply twice
         in a row ("Great, so..."). Such lines go along with the next look."""
-        if talks_to_claudebot(line):
+        if talks_to_claudebot(line) or line.speaker == CHAT and CLAUDE.search(line.text):
             return True
         if self.alone_with and not only_filler(line.text):
             return True  # just the two of them: it's a conversation
@@ -945,6 +951,7 @@ class CallClaude(MeetingClaude):
             now = self.clock()
             room = [*room, Line(ROOM, now, now, f"Nobody has said anything for {LULL} seconds. "
                                 "If the last thing said was unclear, ask them what they meant.")]
+        self.answering_chat = bool(batch) and max(batch, key=lambda l: l.start).speaker == CHAT
         self.looks += 1
         self.recent.extend(format_line(l) for l in sorted(batch, key=lambda l: l.start))
         started = self.asked_at = self.clock()

@@ -18,7 +18,7 @@ import call_log
 
 from corrections import Corrector
 from meeting import CALL, CALL_BOT, Line
-from meeting_claude import NAME, CallClaude, only_filler
+from meeting_claude import CHAT, NAME, CallClaude, only_filler
 from meeting_voice import LineSpeech
 from speech import Segmenter
 
@@ -50,7 +50,8 @@ LINE_SPEECH = 0.25  # seconds
 # the call if it showed anyone this long before it, during it or after it.
 SHOWN_BEFORE = 0.5  # seconds
 SHOWN_AFTER = 1.0
-ALONE_SHARE = 0.8  # of the speaking shown: surely their line
+CHAT_MAX = 1000  # characters of one chat message
+ALONE_SHARE = 0.7  # of the speaking shown: surely their line
 
 
 def speaking_names(text):
@@ -84,12 +85,13 @@ class CallBot:
         self.waiting = None  # its latest reply, while the tab hasn't started playing it
         self.paused = False  # the tab has stopped mid-line for someone talking
         self.shown = collections.deque(maxlen=SPEAKING_KEEP)  # (time, does the call show anyone speaking)
+        self.told_names = False  # the tab says who is speaking with the audio
         self.speech_at = None  # when the speech check last heard someone talking
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.claude = claude(say=self.say, audience=lambda: self.audience,
                              talking=self.talking, speech_at=lambda: self.speech_at or 0.0)
-        self.corrector = Corrector(voice.post)
+        self.corrector = Corrector(self.post)
 
     def start(self):
         call_events.start()
@@ -107,12 +109,18 @@ class CallBot:
     # The voice server's threads
     def feed(self, pcm, now, speech=None, shown=None):
         """`speech`: how likely this audio is someone talking, or None.
-        `shown`: whether the call shows anyone speaking, or None."""
+        `shown`: the names the call shows speaking, or None."""
         if self.stopped.is_set():
             return
         with self.lock:
             if shown is not None:
-                self.shown.append((now, shown))
+                self.shown.append((now, bool(shown)))
+                # Exact, unlike the room notes, which leave out silences.
+                if not self.told_names:
+                    self.told_names = True
+                    self.speaking.clear()
+                if not self.speaking or self.speaking[-1][1] != shown:
+                    self.speaking.append((now, shown))
             cut = self.segmenter.feed(pcm, now)
             if speech is not None:
                 if speech >= SPEECH_CHANCE:
@@ -154,10 +162,28 @@ class CallBot:
 
     def hear_room(self, text, at=None):
         names = speaking_names(text)
-        if names is not None:
+        if names is not None and not self.told_names:
             with self.lock:
                 self.speaking.append((self.clock() if at is None else at, names))
         self.claude.hear_room(text, at)
+
+    # The voice server's threads
+    def hear_chat(self, name, text):
+        """Someone typed in the group's chat: the same talk as the call's."""
+        # On one line, so it can't pass for lines of its own.
+        name, text = " ".join(name.split()), " ".join(text.split())[:CHAT_MAX]
+        if self.stopped.is_set() or not name or not text:
+            return
+        now = self.clock()
+        call_log.write("call", f"Chat ({name})", text, now)
+        call_events.add("chat", name=name, text=text)
+        self.claude.hear([Line(CHAT, now, now, text, f"{name} (typed)")])
+
+    # The corrector's thread
+    def post(self, text):
+        self.voice.post(text)
+        # Someone may ask about it.
+        self.claude.hear_room("You posted in the group's chat: " + " ".join(text.split()), self.clock())
 
     def who_spoke(self, start, end, share=0.0):
         """Who the call showed speaking for most of start..end, or None: also
@@ -262,6 +288,8 @@ class CallBot:
         with self.lock:
             self.waiting = text
         self.voice.say(text)
+        if self.claude.answering_chat:  # who typed may not be listening
+            self.voice.post(text)
 
     # The voice server's threads: the tab has started playing one of its lines.
     # Written down now, when it's heard, not when it was made: a reply can wait

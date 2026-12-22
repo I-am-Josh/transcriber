@@ -885,3 +885,17 @@ def test_speech_not_written_down_yet_is_no_silence():
     call.hear([said(clock, "I don't understand.")])
     call.step()
     assert ["Nobody has said" in transcript for transcript in sent] == [True, False]
+
+
+def test_something_typed_to_it_is_answered_like_speech():
+    call, clock = group_call()
+    typed = Line(mc.CHAT, clock(), clock(), "claude what is a phrasal verb", "Jamal (typed)")
+    assert call.addressed_to(typed)
+    assert not call.addressed_to(typed._replace(speaker=CALL))  # aloud, plain "Claude" isn't its name
+    sent = []
+    call.run = fake_claude(["PASS", "PASS"], [])
+    call.sending = lambda batch, transcript: sent.append(transcript)
+    call.ask([said(clock, "Hello."), typed])
+    assert call.answering_chat and "Jamal (typed): claude what is" in sent[0]
+    call.ask([typed, Line(CALL, clock() + 1, clock() + 2, "Never mind.")])
+    assert not call.answering_chat

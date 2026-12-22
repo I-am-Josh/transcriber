@@ -219,3 +219,8 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-22, later: corrections go in the group's chat, with the speaker's
   name when it's sure, not in private messages (Josh: so everyone sees them,
   "for now"). `Voice.message` and the tab's side of it are kept for that.
+- 2026-12-22: ClaudeBot reads the group's chat (tab `setChat` → `/chat` →
+  `CallBot.hear_chat`). What someone types is a line of theirs in the same
+  talk, "Sam (typed)"; there plain "Claude" is name enough. The answer to
+  something typed is spoken and posted. It is also told what corrections and
+  levels were posted, so people can ask about them. Private chats aren't read.
