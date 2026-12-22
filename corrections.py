@@ -21,6 +21,7 @@ TIMEOUT = 60
 # wanted. 60 gave 7 of 8 people the level all their words did, and the eighth
 # one lower (2026-12-22 calls); with 400 most had left before they got one.
 LEVEL_WORDS = 60
+POINTS = 3  # things to improve shown with a level
 LEVEL_AGAIN = 120  # words in all when it's judged once more, from all of them
 STOP = re.compile(r"\b(?:stop|don't|do not) correct(?:ing)?\b", re.IGNORECASE)
 SOMEONE = "Someone"  # said by who knows whom
@@ -94,8 +95,19 @@ when the talk flows idiomatically and there is no repeated pattern of learner's 
 mistakes; "no" when there is one, or when they get by with simple, careful or stilted \
 phrases.
 
+Then, without changing those marks, for the person to read, in plain friendly words a learner understands:
+- "good": the one thing they do best, 3 to 8 words.
+- "improve": the 1 to {POINTS} things that would help them most, each under 12 words, \
+the most useful first. Where you can, show it with their own words: 'Past tense: "I go \
+yesterday" → "I went yesterday"'. Only what they clearly said and got wrong, or a real \
+limit such as very short answers: never a word that may be misheard, an accent, or \
+"uh". Everyone in the group reads it, so never \
+quote or name swearing, health, doctors, partners, dating or other private matters: \
+for a mistake made there, give only a correct everyday example ('Past questions: "Where \
+did you go?"'). For a C2 or native speaker, or when nothing is clear enough: [].
+
 Reply with only JSON: {{"not_english": [line numbers], "evidence": "the few phrases that decided it", \
-"native": "yes or no", "range": "..", "accuracy": "..", "fluency": "..", "interaction": "..", "coherence": ".."}}
+"native": "yes or no", "range": "..", "accuracy": "..", "fluency": "..", "interaction": "..", "coherence": "..", "good": "..", "improve": [".."]}}
 """
 ASPECTS = ("range", "accuracy", "fluency", "interaction", "coherence")
 
@@ -133,6 +145,20 @@ def level_in(answer: str) -> str | None:
     if given.get("native") == "yes":
         return "C2"
     return LEVELS[int(sum(marks) / len(marks) + 0.5)]
+
+
+def level_reasons(answer: str) -> str:
+    """What to show under a level: what they do well and what to work on, or ""."""
+    try:
+        given = json.loads(answer[answer.index("{"):answer.rindex("}") + 1])
+        good, improve = given.get("good"), given.get("improve")
+    except (ValueError, AttributeError):
+        return ""
+    lines = [f"\n👍 {' '.join(good.split())}"] if isinstance(good, str) and good.strip() else []
+    points = [" ".join(p.split()) for p in improve if isinstance(p, str) and p.strip()] if isinstance(improve, list) else []
+    if points:
+        lines += ["\nTo improve:", *(f"\n• {point}" for point in points[:POINTS])]
+    return "".join(lines)
 
 
 def level_message(name: str, level: str, before: str | None = None) -> str:
@@ -252,4 +278,4 @@ class Corrector:
             else:
                 self.levels[name] = level
             if level and not self.stopped.is_set():
-                self.post(level_message(name, level, before))
+                self.post(level_message(name, level, before) + level_reasons(answer))

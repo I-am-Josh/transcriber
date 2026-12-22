@@ -151,3 +151,23 @@ def test_the_level_is_looked_at_again_after_more_words(second, said):
     assert len(asked) == len(posts) == 2
     assert asked[0].count("word ") < asked[1].count("word ")  # judged from everything
     assert said in posts[1]
+
+
+def test_a_level_comes_with_short_reasons():
+    answer = json.dumps({"good": "Clear, friendly questions", "improve": ['Past tense: "I go" → "I went"', " ", 3, "b", "c", "d"]})
+    assert corrections.level_reasons("Here: " + answer) == (
+        '\n👍 Clear, friendly questions\nTo improve:\n• Past tense: "I go" → "I went"\n• b\n• c')
+    assert corrections.level_reasons(json.dumps({"good": "Natural idiom", "improve": []})) == "\n👍 Natural idiom"
+    assert corrections.level_reasons(json.dumps({"improve": None})) == corrections.level_reasons("C2") == ""
+
+
+def test_the_reasons_are_posted_under_the_level():
+    posts = []
+    corrector = corrections.Corrector(posts.append)
+    marks = {aspect: "B1" for aspect in corrections.ASPECTS}
+    corrector.ask = lambda prompt, text, model=None: (
+        json.dumps({"native": "no", **marks, "good": "Kind questions", "improve": ["Longer answers"]})
+        if prompt == corrections.LEVEL_PROMPT else "[]")
+    corrector.hear("Ann", "word " * corrections.LEVEL_WORDS, 30.0)
+    corrector.check()
+    assert len(posts) == 1 and posts[0].endswith("around B1.\n👍 Kind questions\nTo improve:\n• Longer answers")
