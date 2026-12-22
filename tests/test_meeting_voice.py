@@ -405,3 +405,15 @@ def test_a_message_to_someone_outlives_a_withdrawn_reply(voice_with_tab):
     voice_with_tab.withdraw()
     item = json.loads(voice_with_tab.next_speech(5))
     assert (item["kind"], item["to"], item["text"], item["pcm"]) == ("message", "Josh", "B2 mistake", None)
+
+
+def test_a_comma_is_heard():
+    from types import SimpleNamespace as Token
+    loud, dip = np.full(12000, 0.5, np.float32), np.full(480, 0.05, np.float32)
+    audio = np.concatenate([loud, dip, loud])  # "be, Josh", with hardly a dip at 0.5 s
+    tokens = [Token(text="be", start_ts=0.0), Token(text=",", start_ts=0.48), Token(text="Josh", start_ts=0.55)]
+    spoken = mv.with_comma_gaps(audio, tokens)
+    assert len(spoken) - len(audio) == int(mv.COMMA_GAP * mv.KOKORO_RATE)
+    silent = np.flatnonzero(spoken == 0)
+    assert 11900 <= silent[0] and silent[-1] <= 12600 + int(mv.COMMA_GAP * mv.KOKORO_RATE)
+    assert len(mv.with_comma_gaps(audio, tokens[:1])) == len(audio)

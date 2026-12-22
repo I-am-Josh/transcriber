@@ -61,6 +61,9 @@ PATH = re.compile(r"(?:[\w.-]+/)+([\w-]+\.\w+)(?::\d+)?")
 # two together (0.4 s), as if the name belonged to the sentence before.
 TURN_TO = re.compile(r"(?<=[.?!])\s+(?=[A-Z]\w*, )")
 TURN_GAP = 0.75  # seconds
+# Kokoro rushes through commas ("That could be, Josh."): 0 to 60 ms of quiet.
+# This much more is put in at each.
+COMMA_GAP = 0.18  # seconds
 
 
 def speakable(text: str) -> str:
@@ -75,6 +78,29 @@ def with_gap(before: np.ndarray, after: np.ndarray) -> np.ndarray:
     soft = KOKORO_RATE // 20  # 50 ms kept: a word's soft start or end
     gap = np.zeros(int(TURN_GAP * KOKORO_RATE) - 2 * soft, np.float32)
     return np.concatenate([before[:ends[-1] + soft], gap, after[max(0, starts[0] - soft):]])
+
+
+def with_comma_gaps(audio: np.ndarray, tokens) -> np.ndarray:
+    """`audio` (24 kHz) with COMMA_GAP of quiet more at each comma. `tokens`:
+    Kokoro's words and marks, with when each is said."""
+    frame = KOKORO_RATE // 100
+    fade = np.linspace(0, 1, 2 * frame, dtype=np.float32)
+    parts, done = [], 0
+    for mark, word in zip(tokens, tokens[1:]):
+        if mark.text not in (",", ";", ":") or mark.start_ts is None or word.start_ts is None:
+            continue
+        # The times are rough: cut where it's quietest around them.
+        first = max(done + 2 * frame, int((mark.start_ts - 0.05) * KOKORO_RATE))
+        last = min(len(audio) - 3 * frame, int((word.start_ts + 0.05) * KOKORO_RATE))
+        if last <= first:
+            continue
+        cut = min(range(first, last, frame), key=lambda at: np.abs(audio[at:at + frame]).mean())
+        before, after = audio[done:cut].copy(), audio[cut:]
+        before[-len(fade):] *= fade[::-1]
+        audio = np.concatenate([audio[:cut], after[:len(fade)] * fade, after[len(fade):]])
+        parts += [before, np.zeros(int(COMMA_GAP * KOKORO_RATE), np.float32)]
+        done = cut
+    return np.concatenate([*parts, audio[done:]])
 
 
 def resample_24k_to_16k(pcm: np.ndarray) -> np.ndarray:
@@ -110,8 +136,9 @@ class Kokoro:
         model = self.load()
         audio = np.zeros(0, np.float32)
         for thought in TURN_TO.split(speakable(text)):
-            made = [np.array(result.audio.astype(mx.float32))
-                    for result in model.generate(text=thought, voice=voice, lang_code=LANG)]
+            # What model.generate() runs, but it leaves out when each word is said.
+            made = [with_comma_gaps(np.array(result.audio[0].astype(mx.float32)), result.tokens or [])
+                    for result in model._get_pipeline(LANG)(thought, voice=voice)]
             if made:
                 audio = with_gap(audio, np.concatenate(made))
         pcm = (np.clip(audio, -1, 1) * 32767).astype(np.int16)
