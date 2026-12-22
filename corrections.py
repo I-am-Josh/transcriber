@@ -71,6 +71,8 @@ find words (A2, B1)? The speed is measured: relaxed fluent speakers do about 150
 - interaction: do they ask, react and take turns naturally and idiomatically?
 - coherence: do they link ideas naturally into longer sentences?
 
+First, "not_english": the numbers of the lines that were most likely said in another language. The machine writes any speech down as English, so another language comes out as real words that make no sense together ("My cake on your roof does that. Monsieur. No moths."), often several lines in a row, or as words of that language. A line that makes sense is English, however bad; so is one with a single odd word. Judge only the others.
+
 How to judge:
 - It's small talk, so simple topics, short answers and plain words are normal and \
 count for nothing against them: judge how well they say it, not how advanced it is. \
@@ -89,7 +91,7 @@ when the talk flows idiomatically and there is no repeated pattern of learner's 
 mistakes; "no" when there is one, or when they get by with simple, careful or stilted \
 phrases.
 
-Reply with only JSON: {{"evidence": "the few phrases that decided it", \
+Reply with only JSON: {{"not_english": [line numbers], "evidence": "the few phrases that decided it", \
 "native": "yes or no", "range": "..", "accuracy": "..", "fluency": "..", "interaction": "..", "coherence": ".."}}
 """
 ASPECTS = ("range", "accuracy", "fluency", "interaction", "coherence")
@@ -97,10 +99,24 @@ ASPECTS = ("range", "accuracy", "fluency", "interaction", "coherence")
 
 def level_input(said) -> str:
     """What Claude judges a level from: `said` is their lines, as (text, seconds)."""
-    words = sum(len(text.split()) for text, _ in said)
+    words = words_in(said)
     seconds = max(1.0, sum(length for _, length in said))
     return "\n".join([f"Speed: {words / seconds * 60:.0f} words a minute. "
-                      f"Words per line: {words / len(said):.0f}.", "", *(text for text, _ in said)])
+                      f"Words per line: {words / len(said):.0f}.", "", *(f"{n}. {text}" for n, (text, _) in enumerate(said, 1))])
+
+
+def in_english(answer: str, said) -> list:
+    """`said` without the lines Claude took for another language."""
+    try:
+        given = json.loads(answer[answer.index("{"):answer.rindex("}") + 1])
+        other = {int(n) for n in given.get("not_english") or []}
+    except (ValueError, TypeError, AttributeError):
+        return list(said)
+    return [line for n, line in enumerate(said, 1) if n not in other]
+
+
+def words_in(said) -> int:
+    return sum(len(text.split()) for text, _ in said)
 
 
 def level_in(answer: str) -> str | None:
@@ -200,14 +216,22 @@ class Corrector:
             lines, self.lines = self.lines, []
             ready = {name: said for name, said in self.said.items()
                      if said and name not in self.unwanted
-                     and sum(len(text.split()) for text, _ in said) >= LEVEL_WORDS}
+                     and words_in(said) >= LEVEL_WORDS}
         if lines:
             answer = self.ask(PROMPT, "\n".join(f"{name}: {text}" for name, text in lines))
             for name, text in found(answer, {name for name, _ in lines}):
                 if name not in self.unwanted and not self.stopped.is_set():
                     self.post(text)
         for name, said in ready.items():
-            level = level_in(self.ask(LEVEL_PROMPT, level_input(said), LEVEL_MODEL))
+            count = len(said)  # more may be said meanwhile
+            answer = self.ask(LEVEL_PROMPT, level_input(said[:count]), LEVEL_MODEL)
+            print(f"[corrections] level of {name}: {answer}", flush=True)
+            english = in_english(answer, said[:count])
+            if words_in(english) < LEVEL_WORDS and len(english) < count:
+                with self.lock:  # not enough English yet: wait for more
+                    said[:count] = english
+                continue
+            level = level_in(answer)
             self.said[name] = None  # once each; after an error, the next check tries again
             if level and not self.stopped.is_set():
                 self.post(level_message(name, level))

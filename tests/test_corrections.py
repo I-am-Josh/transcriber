@@ -78,7 +78,7 @@ def test_the_level_is_the_average_of_what_was_judged():
 
 def test_the_speed_they_speak_at_is_judged_too():
     said = [("I kind of love juggling, honestly.", 2.0), ("Do you?", 1.0)]
-    assert corrections.level_input(said).startswith("Speed: 160 words a minute. Words per line: 4.\n\nI kind")
+    assert corrections.level_input(said).startswith("Speed: 160 words a minute. Words per line: 4.\n\n1. I kind")
 
 
 def test_what_a_native_speaker_could_say_is_no_mistake():
@@ -105,3 +105,26 @@ def test_a_level_that_failed_is_tried_again():
     corrector.check()
     corrector.check()
     assert len(posted) == 1 and "around B2" in posted[0]
+
+
+def test_another_language_does_not_count_towards_a_level():
+    posts, asked = [], []
+    corrector = corrections.Corrector(posts.append)
+    marks = {aspect: "B2" for aspect in corrections.ASPECTS}
+
+    def ask(prompt, text, model=corrections.MODEL):
+        if prompt != corrections.LEVEL_PROMPT:
+            return "[]"
+        asked.append(text)
+        return json.dumps({"not_english": [2] if len(asked) == 1 else [], "native": "no", **marks})
+
+    corrector.ask = ask
+    corrector.hear("Ann", "word " * (corrections.LEVEL_WORDS - 10), 20.0)
+    corrector.hear("Ann", "my cake on your roof does that monsieur no moths at all", 5.0)
+    corrector.check()
+    assert posts == [] and len(asked) == 1
+    corrector.check()
+    assert len(asked) == 1  # only once there's enough English again
+    corrector.hear("Ann", "word " * 10, 5.0)
+    corrector.check()
+    assert len(posts) == 1 and "B2" in posts[0] and "moths" not in asked[1]
