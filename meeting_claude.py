@@ -58,6 +58,8 @@ CALLED = re.compile(rf"\b(?:hello|hi|hey),?\s+{_CALLED}\b"
                     rf"|(?:^|[.?!]\s+)(?:{_BEFORE}[,\s]+)*{_CALLED}\s*(?:[,.?!]|$)", re.IGNORECASE)
 # "Hello?" and the like, soon after it was called or spoke.
 STILL_THERE = re.compile(r"(?:\W|hello|hi|hey|can you hear me|are you (?:still )?there)+", re.IGNORECASE)
+YOU = re.compile(r"\b(?:you|your|you're|u)\b", re.IGNORECASE)
+TO_ANOTHER = 15  # seconds after someone says a person's name that they're still talking to them
 OWED_FOR = 20  # seconds it is told that someone still waits for its answer
 # Enough of a name when typed, slips and all ("Hey clayd").
 CLAUDE = re.compile(r"\b(?:claude|claud|clau?dde|claued|clayde?|claide|clawde?|clade|cloude|cluade|calude)\b", re.IGNORECASE)
@@ -90,6 +92,10 @@ NAME = re.compile(r"\b(claude|claud|clawed|clawd|claw|clod|clot|cloud|club|lord|
                   # "Hey Claudot", "Claude Potter", "Lardboard"; not "Claude Bott's question"
                   r"|\b(?:claude?|clawd|cloud)[ -]?(?:ott?|dot|bott?s?|pot|potter|board)\b(?!')"
                   r"|\blard[ -]?(?:bot|board)\b", re.IGNORECASE)
+# Said to it: "Hey ClaudeBot…", "ClaudeBot, …" and "…, ClaudeBot?"
+NAME_FIRST = re.compile(rf"\b(?:hello|hi|hey),?\s+(?:{NAME.pattern})"
+                        rf"|(?:^|[.?!]\s+)(?:{_BEFORE}[,\s]+)*(?:{NAME.pattern})\s*(?:[,.?!]|$)", re.IGNORECASE)
+NAME_LAST = re.compile(rf",\s*(?:{NAME.pattern})\s*[.?!]*\s*$", re.IGNORECASE)
 TOOLS = "Read Grep Glob WebSearch Bash(git log:*) Bash(git show:*) Bash(git diff:*) Bash(git blame:*)"
 
 PROMPT = f"""\
@@ -237,6 +243,9 @@ How you speak with them:
 - You are a friendly guest in the call: warm, relaxed and curious, like a good host \
 at a party. Plain everyday words, one or two short sentences, easy to follow by ear.
 - The aim is people talking to each other, so while they are, stay out: {NOTHING}. \
+When someone turns to another person by name ("Ann, do you have any ideas?"), that and \
+what they add is for that person, also when it's about you ("…how we can improve \
+ClaudeBot"): {NOTHING}, and let that person answer. \
 Speak up when someone talks to you ("ClaudeBot, ..."), when someone answers a question \
 you asked (react to what they said, however short), when a question goes unanswered \
 and you can help, or when the call goes quiet. Never lecture, never dominate, never \
@@ -847,6 +856,7 @@ class CallClaude(MeetingClaude):
         self.lull = False  # the look about to start is for a silence
         self.heard_nothing = False  # what held its reply back had no words in it
         self.owed_in_chat = False  # they typed it
+        self.lately = collections.deque(maxlen=20)  # (when, who, what) said in the call
         self.owed_from = None  # when someone last spoke to it, until it answers
         self.answering_chat = False  # the look in progress is for something typed
         self.recent = collections.deque(maxlen=FRESH_KEEP)  # the call's latest lines, its own included
@@ -877,13 +887,27 @@ class CallClaude(MeetingClaude):
 
     def called(self, line: Line) -> bool:
         """Said to it, no doubt: by name, or "Hello?" after that."""
-        if talks_to_claudebot(line) or line.speaker == CHAT and CLAUDE.search(line.text):
+        if line.speaker == CHAT:
+            return talks_to_claudebot(line) or CLAUDE.search(line.text) is not None
+        if self.audience() != "Users":
+            return talks_to_claudebot(line)
+        # "…some ideas on how we can improve ClaudeBot" is about it, not to it.
+        if talks_to_claudebot(line) and (NAME_FIRST.search(line.text) or not self.to_another(line) and
+                                         (YOU.search(line.text) or NAME_LAST.search(line.text))):
             return True
-        if self.audience() != "Users" or line.speaker == CHAT:
-            return False
         latest = max(self.owed_from or 0.0, self.last_said or 0.0)
         return (CALLED.search(line.text) is not None
                 or STILL_THERE.fullmatch(line.text) is not None and line.start - latest <= FOLLOW_UP)
+
+    def to_another(self, line: Line) -> bool:
+        """They have just said the name of someone else in the call."""
+        others = [name.split()[0] for name in self.people if name != line.name and len(name.split()[0]) > 2]
+        if not others:
+            return False
+        said = [text for at, name, text in self.lately
+                if line.start - at <= TO_ANOTHER and (name == line.name or None in (name, line.name))]
+        return re.search(rf"\b(?:{'|'.join(map(re.escape, others))})\b", " ".join([*said, line.text]),
+                         re.IGNORECASE) is not None
 
     def owes(self) -> bool:
         return self.owed_from is not None and self.clock() - self.owed_from <= OWED_FOR
@@ -931,6 +955,8 @@ class CallClaude(MeetingClaude):
         for line in lines:
             if self.called(line):
                 self.owed_from, self.owed_in_chat = line.end, line.speaker == CHAT
+            if line.speaker != CHAT:
+                self.lately.append((line.end, line.name, line.text))
         self.lines_from.update(l.name.removesuffix(" (typed)") for l in lines if l.name)
         super().hear(lines)
 

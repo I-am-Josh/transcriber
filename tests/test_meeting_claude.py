@@ -1039,3 +1039,35 @@ def test_more_spellings_of_its_name(text):
 @pytest.mark.parametrize("text", ["Did you answer Claude Bott's question?", "I use Claude every day.", "The cloud is dark."])
 def test_not_every_claude_is_its_name(text):
     assert not mc.NAME.search(text)
+
+
+def people_call():
+    call, clock = group_call()
+    call.audience = lambda: "Users"
+    call.hear_room("People in this call with you right now: Ann, Ben and Sam.")
+    return call, clock
+
+
+@pytest.mark.parametrize("text", [
+    "Hey ClaudeBot, how's it going?", "ClaudeBot, any ideas?", "Ann, wait. ClaudeBot, what do you think?",
+    "What do you think, ClaudeBot?", "Can you suggest a topic ClaudeBot", "I like that, ClaudeBot."])
+def test_said_to_it(text):
+    call, clock = people_call()
+    assert call.called(said(clock, text))
+
+
+@pytest.mark.parametrize("text", [
+    "how we can improve Claudot.", "Please, we're having ClaudeBot assess our English.",
+    "Ann, do you know what ClaudeBot does?", "Do you like it, Ben? The ClaudeBot"])
+def test_said_about_it(text):
+    call, clock = people_call()
+    assert not call.called(said(clock, text))
+
+
+def test_what_follows_someone_elses_name_is_for_them():
+    call, clock = people_call()
+    call.hear([said(clock, "Say some more things, Ann. So")])
+    line = said(clock, "do you have some ideas on how we can improve ClaudeBot")
+    assert not call.called(line)
+    clock.now += mc.TO_ANOTHER + 5
+    assert call.called(said(clock, "do you have some ideas ClaudeBot"))

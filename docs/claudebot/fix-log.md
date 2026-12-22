@@ -47,6 +47,8 @@ code comments and design docs, not from Josh's or Eapen's own words.
 | F38 | A name in capitals was spelled out (2026-12-23) | Kokoro reads unknown words in capitals as letters. Four letters or more are now said as a word (`speakable`); up to three may be initials | the voice's own sounds, before and after | trying |
 | F39 | Speech in another language counted towards someone's English level (2026-12-23) | Parakeet writes it down as English that makes no sense. The judge now names those lines; they're left out, and with too little English left it waits for more | real model on the call's lines | trying |
 | F40 | A level from 60 words is rough (2026-12-23) | Judged once more at 120 words, from all of them; it posts whether the level stands or changed | unit tests; real model: one caller C2 at 60 words, B2 at 120 and 518 | trying |
+| F41 | Music still held replies back, and its words were written down as the person's (2026-12-23 01:45) | F37's limit was too wide for singing that swells: 8 dB, not 12. Each line's loudness is now in the events | singing at -12 dB: 5 % passes, 27 % before; not yet in a call | trying |
+| F42 | It answered "how we can improve Claudot", said to someone else by name (2026-12-23 01:57) | Any mention of its name counted as calling it, and it was told to answer now. Now only when it's spoken to, and not within 15 s of another person's name (`to_another`) | unit tests, real model | trying |
 | P01 | It jumped to a new topic mid-debate | "Stay on the current thread" (3eb4527) | `self_check.py prompts` | kept |
 | P02 | It said it couldn't make changes | "How you make changes" (d5f33eb) | `self_check.py prompts` | kept |
 | S01 | Safety: only Josh starts tasks | addressed-and-"Me" check (a528f93) | never removed | keep |

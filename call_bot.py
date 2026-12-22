@@ -53,9 +53,10 @@ LINE_SPEECH = 0.25  # seconds
 SHOWN_BEFORE = 0.5  # seconds
 SHOWN_AFTER = 1.0
 # Music behind someone talking sounds like speech to the check when it's sung,
-# but it's quieter than they are. Measured 2026-12-23 with lyrics 15 dB or more
-# below four voices: all of them ignored, 97 % or more of the voice kept.
-QUIETER = 12  # dB below how loud they usually are: not them talking
+# but it's quieter than they are. Measured 2026-12-23 with singing that swells,
+# 12 dB below four voices: 5 % of it passed at 8 (27 % at 12), 95 % of the voice
+# was kept, and no hole in a sentence was over 0.3 s (a pause is SPEECH_PAUSE).
+QUIETER = 8  # dB below how loud they usually are: not them talking
 LEVELS_KEEP = 480  # pieces of about 1/4 s: 2 minutes of what sounds like speech
 LEVELS_NEEDED = 12  # about 3 s of it, before anything is left out
 LEVEL_WINDOW = 512  # samples
@@ -303,7 +304,10 @@ class CallBot:
             name = self.who_spoke(utterance.start, utterance.end)
             call_log.write("call", f"{utterance.speaker} ({name})" if name else utterance.speaker,
                            text, utterance.start)
-            call_events.add("heard", start=utterance.start, end=utterance.end, text=text, name=name)
+            usual, audio = self.loudness.usual(name), getattr(utterance, "audio", None)
+            call_events.add("heard", start=utterance.start, end=utterance.end, text=text, name=name,
+                            level=None if audio is None else round(loudness(audio), 1),
+                            usual=usual and round(usual, 1))
             surely = self.who_spoke(utterance.start, utterance.end, share=ALONE_SHARE)
             line = Line(utterance.speaker, utterance.start, utterance.end, text, surely)
             if self.claude.called(line):

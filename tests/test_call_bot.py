@@ -416,7 +416,7 @@ def test_music_quieter_than_the_person_is_not_someone_talking():
     for _ in range(20):
         now += 0.256
         assert bot.feed(piece(-25), now, 0.9, josh) == 0.9
-    assert bot.feed(piece(-32), now + 0.256, 0.9, josh) == 0.9  # a softer word
+    assert bot.feed(piece(-31), now + 0.256, 0.9, josh) == 0.9  # a softer word
     assert bot.feed(piece(-42), now + 0.512, 0.9, josh) == 0.0
     assert bot.feed(piece(-42), now + 0.768, 0.9, frozenset()) == 0.0  # the indicator flickers
 
