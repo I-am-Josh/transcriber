@@ -52,7 +52,7 @@ def test_a_level_is_posted_once_when_enough_was_heard():
         corrector.check()
     corrector.hear("Josh", line, 3.0)
     corrector.check()
-    assert posted == ["Now that I've heard enough words from Josh, I have assessed their "
+    assert [post.split("\n")[0] for post in posted] == ["Now that I've heard enough words from Josh, I have assessed their "
                       "English level to be around B2."]
 
 
@@ -153,12 +153,17 @@ def test_the_level_is_looked_at_again_after_more_words(second, said):
     assert said in posts[1]
 
 
-def test_a_level_comes_with_short_reasons():
-    answer = json.dumps({"good": "Clear, friendly questions", "improve": ['Past tense: "I go" → "I went"', " ", 3, "b", "c", "d"]})
+def test_the_reasons_are_the_marks_and_what_held_the_lowest_down():
+    marks = {"range": "B1", "accuracy": "A2", "fluency": "B2", "interaction": "B1", "coherence": "A2"}
+    tips = {"range": "r", "accuracy": "a", "fluency": "f", "interaction": " ", "coherence": "c"}
+    answer = json.dumps({"native": "no", **marks, "good": "Quick replies", "improve": tips})
     assert corrections.level_reasons("Here: " + answer) == (
-        '\n👍 Clear, friendly questions\nTo improve:\n• Past tense: "I go" → "I went"\n• b\n• c')
-    assert corrections.level_reasons(json.dumps({"good": "Natural idiom", "improve": []})) == "\n👍 Natural idiom"
-    assert corrections.level_reasons(json.dumps({"improve": None})) == corrections.level_reasons("C2") == ""
+        "\nVocabulary B1 · Grammar A2 · Fluency B2 · Conversation B1 · Linking ideas A2\n👍 Quick replies"
+        "\nTo improve:\n• Grammar: a\n• Linking ideas: c\n• Vocabulary: r")
+    native = json.dumps({"native": "yes", **marks, "good": "Natural idiom", "improve": tips})
+    assert corrections.level_reasons(native) == "\nYou sound like a native speaker.\n👍 Natural idiom"
+    assert corrections.level_reasons("C2") == ""
+    assert "To improve" not in corrections.level_reasons(json.dumps({**marks, "improve": ["x"]}))
 
 
 def test_the_reasons_are_posted_under_the_level():
@@ -166,8 +171,8 @@ def test_the_reasons_are_posted_under_the_level():
     corrector = corrections.Corrector(posts.append)
     marks = {aspect: "B1" for aspect in corrections.ASPECTS}
     corrector.ask = lambda prompt, text, model=None: (
-        json.dumps({"native": "no", **marks, "good": "Kind questions", "improve": ["Longer answers"]})
+        json.dumps({"native": "no", **marks, "good": "Kind questions", "improve": {"fluency": "Longer answers"}})
         if prompt == corrections.LEVEL_PROMPT else "[]")
     corrector.hear("Ann", "word " * corrections.LEVEL_WORDS, 30.0)
     corrector.check()
-    assert len(posts) == 1 and posts[0].endswith("around B1.\n👍 Kind questions\nTo improve:\n• Longer answers")
+    assert len(posts) == 1 and posts[0].endswith("👍 Kind questions\nTo improve:\n• Fluency: Longer answers")

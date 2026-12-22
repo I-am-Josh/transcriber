@@ -92,8 +92,15 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-18: the tab sends call audio to Transcriber (`/hear`), so the call
   ClaudeBot hears the call (convose-web 9eb8c6d7d); notes/call split finished.
 - 2026-12-18: persistent session for the call ClaudeBot.
-- 2026-12-23: a level comes with reasons: one thing the person does well and up to
-  three short things to improve, from their own words, nothing private quoted.
+- 2026-12-23: levels checked against examiners, on the NICT JLE corpus (free
+  transcripts of graded interviews with Japanese learners; its grades 1-9 are about
+  A1 to 4, A2 at 5, B1 at 6-8, B2 and up at 9). From 120 words, 80 speakers: all
+  within one level, about two in three exact, 10 of 10 native speakers C2. From 60
+  words, 2 of 52 were two levels off. Beginners mostly come out A2, not A1. A longer
+  description of A1 and B2 in the prompt changed nothing, so it was left out.
+- 2026-12-23: a level comes with its reasons: the mark for each of the five aspects,
+  one thing done well, and what held the (up to three) lowest marks down, from their
+  own words, nothing private quoted.
 - 2026-12-23: in the call it's called Claude now, easier to say; "ClaudeBot" still
   works. With Users plain "Claude" calls it when said to it. In Team calls and the
   meeting notes only "ClaudeBot" does: there "Claude" is often Claude Code, and the

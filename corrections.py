@@ -96,20 +96,22 @@ mistakes; "no" when there is one, or when they get by with simple, careful or st
 phrases.
 
 Then, without changing those marks, for the person to read, in plain friendly words a learner understands:
-- "good": the one thing they do best, 3 to 8 words.
-- "improve": the 1 to {POINTS} things that would help them most, each under 12 words, \
-the most useful first. Where you can, show it with their own words: 'Past tense: "I go \
+- "good": what they do best, from the aspect you marked highest, 3 to 8 words.
+- "improve": for each aspect marked below C2, the one thing that most kept that mark \
+down, under 12 words. It must be the real reason for the mark. Where you can, show it with their own words: 'Past tense: "I go \
 yesterday" → "I went yesterday"'. Only what they clearly said and got wrong, or a real \
 limit such as very short answers: never a word that may be misheard, an accent, or \
 "uh". Everyone in the group reads it, so never \
 quote or name swearing, health, doctors, partners, dating or other private matters: \
 for a mistake made there, give only a correct everyday example ('Past questions: "Where \
-did you go?"'). For a C2 or native speaker, or when nothing is clear enough: [].
+did you go?"'). Leave out an aspect with nothing clear to say.
 
 Reply with only JSON: {{"not_english": [line numbers], "evidence": "the few phrases that decided it", \
-"native": "yes or no", "range": "..", "accuracy": "..", "fluency": "..", "interaction": "..", "coherence": "..", "good": "..", "improve": [".."]}}
+"native": "yes or no", "range": "..", "accuracy": "..", "fluency": "..", "interaction": "..", "coherence": "..", "good": "..", "improve": {{"range": "..", "accuracy": "..", "fluency": "..", "interaction": "..", "coherence": ".."}}}}
 """
-ASPECTS = ("range", "accuracy", "fluency", "interaction", "coherence")
+# Each aspect of a level, and what it's called in the chat.
+ASPECTS = {"range": "Vocabulary", "accuracy": "Grammar", "fluency": "Fluency",
+           "interaction": "Conversation", "coherence": "Linking ideas"}
 
 
 def level_input(said) -> str:
@@ -148,16 +150,22 @@ def level_in(answer: str) -> str | None:
 
 
 def level_reasons(answer: str) -> str:
-    """What to show under a level: what they do well and what to work on, or ""."""
+    """Why they got that level: the mark for each aspect, what they do well, and
+    what held the lowest marks down."""
     try:
         given = json.loads(answer[answer.index("{"):answer.rindex("}") + 1])
-        good, improve = given.get("good"), given.get("improve")
-    except (ValueError, AttributeError):
+        marks = {aspect: LEVELS.index(given[aspect]) for aspect in ASPECTS}
+    except (ValueError, KeyError, TypeError):
         return ""
-    lines = [f"\n👍 {' '.join(good.split())}"] if isinstance(good, str) and good.strip() else []
-    points = [" ".join(p.split()) for p in improve if isinstance(p, str) and p.strip()] if isinstance(improve, list) else []
-    if points:
-        lines += ["\nTo improve:", *(f"\n• {point}" for point in points[:POINTS])]
+    good, improve = given.get("good"), given.get("improve")
+    praise = f"\n👍 {' '.join(good.split())}" if isinstance(good, str) and good.strip() else ""
+    if given.get("native") == "yes":  # the level comes from that, not from the marks
+        return "\nYou sound like a native speaker." + praise
+    lines = ["\n" + " · ".join(f"{ASPECTS[aspect]} {LEVELS[mark]}" for aspect, mark in marks.items()), praise]
+    tips = [(aspect, " ".join(improve[aspect].split())) for aspect in sorted(marks, key=marks.get)
+            if isinstance(improve.get(aspect), str) and improve[aspect].strip()] if isinstance(improve, dict) else []
+    if tips:
+        lines += ["\nTo improve:", *(f"\n• {ASPECTS[aspect]}: {tip}" for aspect, tip in tips[:POINTS])]
     return "".join(lines)
 
 
