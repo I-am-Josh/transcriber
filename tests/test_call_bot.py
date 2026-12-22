@@ -15,7 +15,7 @@ class FakeClaude:
     def unheard(self, at):
         self.unheard_at.append(at)
 
-    def played(self):
+    def played(self, seconds=0.0):
         self.plays += 1
 
     def hear(self, lines):
@@ -33,7 +33,10 @@ class FakeClaude:
 
 class FakeVoice:
     def __init__(self):
-        self.said, self.forgotten, self.withdrawals = [], 0, 0
+        self.said, self.forgotten, self.withdrawals, self.hums = [], 0, 0, 0
+
+    def hum(self):
+        self.hums += 1
 
     def withdraw(self):
         self.withdrawals += 1
@@ -295,3 +298,11 @@ def test_a_line_said_while_the_call_shows_nobody_speaking_is_left_out():
     bot.write_down(Utterance(CALL, 200.0, 201.0, None), "And now then?")  # it doesn't say: kept
     assert [l.text for l in bot.claude.heard] == [
         "ClaudeBot, are you there?", "What do you think?", "And now then?"]
+
+
+def test_its_name_gets_a_hum_at_once():
+    bot, voice, _ = make()
+    bot.write_down(Utterance(CALL, 1.0, 2.0, None), "It should stop the bot accounts.")
+    assert voice.hums == 0
+    bot.write_down(Utterance(CALL, 3.0, 4.0, None), "What what do you think, Lord Bot?")
+    assert voice.hums == 1

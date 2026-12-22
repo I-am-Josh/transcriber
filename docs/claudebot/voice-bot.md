@@ -201,3 +201,8 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   voice: any 3 words or fewer were, even from before the line began. Now only
   words it is saying at that moment are. So its own voice misheard as another
   word ("Second." for "Ready?", 2026-12-18) can get through again.
+- 2026-12-22 20:28 call (40 min, 2 to 5 people): Claude took 0.9 s (median) and
+  made its voice in 0.6 s; the long waits were for a look to start, up to 45 s
+  when it wasn't named. A silence never started one. See F18 to F20. Who is in
+  the call was only read from the first list, so one-to-one stayed on after
+  others joined; now joins and leaves count.

@@ -205,6 +205,8 @@ class CallBot:
             call_log.write("call", f"{utterance.speaker} ({name})" if name else utterance.speaker,
                            text, utterance.start)
             call_events.add("heard", start=utterance.start, end=utterance.end, text=text, name=name)
+            if NAME.search(text):
+                self.voice.hum()
             if not only_filler(text):
                 self.withdraw(utterance.start)
             self.claude.hear([Line(utterance.speaker, utterance.start, utterance.end, text)])
@@ -262,7 +264,7 @@ class CallBot:
             self.paused = False
             if self.waiting == text:
                 self.waiting = None
-        self.claude.played()
+        self.claude.played(seconds)
         call_log.write("call", CALL_BOT, text, now)
         self.on_said(Line(CALL_BOT, now, now, text))
 

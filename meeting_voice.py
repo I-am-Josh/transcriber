@@ -56,8 +56,24 @@ LOCAL = re.compile(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$")
 PATH = re.compile(r"(?:[\w.-]+/)+([\w-]+\.\w+)(?::\d+)?")
 
 
+# Where it turns to someone: "…will read it. Sarah, want to…". Kokoro runs the
+# two together (0.4 s), as if the name belonged to the sentence before.
+TURN_TO = re.compile(r"(?<=[.?!])\s+(?=[A-Z]\w*, )")
+TURN_GAP = 0.75  # seconds
+
+
 def speakable(text: str) -> str:
     return PATH.sub(r"\1", text)
+
+
+def with_gap(before: np.ndarray, after: np.ndarray) -> np.ndarray:
+    """`after` following `before` (24 kHz) with TURN_GAP of quiet between."""
+    ends, starts = np.flatnonzero(np.abs(before) > 0.01), np.flatnonzero(np.abs(after) > 0.01)
+    if not len(ends) or not len(starts):
+        return np.concatenate([before, after])
+    soft = KOKORO_RATE // 20  # 50 ms kept: a word's soft start or end
+    gap = np.zeros(int(TURN_GAP * KOKORO_RATE) - 2 * soft, np.float32)
+    return np.concatenate([before[:ends[-1] + soft], gap, after[max(0, starts[0] - soft):]])
 
 
 def resample_24k_to_16k(pcm: np.ndarray) -> np.ndarray:
@@ -91,11 +107,12 @@ class Kokoro:
         import mlx.core as mx
 
         model = self.load()
-        parts = [
-            np.array(result.audio.astype(mx.float32))
-            for result in model.generate(text=speakable(text), voice=voice, lang_code=LANG)
-        ]
-        audio = np.concatenate(parts) if parts else np.zeros(0, np.float32)
+        audio = np.zeros(0, np.float32)
+        for thought in TURN_TO.split(speakable(text)):
+            made = [np.array(result.audio.astype(mx.float32))
+                    for result in model.generate(text=thought, voice=voice, lang_code=LANG)]
+            if made:
+                audio = with_gap(audio, np.concatenate(made))
         pcm = (np.clip(audio, -1, 1) * 32767).astype(np.int16)
         return resample_24k_to_16k(pcm).tobytes()
 
@@ -166,6 +183,7 @@ class Voice:
         self.ids = itertools.count(1)
         self.last_id = 0  # the newest item's
         self.withdrawn = 0  # items up to this id must not be played any more; the tab hears it with each /hear
+        self.hums = 0  # how often its name was heard: the tab hums at once, so they know it heard
         self.generation = 0  # goes up when Claude is dismissed; older items are dropped
         self.last_asked = 0.0  # when a tab last asked for something to say
         self.server = None
@@ -304,7 +322,7 @@ class Voice:
                             chance = None
                         if voice.on_call is not None:
                             voice.on_call(pcm, chance, {"speaking=1": True, "speaking=0": False}.get(query))
-                        said = {"withdrawn": voice.withdrawn, "voice": voice.voice_name}
+                        said = {"withdrawn": voice.withdrawn, "voice": voice.voice_name, "hums": voice.hums}
                         if chance is not None:
                             said["speech"] = round(float(chance), 3)
                         answer = json.dumps(said).encode()
@@ -439,6 +457,10 @@ class Voice:
                 print(f"[voice] couldn't make speech: {error}", flush=True)
             finally:
                 self.work.task_done()
+
+    def hum(self):
+        """Someone said its name: a quiet "mm" in the call till its reply."""
+        self.hums += 1
 
     def withdraw(self):
         """People have said more: what isn't playing yet no longer fits. What

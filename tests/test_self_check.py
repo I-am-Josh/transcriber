@@ -17,7 +17,7 @@ import meeting_voice
 import self_check
 from meeting import BOT, Line, Transcript
 
-SPELLINGS = ["claude", "claud", "clawed", "clawd", "claw", "clod", "clot", "cloud", "club"]
+SPELLINGS = ["claude", "claud", "clawed", "clawd", "claw", "clod", "clot", "cloud", "club", "lord", "quad"]
 # What Parakeet has written for "ClaudeBot" (design doc and commit messages),
 # plus the joined forms, which words.txt can't fix (it swaps whole words only).
 HEARD = [
@@ -37,7 +37,7 @@ def wakes(text):
 
 
 def test_the_spelling_list_is_the_one_in_use():
-    assert mc.NAME.pattern == name_pattern(SPELLINGS)
+    assert mc.NAME.pattern.startswith(name_pattern(SPELLINGS) + "|")  # or "…, <word> bot?"
 
 
 @pytest.mark.parametrize("spelling", SPELLINGS)

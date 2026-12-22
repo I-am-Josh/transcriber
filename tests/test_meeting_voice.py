@@ -258,7 +258,7 @@ def test_call_audio_is_answered_with_how_likely_it_is_speech(served):
     reply = send_hear([1000] * 4000)
     assert reply.status == 200
     assert reply.headers["Access-Control-Allow-Origin"] == "http://localhost:3001"
-    assert json.loads(reply.read()) == {"speech": 0.875, "withdrawn": 0, "voice": "Puck"}
+    assert json.loads(reply.read()) == {"speech": 0.875, "withdrawn": 0, "voice": "Puck", "hums": 0}
     assert len(heard) == 1 and len(heard[0]) == 4000
 
 
@@ -269,7 +269,7 @@ def test_call_audio_still_goes_through_when_the_speech_check_fails(served):
     def broken(pcm):
         raise RuntimeError("no model")
     served.detect_speech = broken
-    assert json.loads(send_hear([0] * 4000).read()) == {"withdrawn": 0, "voice": "Puck"}
+    assert json.loads(send_hear([0] * 4000).read()) == {"withdrawn": 0, "voice": "Puck", "hums": 0}
     assert len(heard) == 1
 
 
@@ -364,7 +364,7 @@ def test_the_tab_is_told_which_lines_are_withdrawn(served):
     assert served.next_speech(0) is None  # a tab is there
     assert served.say("Sorry about that.")
     served.withdraw()
-    assert json.loads(send_hear([0] * 4000).read()) == {"withdrawn": 1, "voice": "Puck"}
+    assert json.loads(send_hear([0] * 4000).read()) == {"withdrawn": 1, "voice": "Puck", "hums": 0}
     assert served.next_speech(0.3) is None  # and it's never handed over
     assert served.say("A newer one.")
     assert json.loads(get_speech(served))["text"] == "A newer one."
@@ -379,3 +379,12 @@ def test_call_audio_says_whether_the_call_shows_anyone_speaking(served):
             "http://127.0.0.1:8793/hear" + query, data=bytes(800), method="POST",
             headers={"Origin": "http://localhost:3001"}), timeout=5)
     assert shown == [None, True, False]
+
+
+def test_a_gap_before_it_turns_to_someone():
+    text = "The team will read it. Sarah, want to chat? It is e.g. fun. Really."
+    assert mv.TURN_TO.split(text) == ["The team will read it.", "Sarah, want to chat? It is e.g. fun. Really."]
+    quiet, loud = np.zeros(12000, np.float32), np.full(2400, 0.5, np.float32)
+    joined = mv.with_gap(np.concatenate([loud, quiet]), np.concatenate([quiet, loud]))
+    silent = np.count_nonzero(joined == 0) / mv.KOKORO_RATE
+    assert abs(silent - mv.TURN_GAP) < 0.01

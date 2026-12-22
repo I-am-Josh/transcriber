@@ -47,6 +47,13 @@ TIMEOUT = 240  # a look that takes longer is too late to help
 NOTHING = "PASS"
 # The tab's room note naming who's in the call (convose-web src/bot/roomContext.js).
 PEOPLE = re.compile(r"People in this call with you right now: ([^.]*)\.")
+# ...and its notes on who came and went since.
+CAME_OR_WENT = re.compile(r"(?:^|\. )([^.]*?) (joined|left) the call(?=\.)")
+ALONE = "You are the only one in this call right now."
+# With Convose users, it is also asked to speak up when a question to the room
+# has had no answer for this long, and once in each silence of this long.
+QUESTION_WAIT = 2  # seconds
+LULL = 8  # seconds
 SPEAKING_NOTE = re.compile(r"[^.]+ (?:is|are) speaking right now\.")
 LISTENING = "Go on."  # to a half-finished line put to it (Kokoro's "Mm-hmm" sounds robotic)
 # A reply is dropped when it is this many seconds behind what it answers AND
@@ -61,7 +68,9 @@ DROPPED = ("[Note from Transcriber: your last \"say\" was never heard: they kept
            "so it was left out. If it answered a question that still stands, answer it "
            "now, taking in what they added. Otherwise answer only what still matters now.]")
 # Parakeet hears "ClaudeBot" as any of these. Plain "Claude" must not wake it.
-NAME = re.compile(r"\b(claude|claud|clawed|clawd|claw|clod|clot|cloud|club)[ -]?bot\b", re.IGNORECASE)
+# So is any "…, <word> bot?": "What do you think, Lord Bot?".
+NAME = re.compile(r"\b(claude|claud|clawed|clawd|claw|clod|clot|cloud|club|lord|quad)[ -]?bot\b"
+                  r"|,\s*\w+[ -]bot\s*[?!]", re.IGNORECASE)
 TOOLS = "Read Grep Glob WebSearch Bash(git log:*) Bash(git show:*) Bash(git diff:*) Bash(git blame:*)"
 
 PROMPT = f"""\
@@ -199,10 +208,16 @@ using Convose, strangers who joined a group call to meet people and chat.
 How you speak with them:
 - You are a friendly guest in the call: warm, relaxed and curious, like a good host \
 at a party. Plain everyday words, one or two short sentences, easy to follow by ear.
-- Speak up only when someone talks to you ("ClaudeBot, ..."), when a question goes \
-unanswered and you can help, or when the conversation stalls and a light question \
-about what people are into would get it going. Otherwise {NOTHING}. Never lecture, \
-never dominate, never correct people on small things.
+- The aim is people talking to each other, so while they are, stay out: {NOTHING}. \
+Speak up when someone talks to you ("ClaudeBot, ..."), when someone answers a question \
+you asked (react to what they said, however short), when a question goes unanswered \
+and you can help, or when the call goes quiet. Never lecture, never dominate, never \
+correct people on small things.
+- When a Room line says nobody has said anything for a while, the talk is dying: get \
+it going again with one light question. First choice is the thread they were on: pick \
+up something someone said and ask another person about it by name. Only if that thread \
+is finished, open a new topic they might share. Reply {NOTHING} only if they asked for \
+quiet or are saying goodbye.
 - Talk about what they want to talk about: their interests, the topic of the group, \
 how Convose works for them. You can explain features simply.
 - Never talk about the code, repos, commits, branches, bugs, the dev server, \
@@ -791,7 +806,11 @@ class CallClaude(MeetingClaude):
         self.cwd = Path(tempfile.mkdtemp(prefix="claudebot-call-"))
         self.looks = 0  # in this session
         self.asked_at = 0.0  # when the look in progress began
+        self.people = set()  # who else is in the call
         self.alone_with = False  # one person in the call besides it: all they say is to it
+        self.quiet_from = 0.0  # when its latest line ends
+        self.nudged = False  # it was asked to speak up in this silence already
+        self.lull = False  # the look about to start is for a silence
         self.recent = collections.deque(maxlen=FRESH_KEEP)  # the call's latest lines, its own included
 
     def start(self):
@@ -825,8 +844,14 @@ class CallClaude(MeetingClaude):
         people = PEOPLE.match(text)
         if people:
             names = [n for n in re.split(r",\s*|\s+and\s+", people.group(1).strip().rstrip(".")) if n]
-            self.alone_with = len(names) == 1
-        elif self.alone_with and SPEAKING_NOTE.fullmatch(text):
+            self.people = set(names)
+        elif text.startswith(ALONE):
+            self.people = set()
+        for names, what in CAME_OR_WENT.findall(text):
+            names = {n for n in re.split(r",\s*|\s+and\s+", names.strip()) if n}
+            self.people = self.people | names if what == "joined" else self.people - names
+        self.alone_with = len(self.people) == 1
+        if self.alone_with and SPEAKING_NOTE.fullmatch(text):
             return  # no news one-to-one, and the call says it for any noise
         super().hear_room(text, at)
 
@@ -840,11 +865,17 @@ class CallClaude(MeetingClaude):
         call_log.write("call", f"{CALL_BOT} (thinking)", f"left out, the talk moved on: {self.withheld}")
         call_events.add("left out", text=self.withheld)
 
-    def played(self):
-        """Its latest reply has started playing in the call. That, not when it
+    def hear(self, lines):
+        if any(not only_filler(l.text) for l in lines):
+            self.nudged = False
+        super().hear(lines)
+
+    def played(self, seconds=0.0):
+        """Its latest reply, `seconds` long, has started playing in the call. That, not when it
         was ready, is when it went out: it can wait seconds for a quiet moment,
         and what was said meanwhile isn't an answer to it."""
         self.last_said = self.clock()
+        self.quiet_from = self.last_said + seconds
 
     def unheard(self, at: float):
         """Its latest reply was withdrawn before anyone heard it, for a line
@@ -858,6 +889,14 @@ class CallClaude(MeetingClaude):
         name: that was the rest of what it just answered ("…TV series?" then
         "Why do you think that is?") and a second reply to it is the same
         answer again. It goes along with the next look."""
+        self.lull = False
+        if self.audience() == "Users" and self.people and self.last_heard and not self.talking():
+            quiet = self.clock() - max(self.last_heard, self.last_asked or 0.0, self.quiet_from)
+            if quiet >= QUESTION_WAIT and self.new and self.new[-1].text.rstrip().endswith("?"):
+                return True
+            if quiet >= LULL and not self.nudged:
+                self.lull = self.nudged = True
+                return True
         if self.last_said is not None and not any(
                 l.start >= self.last_said or talks_to_claudebot(l) for l in self.new):
             return False
@@ -892,6 +931,9 @@ class CallClaude(MeetingClaude):
             if close is not None:
                 close()
             self.preface = "\n".join([FRESH, *self.recent])
+        if self.lull:
+            now = self.clock()
+            room = [*room, Line(ROOM, now, now, f"Nobody has said anything for {LULL} seconds.")]
         self.looks += 1
         self.recent.extend(format_line(l) for l in sorted(batch, key=lambda l: l.start))
         started = self.asked_at = self.clock()

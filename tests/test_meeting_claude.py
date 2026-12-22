@@ -4,7 +4,7 @@ import subprocess
 import pytest
 
 import meeting_claude as mc
-from meeting import BOT, Line
+from meeting import BOT, CALL, Line
 
 
 def line(text, start=0.0, speaker="Them"):
@@ -797,3 +797,72 @@ def test_one_to_one_it_is_not_told_who_is_speaking():
     call.hear_room("People in this call with you right now: Josh and Sarah.")
     call.hear_room("Josh is speaking right now.")
     assert len(call.room) == 3
+
+
+def group_call(audience="Users"):
+    clock = Clock()
+    call = mc.CallClaude(say=lambda text: None, claude="claude", run=fake_claude([], []), clock=clock,
+                         audience=lambda: audience)
+    call.hear_room("People in this call with you right now: Ben and Josh.")
+    call.last_asked = clock()
+    return call, clock
+
+
+def said(clock, text):
+    return Line(CALL, clock() - 1, clock(), text)
+
+
+def test_an_unanswered_question_is_looked_at_soon():
+    # 2026-12-22 21:07: "Or what percentage will it stop about?" waited 7 s.
+    call, clock = group_call()
+    call.hear([said(clock, "Or what percentage will it stop about?")])
+    assert not call.is_due()  # someone may answer
+    clock.now += mc.QUESTION_WAIT
+    assert call.is_due() and not call.lull
+
+
+def test_a_silence_is_looked_at_once():
+    call, clock = group_call()
+    call.hear([said(clock, "So that was my trip to Turkey.")])
+    clock.now += mc.LULL - 1
+    assert not call.is_due()
+    call.talking = lambda: True
+    clock.now += 1
+    assert not call.is_due()
+    call.talking = lambda: False
+    call.played(3.0)  # its own line still playing isn't silence
+    assert not call.is_due()
+    clock.now += 3 + mc.LULL
+    assert call.is_due() and call.lull
+    call.step()
+    clock.now += 60
+    call.hear([said(clock, "Yeah.")])
+    clock.now += mc.LULL
+    call.new.clear()
+    assert not call.is_due()  # asked once; they'd rather be quiet
+
+
+def test_it_leaves_silences_alone_with_the_team_and_with_nobody_there():
+    for audience, note in (("Team", "Josh is speaking right now."), ("Users", mc.ALONE)):
+        call, clock = group_call(audience)
+        call.hear([said(clock, "Hello.")])
+        call.hear_room(note)
+        call.new.clear()
+        clock.now += 60
+        assert not call.is_due()
+
+
+def test_it_keeps_up_with_who_is_in_the_call():
+    call, _ = group_call()
+    assert not call.alone_with
+    call.hear_room("Ben left the call. Josh is speaking right now.")
+    assert call.people == {"Josh"} and call.alone_with
+    call.hear_room("Ann and Sam joined the call. Josh left the call.")
+    assert call.people == {"Ann", "Sam"} and not call.alone_with
+
+
+def test_names_misheard():
+    for text in ("What do you think, Lord Bot?", "Quadbot, hi", "Are you there, Claude Bot?"):
+        assert mc.NAME.search(text)
+    for text in ("It should stop the bot accounts.", "I built this voice bot, so", "Most bot accounts"):
+        assert not mc.NAME.search(text)
