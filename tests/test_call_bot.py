@@ -2,7 +2,7 @@ import numpy as np
 
 from call_bot import CALL_GAP, CallBot, speaking_names
 from meeting import CALL, CALL_BOT, Line
-from speech import SAMPLE_RATE
+from speech import SAMPLE_RATE, Utterance
 
 
 class FakeClaude:
@@ -10,7 +10,10 @@ class FakeClaude:
         self.say, self.audience, self.talking = say, audience, talking
         self.heard, self.room = [], []
         self.started = self.stopped = False
-        self.plays = 0
+        self.plays, self.unheard_at = 0, []
+
+    def unheard(self, at):
+        self.unheard_at.append(at)
 
     def played(self):
         self.plays += 1
@@ -30,7 +33,10 @@ class FakeClaude:
 
 class FakeVoice:
     def __init__(self):
-        self.said, self.forgotten = [], 0
+        self.said, self.forgotten, self.withdrawals = [], 0, 0
+
+    def withdraw(self):
+        self.withdrawals += 1
 
     def say(self, text):
         self.said.append(text)
@@ -221,3 +227,29 @@ def test_noise_alone_is_not_someone_talking():
         bot.feed(talk(0.1), now, speech=None)
     assert bot.segmenter.talking
     assert not bot.claude.talking()
+
+
+def said_to(bot, text, start=5000.0):
+    bot.write_down(Utterance(CALL, start, start + 2, None), text)
+
+
+def test_a_reply_still_waiting_is_withdrawn_when_someone_says_more():
+    bot, voice, _ = make()
+    bot.claude.say("Sorry about that.")
+    said_to(bot, "Yeah.")
+    assert voice.withdrawals == 0  # it still fits
+    said_to(bot, "What are you good at?", 5001.0)
+    assert voice.withdrawals == 1 and bot.claude.unheard_at == [5001.0]
+    said_to(bot, "Tell me about it please.", 5004.0)
+    assert voice.withdrawals == 1  # nothing waiting any more
+
+
+def test_a_reply_being_heard_is_withdrawn_only_once_it_has_paused_for_them():
+    bot, voice, _ = make()
+    bot.claude.say("A long answer.")
+    bot.played("A long answer.", 8.0)
+    said_to(bot, "That was not my question.", 5e9)
+    assert voice.withdrawals == 0
+    bot.gave_way("paused")
+    said_to(bot, "Can you stop there please?", 5e9)
+    assert voice.withdrawals == 1 and bot.claude.unheard_at == []

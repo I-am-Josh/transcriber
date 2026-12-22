@@ -166,6 +166,16 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-22 call: two replies back to back. "Sorry about that" was ready at
   17:53:01 but played at :05; what Josh said in between counted as an answer to
   it and got its own reply, played straight after. A reply now counts as said
-  when it starts playing. Known gap: a real question asked in that wait is
-  answered only along with the next thing said. Reply gaps were about 4 to 8 s
+  when it starts playing. Reply gaps were about 4 to 8 s
   (speech making took 1.2 and 3.4 s, normally under 0.6 s): cause still open.
+- 2026-12-22: every call now gets a report (`call_events.py`): read it first.
+- 2026-12-22: compared with LiveKit Agents and Pipecat (source read) and the
+  docs of Vapi, Retell, OpenAI and ElevenLabs. Taken from LiveKit: a reply
+  that is waiting or paused is held when someone speaks, taken back if it was
+  words (they get one answer to all of it), and carries on after 2 s if not.
+  Already alike: speech detection, giving way, a kept session. Not taken:
+  speaking on the first sentence (replies are 25 words at most, so it saves
+  about 0.3 s), guessing a reply early (unused guesses would stay in the
+  session). Next, if the reports still show slow replies: Smart Turn (runs
+  here in about 50 ms) in place of part of the 0.8 s end-of-line wait, and
+  telling Claude which part of a cut-off reply was heard.

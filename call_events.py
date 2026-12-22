@@ -94,6 +94,10 @@ def replies_in(events: list[dict]) -> list[dict]:
             replies[e["id"]][kind] = at
             if kind == "made":
                 replies[e["id"]]["seconds"] = e["seconds"]
+        elif kind == "withdrawn":
+            for reply in replies.values():
+                if reply["id"] <= e["id"] and not reply["play"] and not reply["fate"]:
+                    reply["fate"] = "withdrawn"
         elif kind == "tab":
             text = e["text"]
             found = re.match(r"\[bot\] line (\d+) (playing|replaced|too late)", text)
@@ -152,7 +156,7 @@ def problems(events: list[dict]) -> list[tuple[float, str]]:
                 out.append((r["play"], f"REPEAT: {short} is much like {before['text'][:50]!r}"))
                 break
     for r in replies:
-        if not r["play"]:
+        if not r["play"] and r["fate"] not in ("withdrawn", "replaced"):  # those made way for a newer one
             out.append((r["said"], f"NEVER HEARD: {r['text'][:50]!r} ({r['fate'] or 'the tab never played it'})"))
     answered = {l["start"] for r in played for l in r["lines"]}
     for l in lines:

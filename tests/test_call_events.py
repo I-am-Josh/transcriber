@@ -61,10 +61,11 @@ def test_repeats_unheard_replies_and_unanswered_lines_are_found():
                {"kind": "said", "at": 81, "id": 5, "text": "Glad to hear it, Josh! What brings you to Convose today?"},
                {"kind": "tab", "at": 82, "text": "[bot] line 5 playing: Glad"},
                {"kind": "said", "at": 90, "id": 6, "text": "Hm."},
-               {"kind": "tab", "at": 91, "text": "[bot] line 6 replaced by a newer one, never played"},
+               {"kind": "tab", "at": 91, "text": "[bot] line 6 too late — never played"},
+               {"kind": "said", "at": 92, "id": 7, "text": "Made way."}, {"kind": "withdrawn", "at": 93, "id": 7},
                {"kind": "heard", "start": 95, "end": 96, "at": 97, "text": "Is anyone still there please?"}]
     found = "\n".join(text for _, text in ce.problems(events))
-    assert "REPEAT: 'Glad" in found and "NEVER HEARD: 'Hm.' (replaced)" in found
+    assert "REPEAT: 'Glad" in found and "NEVER HEARD: 'Hm.' (too late)" in found and "Made way" not in found
     assert "NO REPLY: to 'Is anyone" in found
 
 

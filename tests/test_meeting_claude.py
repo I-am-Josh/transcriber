@@ -776,3 +776,14 @@ def test_a_reply_being_made_is_left_out_if_the_one_before_starts_playing():
     clock.now = 1004
     call.step()
     assert len(said) == 1
+
+
+def test_a_question_that_took_back_a_waiting_reply_is_answered():
+    said, calls, clock = [], [], Clock()
+    call = one_to_one(said, fake_claude(['{"say": "Sorry."}', '{"say": "I am good at chess."}'], calls), clock)
+    clock.now = 1004
+    call.unheard(999.5)
+    call.hear([Line("Call", 999.5, 1003, "What are you good at?")])
+    call.step()
+    assert said == ["Sorry.", "I am good at chess."]
+    assert "never heard" in calls[-1][1]

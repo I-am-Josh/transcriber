@@ -835,6 +835,13 @@ class CallClaude(MeetingClaude):
         and what was said meanwhile isn't an answer to it."""
         self.last_said = self.clock()
 
+    def unheard(self, at: float):
+        """Its latest reply was withdrawn before anyone heard it, for a line
+        begun at `at`: that line is still to be answered, with what came before."""
+        with self.lock:
+            self.last_said = at if self.last_said is None else min(self.last_said, at)
+            self.dropped = True
+
     def is_due(self) -> bool:
         """Not for what was said before its last reply went out, unless by
         name: that was the rest of what it just answered ("…TV series?" then

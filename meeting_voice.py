@@ -142,6 +142,8 @@ class Voice:
         self.work = queue.Queue()  # items said but not yet made into audio
         self.speech = queue.Queue()  # items ready for the tab
         self.ids = itertools.count(1)
+        self.last_id = 0  # the newest item's
+        self.withdrawn = 0  # items up to this id must not be played any more; the tab hears it with each /hear
         self.generation = 0  # goes up when Claude is dismissed; older items are dropped
         self.last_asked = 0.0  # when a tab last asked for something to say
         self.server = None
@@ -266,7 +268,7 @@ class Voice:
                     return
                 body = self.rfile.read(length)
                 # Handed on before answering, so it is in when the tab hears back.
-                answer = None  # for /hear: {"speech": chance}, when it can tell
+                answer = None  # for /hear: {"withdrawn": id, "speech": chance (when it can tell)}
                 try:
                     if self.path == "/hear":
                         pcm = np.frombuffer(body[: len(body) // 2 * 2], np.int16).astype(np.float32) / 32768
@@ -277,8 +279,10 @@ class Voice:
                             chance = None
                         if voice.on_call is not None:
                             voice.on_call(pcm, chance)
+                        said = {"withdrawn": voice.withdrawn}
                         if chance is not None:
-                            answer = json.dumps({"speech": round(float(chance), 3)}).encode()
+                            said["speech"] = round(float(chance), 3)
+                        answer = json.dumps(said).encode()
                     elif self.path == "/log":
                         # What the tab did with ClaudeBot's lines (spoken, held, posted, given
                         # up), so a line that was never heard can be traced afterwards.
@@ -372,7 +376,7 @@ class Voice:
     def add(self, kind: str, text: str) -> bool:
         if self.server is None or not self.connected():
             return False
-        number = next(self.ids)
+        number = self.last_id = next(self.ids)
         call_events.add("said", id=number, text=text)
         self.work.put(
             {
@@ -410,6 +414,13 @@ class Voice:
                 print(f"[voice] couldn't make speech: {error}", flush=True)
             finally:
                 self.work.task_done()
+
+    def withdraw(self):
+        """People have said more: what isn't playing yet no longer fits. What
+        the tab already has it drops when it hears `withdrawn`."""
+        self.forget()
+        self.withdrawn = self.last_id
+        call_events.add("withdrawn", id=self.last_id)
 
     def forget(self):
         """Drop anything not yet spoken (Claude was dismissed)."""

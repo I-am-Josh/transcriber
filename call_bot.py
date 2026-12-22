@@ -17,7 +17,7 @@ import call_events
 import call_log
 
 from meeting import CALL, CALL_BOT, Line
-from meeting_claude import CallClaude
+from meeting_claude import CallClaude, only_filler
 from speech import Segmenter
 
 CALL_GAP = 2  # seconds without call audio that end its line (the tab sends none when alone)
@@ -68,6 +68,8 @@ class CallBot:
         self.segmenter = Segmenter(CALL)
         self.lines = collections.deque()  # Utterances cut, not yet transcribed
         self.speaking_until = 0.0  # when the line it's playing ends
+        self.waiting = None  # its latest reply, while the tab hasn't started playing it
+        self.paused = False  # the tab has stopped mid-line for someone talking
         self.speech_at = None  # when the speech check last heard someone talking
         self.lock = threading.Lock()
         self.stopped = threading.Event()
@@ -171,8 +173,23 @@ class CallBot:
             call_log.write("call", f"{utterance.speaker} ({name})" if name else utterance.speaker,
                            text, utterance.start)
             call_events.add("heard", start=utterance.start, end=utterance.end, text=text, name=name)
+            if not only_filler(text):
+                self.withdraw(utterance.start)
             self.claude.hear([Line(utterance.speaker, utterance.start, utterance.end, text)])
             self.on_heard(Line("Them", utterance.start, utterance.end, text, name))
+
+    def withdraw(self, at):
+        """Someone said something real, from `at`: a reply still waiting to
+        play, or paused for them, no longer fits. It's taken back and they get
+        one answer to all of it. For a "yeah" or a noise it stands, and the
+        tab plays it or carries on."""
+        with self.lock:
+            waiting, self.waiting = self.waiting, None
+            paused, self.paused = self.paused, False
+        if waiting is not None:
+            self.claude.unheard(at)
+        if waiting is not None or paused:
+            self.voice.withdraw()
 
     def own_voice(self, utterance, text):
         """A few words heard while it was playing, or just after: its voice
@@ -186,6 +203,8 @@ class CallBot:
     # The call ClaudeBot's thread
     def say(self, text):
         call_log.write("call", f"{CALL_BOT} (ready)", text, self.clock())
+        with self.lock:
+            self.waiting = text
         self.voice.say(text)
 
     # The voice server's threads: the tab has started playing one of its lines.
@@ -197,6 +216,9 @@ class CallBot:
         now = self.clock()
         with self.lock:
             self.speaking_until = max(self.speaking_until, now + seconds)
+            self.paused = False
+            if self.waiting == text:
+                self.waiting = None
         self.claude.played()
         call_log.write("call", CALL_BOT, text, now)
         self.on_said(Line(CALL_BOT, now, now, text))
@@ -209,6 +231,8 @@ class CallBot:
             return
         now = self.clock()
         call_log.write("call", CALL_BOT, f"({what})", now)
+        with self.lock:
+            self.paused = what == "paused"
         if what == "cut off":
             with self.lock:
                 self.speaking_until = min(self.speaking_until, now)
