@@ -12,7 +12,7 @@ def make(answer, level="B2"):
         judging = corrections.LEVEL_PROMPT in args
         asked.append(("level" if judging else "mistakes", input))
         return subprocess.CompletedProcess(
-            args, 0, json.dumps({"result": level if judging else json.dumps(answer)}), "")
+            args, 0, json.dumps({"result": json.dumps(dict.fromkeys(corrections.ASPECTS, level)) if judging else json.dumps(answer)}), "")
 
     corrector = Corrector(posted.append, run=run, claude="claude")
     return corrector, posted, asked
@@ -23,8 +23,8 @@ MISTAKE = {"name": "Josh", "level": "A2", "mistake": "I didn't went there", "cor
 
 def test_everyone_is_corrected_in_the_group_chat():
     corrector, posted, asked = make([MISTAKE, {**MISTAKE, "name": "Someone"}])
-    corrector.hear("Josh", "I didn't went there yesterday.")
-    corrector.hear(None, "I didn't went there either.")  # unsure who said it: no name
+    corrector.hear("Josh", "I didn't went there yesterday.", 3.0)
+    corrector.hear(None, "I didn't went there either.", 3.0)  # unsure who said it: no name
     corrector.check()
     corrector.check()  # nothing new
     assert asked == [("mistakes", "Josh: I didn't went there yesterday.\nSomeone: I didn't went there either.")]
@@ -34,9 +34,9 @@ def test_everyone_is_corrected_in_the_group_chat():
 
 def test_someone_who_says_stop_gets_no_more():
     corrector, posted, asked = make([MISTAKE])
-    corrector.hear("Josh", "I didn't went there yesterday.")
-    corrector.hear("Josh", "Please stop correcting me now.")
-    corrector.hear("Josh", "I didn't went there yesterday. " * 100)
+    corrector.hear("Josh", "I didn't went there yesterday.", 3.0)
+    corrector.hear("Josh", "Please stop correcting me now.", 3.0)
+    corrector.hear("Josh", "I didn't went there yesterday. " * 100, 3.0)
     corrector.check()
     assert asked == [] and posted == []
 
@@ -46,9 +46,9 @@ def test_a_level_is_posted_once_when_enough_was_heard():
     line = "I went there and it was really good fun."
     for _ in range(corrections.LEVEL_WORDS // len(line.split())):
         assert posted == []
-        corrector.hear("Josh", line)
+        corrector.hear("Josh", line, 3.0)
         corrector.check()
-    corrector.hear("Josh", line)
+    corrector.hear("Josh", line, 3.0)
     corrector.check()
     assert posted == ["Now that I've heard enough words from Josh, I have assessed their "
                       "English level to be around B2."]
@@ -56,7 +56,7 @@ def test_a_level_is_posted_once_when_enough_was_heard():
 
 def test_no_level_is_posted_when_the_answer_isnt_one():
     corrector, posted, _ = make([], level="Hard to say")
-    corrector.hear("Josh", "word " * corrections.LEVEL_WORDS)
+    corrector.hear("Josh", "word " * corrections.LEVEL_WORDS, 3.0)
     corrector.check()
     assert posted == []
 
@@ -65,3 +65,17 @@ def test_an_unusable_answer_sends_nothing_and_a_flood_is_cut():
     assert corrections.found("Nothing to correct.", {"Josh"}) == []
     assert corrections.found('[{"name": "Josh"}, 3]', {"Josh"}) == []
     assert len(corrections.found(json.dumps([MISTAKE] * 5), {"Josh"})) == corrections.MAX_EACH
+
+
+def test_the_level_is_the_average_of_what_was_judged():
+    marks = dict(zip(corrections.ASPECTS, ("C2", "C2", "C2", "C1", "C1")))
+    assert corrections.level_in("Here: " + json.dumps({"evidence": "...", **marks})) == "C2"
+    assert corrections.level_in(json.dumps({**marks, "range": "good"})) is None
+    del marks["range"]
+    assert corrections.level_in(json.dumps(marks)) is None
+    assert corrections.level_in("C2") is None
+
+
+def test_the_speed_they_speak_at_is_judged_too():
+    said = [("I kind of love juggling, honestly.", 2.0), ("Do you?", 1.0)]
+    assert corrections.level_input(said).startswith("Speed: 160 words a minute. Words per line: 4.\n\nI kind")

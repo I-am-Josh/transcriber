@@ -229,3 +229,6 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   one person that is after 3 s of quiet, not 8. See F25 and F26.
 - 2026-12-22, later still: the level is posted after 60 words, not 400: Josh
   wants a rough one soon, and it came out the same for 7 of 8 people.
+- 2026-12-22 23:20 call: levels are judged on the CEFR's five aspects of speech,
+  averaged, as in arXiv 2507.10200. Weak spots: accent isn't heard, only words
+  and speed; lines wrongly given to someone count for them. See F29 and F30.

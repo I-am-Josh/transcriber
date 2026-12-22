@@ -12,6 +12,7 @@ import threading
 from meeting_claude import _answer, find_claude, stream
 
 MODEL = "sonnet"  # nobody waits for these: better judgement over speed
+LEVEL_MODEL = "opus"  # once a person, and it judged more steadily
 EVERY = 15  # seconds between checks
 MIN_WORDS = 3  # shorter lines aren't worth a check
 MAX_EACH = 2  # corrections per person per check: more would be a flood
@@ -54,13 +55,56 @@ Reply with only a JSON array, [] when there is nothing:
 """
 
 
+# After the CEFR's own table for speech and Bannò et al. 2025 (arXiv 2507.10200):
+# each aspect by itself, then the average. The quotes come first because without
+# them a native speaker came out B2 (2026-12-22 call).
 LEVEL_PROMPT = f"""\
-You judge the level of someone's spoken English from what they said in a voice \
-call. The text was written down by a machine that mishears and cuts lines, so \
-don't count odd words, fragments, fillers or restarts against them: go by the \
-range and control of their grammar and vocabulary. Reply with only the CEFR \
-level that fits best: {", ".join(LEVELS)}.
+You judge how good someone's spoken English is, from what they said in a casual \
+voice call. Give each of these a CEFR level ({", ".join(LEVELS)}):
+- range: have they the words and structures for what they want to say, or do they \
+search, simplify and repeat a few basic patterns?
+- accuracy: control of grammar and word choice. C2: no learner's mistakes, even off \
+guard. B2: some slips. B1: right in familiar patterns only. A2: basic mistakes throughout.
+- fluency: effortless, connected stretches (C1, C2), or short pieces with pauses to \
+find words (A2, B1)? The speed is measured: relaxed fluent speakers do about 150 to \
+200 words a minute; learners at A2 or B1 often fewer, in short lines.
+- interaction: do they ask, react and take turns naturally and idiomatically?
+- coherence: do they link ideas naturally into longer sentences?
+
+How to judge:
+- It's small talk, so simple topics, short answers and plain words are normal and \
+count for nothing against them: judge how well they say it, not how advanced it is. \
+Natural idiom, contractions, hedges ("kind of", "I'd have to say") and complex \
+sentences made with ease are signs of C1 or C2.
+- Native speakers also restart, repeat, say "uh" and "like", and leave sentences \
+unfinished. None of that is a mistake.
+- A machine wrote it down. It mishears words and cuts lines at pauses, so an odd word \
+in otherwise natural speech is its fault, not theirs. A learner's mistakes show a \
+pattern: missing articles, wrong tenses or verb forms, wrong word order.
+- Use the whole scale. Someone who sounds like a native speaker is C2.
+
+Reply with only JSON: {{"evidence": "the few phrases that decided it", "range": "..", \
+"accuracy": "..", "fluency": "..", "interaction": "..", "coherence": ".."}}
 """
+ASPECTS = ("range", "accuracy", "fluency", "interaction", "coherence")
+
+
+def level_input(said) -> str:
+    """What Claude judges a level from: `said` is their lines, as (text, seconds)."""
+    words = sum(len(text.split()) for text, _ in said)
+    seconds = max(1.0, sum(length for _, length in said))
+    return "\n".join([f"Speed: {words / seconds * 60:.0f} words a minute. "
+                      f"Words per line: {words / len(said):.0f}.", "", *(text for text, _ in said)])
+
+
+def level_in(answer: str) -> str | None:
+    """The average of the aspects' levels, or None if any is missing."""
+    try:
+        given = json.loads(answer[answer.index("{"):answer.rindex("}") + 1])
+        marks = [LEVELS.index(given[aspect]) for aspect in ASPECTS]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return LEVELS[int(sum(marks) / len(marks) + 0.5)]
 
 
 def level_message(name: str, level: str) -> str:
@@ -98,7 +142,7 @@ class Corrector:
         self.run = run
         self.claude = claude
         self.unwanted = set()  # names of those who asked it to stop
-        self.said = {}  # name -> all their lines, till their level is judged; then None
+        self.said = {}  # name -> all their lines as (text, seconds), till their level is judged; then None
         self.lines = []  # (name, text) to check
         self.lock = threading.Lock()
         self.stopped = threading.Event()
@@ -107,8 +151,8 @@ class Corrector:
         threading.Thread(target=self.loop, daemon=True).start()
 
     # The worker thread
-    def hear(self, name: str | None, text: str) -> None:
-        """A line in the call; `name` None when it's unsure who said it."""
+    def hear(self, name: str | None, text: str, seconds: float) -> None:
+        """A line in the call, `seconds` long; `name` None when it's unsure who said it."""
         known, name = name is not None, name or SOMEONE
         with self.lock:
             if known and STOP.search(text):
@@ -118,7 +162,7 @@ class Corrector:
                 return
             self.lines.append((name, text))
             if known and self.said.setdefault(name, []) is not None:
-                self.said[name].append(text)
+                self.said[name].append((text, seconds))
 
     def stop(self) -> None:
         self.stopped.set()
@@ -131,9 +175,9 @@ class Corrector:
             except Exception as error:
                 print(f"[corrections] {error}", flush=True)
 
-    def ask(self, prompt: str, text: str) -> str:
+    def ask(self, prompt: str, text: str, model: str = MODEL) -> str:
         args = [self.claude or find_claude(), "-p", "--output-format", "stream-json", "--verbose",
-                "--model", MODEL, "--effort", "low", "--system-prompt", prompt,
+                "--model", model, "--effort", "low", "--system-prompt", prompt,
                 "--tools", "", "--strict-mcp-config", "--setting-sources", "project,local"]
         done = self.run(args, input=text, on_line=lambda line: None, timeout=TIMEOUT, cwd=tempfile.gettempdir())
         answer = _answer(done.stdout)
@@ -146,7 +190,7 @@ class Corrector:
             lines, self.lines = self.lines, []
             ready = {name: said for name, said in self.said.items()
                      if said and name not in self.unwanted
-                     and sum(len(text.split()) for text in said) >= LEVEL_WORDS}
+                     and sum(len(text.split()) for text, _ in said) >= LEVEL_WORDS}
             self.said.update(dict.fromkeys(ready))  # once each
         if lines:
             answer = self.ask(PROMPT, "\n".join(f"{name}: {text}" for name, text in lines))
@@ -154,6 +198,6 @@ class Corrector:
                 if name not in self.unwanted and not self.stopped.is_set():
                     self.post(text)
         for name, said in ready.items():
-            level = self.ask(LEVEL_PROMPT, "\n".join(said)).strip().strip(".")
-            if level in LEVELS and not self.stopped.is_set():
+            level = level_in(self.ask(LEVEL_PROMPT, level_input(said), LEVEL_MODEL))
+            if level and not self.stopped.is_set():
                 self.post(level_message(name, level))

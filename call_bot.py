@@ -243,7 +243,7 @@ class CallBot:
             if NAME.search(text):
                 self.voice.hum()
             surely = self.who_spoke(utterance.start, utterance.end, share=ALONE_SHARE)
-            self.corrector.hear(surely, text)
+            self.corrector.hear(surely, text, utterance.end - utterance.start)
             if not only_filler(text):
                 self.withdraw(utterance.start)
             self.claude.hear([Line(utterance.speaker, utterance.start, utterance.end, text, surely)])
