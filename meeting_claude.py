@@ -86,7 +86,10 @@ DROPPED = ("[Note from Transcriber: your last \"say\" was never heard: they kept
 # Parakeet hears "ClaudeBot" as any of these. Plain "Claude" must not wake it.
 # So is any "…, <word> bot?": "What do you think, Lord Bot?".
 NAME = re.compile(r"\b(claude|claud|clawed|clawd|claw|clod|clot|cloud|club|lord|quad)[ -]?bot\b"
-                  r"|,\s*\w+[ -]bot\s*[?!]", re.IGNORECASE)
+                  r"|,\s*\w+[ -]bot\s*[?!]"
+                  # "Hey Claudot", "Claude Potter", "Lardboard"; not "Claude Bott's question"
+                  r"|\b(?:claude?|clawd|cloud)[ -]?(?:ott?|dot|bott?s?|pot|potter|board)\b(?!')"
+                  r"|\blard[ -]?(?:bot|board)\b", re.IGNORECASE)
 TOOLS = "Read Grep Glob WebSearch Bash(git log:*) Bash(git show:*) Bash(git diff:*) Bash(git blame:*)"
 
 PROMPT = f"""\
@@ -842,6 +845,7 @@ class CallClaude(MeetingClaude):
         self.broke_silence = False  # and it did
         self.nudged = False  # it was asked to speak up in this silence already
         self.lull = False  # the look about to start is for a silence
+        self.heard_nothing = False  # what held its reply back had no words in it
         self.owed_in_chat = False  # they typed it
         self.owed_from = None  # when someone last spoke to it, until it answers
         self.answering_chat = False  # the look in progress is for something typed
@@ -929,6 +933,23 @@ class CallClaude(MeetingClaude):
                 self.owed_from, self.owed_in_chat = line.end, line.speaker == CHAT
         self.lines_from.update(l.name.removesuffix(" (typed)") for l in lines if l.name)
         super().hear(lines)
+
+    def said_nothing(self):
+        """What sounded like someone talking had no words in it."""
+        self.heard_nothing = True
+        self.wake.set()
+
+    def step(self):
+        # 2026-12-23 00:32: a noise held back "Hi Josh, I'm doing well", for good.
+        if self.heard_nothing and self.dropped and self.withheld and not self.talking():
+            with self.lock:
+                stands = not any(not only_filler(l.text) for l in self.new)
+                if stands:
+                    text, self.withheld, self.dropped = self.withheld, None, False
+            if stands:
+                self.owed_from = None
+                self.speak(text)
+        super().step()
 
     def interests_tip(self) -> str:
         """For the note on a silence: someone here to suggest more interests to."""
@@ -1025,6 +1046,7 @@ class CallClaude(MeetingClaude):
                                or self.owes() and self.owed_in_chat)
         self.looks += 1
         self.recent.extend(format_line(l) for l in sorted(batch, key=lambda l: l.start))
+        self.heard_nothing = False
         started = self.asked_at = self.clock()
         look = super().ask(batch, False, room)
         if look and look.say and not self.withheld:

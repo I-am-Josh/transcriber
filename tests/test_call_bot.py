@@ -16,6 +16,10 @@ class FakeClaude:
         self.started = self.stopped = False
         self.plays, self.unheard_at = 0, []
         self.answering_chat = False
+        self.nothings = 0
+
+    def said_nothing(self):
+        self.nothings += 1
 
     def unheard(self, at):
         self.unheard_at.append(at)
@@ -388,3 +392,12 @@ def test_a_typed_question_is_answered_in_writing_while_others_talk():
     bot.talking = lambda: True
     bot.say("A phrasal verb is two words.")
     assert len(voice.posted) == 2 and voice.said == ["Hi Ahmad!"]
+
+
+def test_claude_is_told_when_a_sound_had_no_words_in_it():
+    bot, _, _ = make()
+    bot.write_down(Utterance(CALL, 1.0, 5.0, None), "")
+    assert bot.claude.nothings == 1 and bot.claude.heard == []
+    bot.line_speech = lambda audio: 0.1
+    bot.lines.append(Utterance(CALL, 6.0, 7.0, "noise"))
+    assert bot.next_utterance() is None and bot.claude.nothings == 2

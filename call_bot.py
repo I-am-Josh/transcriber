@@ -224,17 +224,24 @@ class CallBot:
             if speech >= LINE_SPEECH:
                 return line
             call_events.add("noise", start=line.start, end=line.end, speech=round(speech, 2))
+            self.claude.said_nothing()
 
     def write_down(self, utterance, text):
+        if utterance is not None and not text:
+            call_events.add("no words", start=utterance.start, end=utterance.end)
+            self.claude.said_nothing()
+            return
         if utterance is not None and text and self.own_voice(utterance, text):
             print(f"[call] left out, its own voice coming back: {text!r}", flush=True)
             call_log.write("call", "Call (its own voice?)", text, utterance.start)
             call_events.add("heard", start=utterance.start, end=utterance.end, text=text, own=True)
+            self.claude.said_nothing()
             return
         if utterance is not None and text and self.background(utterance, text):
             print(f"[call] left out, the call showed nobody speaking: {text!r}", flush=True)
             call_log.write("call", "Call (in the background?)", text, utterance.start)
             call_events.add("background", start=utterance.start, end=utterance.end, text=text)
+            self.claude.said_nothing()
             return
         if utterance is not None and text and not self.stopped.is_set():
             name = self.who_spoke(utterance.start, utterance.end)

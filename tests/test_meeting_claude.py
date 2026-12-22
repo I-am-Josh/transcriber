@@ -1008,3 +1008,34 @@ def test_who_called_it_is_owed_an_answer_until_it_gives_one():
     call.hear([said(clock, "So where are you from, Josh?")])
     call.step()
     assert sent == [True, True, True, False]
+
+
+def test_a_reply_held_back_for_a_mere_noise_is_said_after_all():
+    call, clock = group_call()
+    said_aloud = []
+    call.say = said_aloud.append
+    call.run = fake_claude(['{"say": "Hi Josh, I\'m well!"}'] * 2 + ["PASS"], [])
+    call.talking = lambda: True  # a noise
+    call.hear([said(clock, "Hey Claudot, how's it going?")])
+    call.step()
+    assert said_aloud == [] and call.dropped
+    call.talking = lambda: False
+    call.step()
+    assert said_aloud == []  # whatever it was is still being written down
+    call.said_nothing()
+    call.step()
+    assert said_aloud == ["Hi Josh, I'm well!"] and not call.dropped
+    call.said_nothing()
+    call.step()
+    assert len(said_aloud) == 1
+
+
+@pytest.mark.parametrize("text", ["Hey Claudot, how's it going?", "I said hey Claude Potter.", "Claude Bots. Say hello to Ann.",
+                                  "Does it correct our mistakes, Lardboard?"])
+def test_more_spellings_of_its_name(text):
+    assert mc.NAME.search(text)
+
+
+@pytest.mark.parametrize("text", ["Did you answer Claude Bott's question?", "I use Claude every day.", "The cloud is dark."])
+def test_not_every_claude_is_its_name(text):
+    assert not mc.NAME.search(text)
