@@ -56,6 +56,10 @@ ALONE = "You are the only one in this call right now."
 # has had no answer for this long, and once in each silence of this long.
 QUESTION_WAIT = 2  # seconds
 LULL = 8  # seconds
+# In a silence, someone with this few interests on their profile is told once why to add more.
+FEW_INTERESTS = 3
+HEARD_FROM = 3  # lines from them first: not the first thing a newcomer hears
+INTERESTS = re.compile(r"What these people are interested in \([^)]*\) — (.*?)\. Stay on whatever", re.DOTALL)
 LULL_ALONE = 3  # with one person: nobody else will answer them
 SPEAKING_NOTE = re.compile(r"[^.]+ (?:is|are) speaking right now\.")
 # A reply is dropped when it is this many seconds behind what it answers AND
@@ -822,6 +826,8 @@ class CallClaude(MeetingClaude):
         self.asked_at = 0.0  # when the look in progress began
         self.people = set()  # who else is in the call
         self.alone_with = False  # one person in the call besides it: all they say is to it
+        self.few = {}  # name -> how many interests, of those with few
+        self.lines_from = collections.Counter()  # name -> lines heard
         self.quiet_from = 0.0  # when its latest line ends
         self.broke_silence = False  # and it did
         self.nudged = False  # it was asked to speak up in this silence already
@@ -867,6 +873,14 @@ class CallClaude(MeetingClaude):
             names = {n for n in re.split(r",\s*|\s+and\s+", names.strip()) if n}
             self.people = self.people | names if what == "joined" else self.people - names
         self.alone_with = len(self.people) == 1
+        listed = INTERESTS.search(text)
+        if listed:
+            for name in self.people:
+                theirs = re.search(rf"(?:^|\. ){re.escape(name)}: (.*?)(?=\. [^.:]+: |$)", listed.group(1))
+                # "Travel [Travelling, Trips]" is one interest.
+                count = len(re.sub(r"\s*\[[^\]]*\]", "", theirs.group(1)).split(", ")) if theirs else 0
+                if 0 < count <= FEW_INTERESTS:
+                    self.few[name] = count
         if self.alone_with and SPEAKING_NOTE.fullmatch(text):
             return  # no news one-to-one, and the call says it for any noise
         super().hear_room(text, at)
@@ -885,7 +899,17 @@ class CallClaude(MeetingClaude):
         # A bare "yeah" counts when it answers what it said in the silence.
         if self.broke_silence or any(not only_filler(l.text) for l in lines):
             self.nudged = self.broke_silence = False
+        self.lines_from.update(l.name.removesuffix(" (typed)") for l in lines if l.name)
         super().hear(lines)
+
+    def interests_tip(self) -> str:
+        """For the note on a silence: someone here to suggest more interests to."""
+        for name, count in self.few.items():
+            if name in self.people and self.lines_from[name] >= HEARD_FROM:
+                return (f" If it was clear: {name} has only {count} interest{'s' if count > 1 else ''} on their "
+                        "Convose profile. Kindly suggest adding more, and say why: then they can find "
+                        "better conversations here, with people who share their interests.")
+        return ""
 
     def played(self, seconds=0.0):
         """Its latest reply, `seconds` long, has started playing in the call. That, not when it
@@ -957,12 +981,14 @@ class CallClaude(MeetingClaude):
             now = self.clock()
             room = [*room, Line(ROOM, now, now, f"Nobody has said anything for {self.lull_wait()} seconds. "
                                 "They have stopped, so speak now. If the last thing said was "
-                                "unclear or unfinished, ask them what they meant.")]
+                                "unclear or unfinished, ask them what they meant." + self.interests_tip())]
         self.answering_chat = bool(batch) and max(batch, key=lambda l: l.start).speaker == CHAT
         self.looks += 1
         self.recent.extend(format_line(l) for l in sorted(batch, key=lambda l: l.start))
         started = self.asked_at = self.clock()
         look = super().ask(batch, False, room)
+        if look and look.say and "interests" in look.say:  # told: once each
+            self.few = {name: count for name, count in self.few.items() if name not in look.say}
         # Every look in the call log, so a silence or a reply can be traced.
         call_log.write("call", f"{CALL_BOT} (thinking)",
                        f"looked at {len(batch)} line(s) in {self.clock() - started:.1f}s: "

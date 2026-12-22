@@ -929,3 +929,25 @@ def test_a_yeah_to_what_it_asked_in_a_silence_is_an_answer():
     call.hear([said(clock, "Yeah.")])
     clock.now += mc.LULL
     assert call.is_due() and call.lull
+
+
+def test_someone_with_few_interests_is_told_once_in_a_silence():
+    call, clock = group_call()
+    call.hear_room("What these people are interested in (background, not topics to raise) — "
+                   "Ben: English, Books [Reading Books, Novels], New Friends. Josh: Chess, Welding, "
+                   "Travel, Dr. Who, Coding. Stay on whatever the conversation is about: ...")
+    assert call.few == {"Ben": 3}
+    sent = []
+    call.run = fake_claude(["PASS", "PASS", '{"say": "Ben, add more interests to your profile!"}', "PASS"], [])
+    call.sending = lambda batch, transcript: sent.append(transcript)
+
+    def silence():
+        call.lull = True
+        call.ask([])
+        return "Ben has only 3 interests on" in sent[-1]
+
+    assert not silence()  # not heard from yet
+    for _ in range(mc.HEARD_FROM):
+        call.hear([Line(CALL, clock(), clock() + 1, "I like it.", "Ben")])
+    assert silence() and silence()  # said something else the first time
+    assert not silence()
