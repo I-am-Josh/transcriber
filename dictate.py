@@ -37,10 +37,10 @@ import call_events
 import call_log
 from claude_tasks import Tasks, resume_command
 from dev_server import STARTING as DEV_STARTING, DevServer
-from call_bot import CallBot
+from call_bot import LINE_SPEECH, CallBot
 from meeting_claude import ROOM_KEEP, MeetingClaude
 from meeting_task import TaskRunner
-from meeting_voice import VOICES, Voice
+from meeting_voice import VOICES, LineSpeech, Voice
 from voice_log import VoiceLog
 from meeting_window import MeetingWindow
 from tasks_window import BAR_SPACE, TITLE as TASKS_TITLE, TasksWindow
@@ -130,6 +130,49 @@ def fix_words(text, fixes):
     for pattern, right in fixes:
         text = pattern.sub(right, text)
     return text
+
+
+# "uh" and "um", with the comma or stop that belongs to them. Not "uh-huh".
+HESITATION = re.compile(r"(^|[.?!]\s+)?(?:,\s*)?\b(?:uh|um|uhm|erm)\b(?!-)(?:[,.…]+)?\s*", re.IGNORECASE)
+GERMAN = re.compile(r"\b(?:ich|und|nicht|uhr|wir|ist)\b", re.IGNORECASE)  # "um" is a word there
+
+
+def drop_hesitations(text):
+    """Dictation without its "uh"s and "um"s."""
+    if GERMAN.search(text):
+        return text
+    while True:
+        found = HESITATION.search(text)
+        if found is None:
+            return text.strip()
+        before, after = text[:found.start()] + (found[1] or ""), text[found.end():]
+        if found[1] is not None:  # it began the sentence: the next word does now
+            after = after[:1].upper() + after[1:]
+        elif before and after and not before.endswith(" ") and after[0] not in ".,?!":
+            before += " "
+        elif after[:1] in tuple(".,?!"):
+            before = before.rstrip()
+        text = before + after
+
+
+GUESS_WORDS = 3  # words: what the model makes of a noise is this short
+
+
+def is_guess(text, audio, line_speech):
+    """A word or two with no speech in the audio: made up from a noise
+    ("Yeah.", "Mm-hmm."). Anything longer is taken as said, so a whisper the
+    speech check can't hear isn't lost."""
+    if not text or len(text.split()) > GUESS_WORDS:
+        return False
+    try:
+        speech = line_speech(audio)
+    except Exception as error:
+        print(f"[gate] speech check failed: {error}", flush=True)
+        return False
+    if speech >= LINE_SPEECH:
+        return False
+    print(f"[gate] left out, only {speech:.2f}s of speech in it: {text!r}", flush=True)
+    return True
 
 
 def drop_full_stop(text):
@@ -1049,6 +1092,7 @@ class Dictation:
     def __init__(self, overlay, menu):
         self.overlay = overlay
         self.menu = menu
+        self.line_speech = LineSpeech()  # audio -> seconds of speech in it (the worker's)
         self.recording = False
         self.to_claude = False  # Control was held as fn came up: the text goes to Claude
         self.tasks = None  # Claude tasks and their window, from start_tasks()
@@ -1254,8 +1298,8 @@ class Dictation:
                 if locked or draft:
                     self.ui(
                         self.overlay.show,
-                        fix_words(" ".join(locked), fixes),
-                        fix_words(" ".join(draft), fixes),
+                        drop_hesitations(fix_words(" ".join(locked), fixes)),
+                        drop_hesitations(fix_words(" ".join(draft), fixes)),
                         True,  # live: keep the box width steady
                     )
 
@@ -1274,7 +1318,9 @@ class Dictation:
             # One full pass over the whole recording is a little more accurate
             # than the live preview.
             start = time.time()
-            text = drop_full_stop(fix_words(transcribe(model, audio), fixes))
+            text = drop_full_stop(drop_hesitations(fix_words(transcribe(model, audio), fixes)))
+            if is_guess(text, audio, self.line_speech):
+                text = ""
             if not text:
                 self.ui(self.overlay.hide)
                 continue
@@ -1344,6 +1390,8 @@ class Dictation:
         if utterance is not None:
             text = fix_words(transcribe(model, utterance.audio), load_words())
             mx.clear_cache()  # each line has its own length; see the live preview
+            if is_guess(text, utterance.audio, self.line_speech):
+                text = ""
         new = meeting.write_down(utterance, text)
         if new:
             self.ui(meeting.show_lines, new)

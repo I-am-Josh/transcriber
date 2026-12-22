@@ -803,3 +803,25 @@ def test_drop_full_stop():
     assert drop_full_stop("Is it done?") == "Is it done?"
     assert drop_full_stop("Wait...") == "Wait..."
     assert drop_full_stop("") == ""
+
+
+def test_drop_hesitations():
+    from dictate import drop_hesitations as drop
+    assert drop("Uh can you check this?") == "Can you check this?"
+    assert drop("Um uh but instead of that") == "But instead of that"
+    assert drop("Is it big? Uh I think so.") == "Is it big? I think so."
+    assert drop("But uh I think, uh, we can") == "But I think we can"
+    assert drop("In the branch? Uh") == "In the branch?"
+    assert drop("Is that it uh?") == "Is that it?"
+    assert drop("Uh.") == "" and drop("") == ""
+    assert drop("Uh-huh, the umbrella is up.") == "Uh-huh, the umbrella is up."
+    assert drop("Wir treffen uns um 5 Uhr") == "Wir treffen uns um 5 Uhr"
+
+
+def test_a_word_made_up_from_a_noise_is_left_out():
+    from dictate import is_guess
+    assert is_guess("Yeah.", None, lambda audio: 0.05)
+    assert not is_guess("Yeah.", None, lambda audio: 0.4)  # really said
+    assert not is_guess("", None, lambda audio: 0.0)
+    assert not is_guess("I whispered this whole sentence.", None, lambda audio: 0.0)
+    assert not is_guess("Yeah.", None, lambda audio: 1 / 0)  # better one too many

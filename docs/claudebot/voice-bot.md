@@ -186,3 +186,9 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   one-to-one only, cut the moment the reply starts. No "yes": it would answer
   a question it hasn't thought about.
 - 2026-12-22: the dashboard's Claude voice log shows what is sent to Claude.
+- 2026-12-22 19:55 call: Josh silent for a minute, thirteen lines "heard".
+  Lines were cut by loudness alone and Parakeet makes a word of any noise, as
+  sure of itself (0.8 to 0.9) as of real ones. Lines without 0.25 s of speech
+  are now left out before transcribing. One-to-one, Claude is no longer told
+  "Josh is speaking right now": the call says it for any noise. Still open:
+  other people talking near the caller are real speech, and get through.

@@ -20,6 +20,7 @@ code comments and design docs, not from Josh's or Eapen's own words.
 | F11 | "Responding twice to one thing" (2026-12-22 call) | A reply counts as said when it plays, not when it is ready: `CallClaude.played` | offline, `test_what_is_said_while_a_reply_waits_to_play…` | kept |
 | F12 | Stale replies played, or carried on, after Josh had said more (2026-12-22 call) | Real words take a waiting or paused reply back: `CallBot.withdraw`; the tab holds it 2 s for that (`verdictMs`, `resumeQuietMs`) | offline, `test_a_reply_still_waiting_is_withdrawn…` | kept |
 | F13 | "Whenever there's a space in the voice, it should instantly fill it" (2026-12-22); Kokoro's own "Hmm" sounded robotic | Quiet recorded sounds from the tab, cut as the reply starts (convose-web `claudeFiller.js`) | live: `__bot.tune({fillerGain: 0})` turns them off | kept |
+| F14 | "It is hearing things that I'm not saying" (2026-12-22): noises transcribed as "Yeah.", "Mm-hmm." | A line needs 0.25 s of speech (Silero) before it is transcribed: `CallBot.next_utterance`, `LineSpeech` | offline: noises 0 of 212 kept, real short words 144 of 144 | kept |
 | P01 | It jumped to a new topic mid-debate | "Stay on the current thread" (3eb4527) | `self_check.py prompts` | kept |
 | P02 | It said it couldn't make changes | "How you make changes" (d5f33eb) | `self_check.py prompts` | kept |
 | S01 | Safety: only Josh starts tasks | addressed-and-"Me" check (a528f93) | never removed | keep |
