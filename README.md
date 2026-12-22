@@ -165,6 +165,9 @@ there's no need to reopen it. Rebuilding the app makes macOS ask again.
 It builds the meeting notes helper. macOS will then ask again for
 Accessibility, Microphone and System Audio Recording.
 
+**Cmd+R** in its window restarts Transcriber (the same as `./restart.sh`); running
+meeting notes close without asking.
+
 The app logs to `~/Library/Logs/Transcriber.log`. Everything said in calls (meeting
 notes and the call ClaudeBot) is also kept, saved or not, one file a day in
 `~/Library/Logs/Transcriber-calls/`, for 14 days, so Claude can read back a recent call.

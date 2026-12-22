@@ -583,7 +583,7 @@ class FakeCallBot:
     def stop(self):
         self.stopped = True
 
-    def feed(self, pcm, now, speech=None):
+    def feed(self, pcm, now, speech=None, shown=None):
         self.fed.append(pcm)
 
     def hear_room(self, text, at=None):
@@ -825,3 +825,15 @@ def test_a_word_made_up_from_a_noise_is_left_out():
     assert not is_guess("", None, lambda audio: 0.0)
     assert not is_guess("I whispered this whole sentence.", None, lambda audio: 0.0)
     assert not is_guess("Yeah.", None, lambda audio: 1 / 0)  # better one too many
+
+
+def test_cmd_r_restarts_it(monkeypatch):
+    started = []
+    monkeypatch.setattr(dictate.subprocess, "Popen", lambda args, **kwargs: started.append((args, kwargs)))
+    actions = dictate.MenuActions.alloc().init()
+    menu = dictate.build_main_menu(actions).itemAtIndex_(0).submenu()
+    item = menu.itemWithTitle_("Restart Transcriber")
+    assert item.keyEquivalent() == "r" and item.target() is actions
+    actions.restart_(item)
+    [(args, kwargs)] = started
+    assert args[0].endswith("/transcriber/restart.sh") and kwargs["start_new_session"]

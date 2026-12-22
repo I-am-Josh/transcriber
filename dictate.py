@@ -543,6 +543,11 @@ class MenuActions(AppKit.NSObject):
     def editWords_(self, sender):
         subprocess.run(["open", "-t", str(WORDS_FILE)])
 
+    def restart_(self, sender):
+        """Cmd+R: the same as restart.sh, which waits for this one to quit."""
+        subprocess.Popen([str(pathlib.Path(__file__).parent / "restart.sh")], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     def openAccessibility_(self, sender):
         subprocess.run(["open", ACCESSIBILITY_SETTINGS])
 
@@ -572,6 +577,8 @@ def build_main_menu(actions):
     words = menu.addItemWithTitle_action_keyEquivalent_("Edit word list…", "editWords:", "")
     words.setTarget_(actions)
     menu.addItem_(AppKit.NSMenuItem.separatorItem())
+    restart = menu.addItemWithTitle_action_keyEquivalent_("Restart Transcriber", "restart:", "r")
+    restart.setTarget_(actions)
     menu.addItemWithTitle_action_keyEquivalent_("Quit Transcriber", "terminate:", "q")
     app_item.setSubmenu_(menu)
 
@@ -1517,10 +1524,10 @@ class Dictation:
             bot.hear_room(text, time.time())
 
     # The voice server's threads: the call's audio, for the call ClaudeBot
-    def call_audio(self, pcm, speech=None):
+    def call_audio(self, pcm, speech=None, shown=None):
         bot = self.call_bot
         if bot is not None:
-            bot.feed(pcm, time.time(), speech)
+            bot.feed(pcm, time.time(), speech, shown)
 
     # Main thread: the dashboard's "ClaudeBot → call" buttons. `audience` is
     # "Team" or "Users"; None takes it out of the call.

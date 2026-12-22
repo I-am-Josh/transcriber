@@ -17,7 +17,7 @@ import call_events
 import call_log
 
 from meeting import CALL, CALL_BOT, Line
-from meeting_claude import CallClaude, only_filler
+from meeting_claude import NAME, CallClaude, only_filler
 from meeting_voice import LineSpeech
 from speech import Segmenter
 
@@ -44,6 +44,10 @@ SPEECH_PAUSE = 0.8  # seconds
 # Measured 2026-12-22: "Yeah.", "No." and the like in six voices, down to
 # -40 dBFS, had 0.32 s or more; taps, breaths, thuds and hums 0.22 s at most.
 LINE_SPEECH = 0.25  # seconds
+# The call shows who is speaking a little late; a line is taken as someone in
+# the call if it showed anyone this long before it, during it or after it.
+SHOWN_BEFORE = 0.5  # seconds
+SHOWN_AFTER = 1.0
 
 
 def speaking_names(text):
@@ -76,6 +80,7 @@ class CallBot:
         self.speaking_until = 0.0  # when the line it's playing ends
         self.waiting = None  # its latest reply, while the tab hasn't started playing it
         self.paused = False  # the tab has stopped mid-line for someone talking
+        self.shown = collections.deque(maxlen=SPEAKING_KEEP)  # (time, does the call show anyone speaking)
         self.speech_at = None  # when the speech check last heard someone talking
         self.lock = threading.Lock()
         self.stopped = threading.Event()
@@ -94,11 +99,14 @@ class CallBot:
         call_events.stop()
 
     # The voice server's threads
-    def feed(self, pcm, now, speech=None):
-        """`speech`: how likely this audio is someone talking, or None."""
+    def feed(self, pcm, now, speech=None, shown=None):
+        """`speech`: how likely this audio is someone talking, or None.
+        `shown`: whether the call shows anyone speaking, or None."""
         if self.stopped.is_set():
             return
         with self.lock:
+            if shown is not None:
+                self.shown.append((now, shown))
             cut = self.segmenter.feed(pcm, now)
             if speech is not None:
                 if speech >= SPEECH_CHANCE:
@@ -186,6 +194,11 @@ class CallBot:
             call_log.write("call", "Call (its own voice?)", text, utterance.start)
             call_events.add("heard", start=utterance.start, end=utterance.end, text=text, own=True)
             return
+        if utterance is not None and text and self.background(utterance, text):
+            print(f"[call] left out, the call showed nobody speaking: {text!r}", flush=True)
+            call_log.write("call", "Call (in the background?)", text, utterance.start)
+            call_events.add("background", start=utterance.start, end=utterance.end, text=text)
+            return
         if utterance is not None and text and not self.stopped.is_set():
             name = self.who_spoke(utterance.start, utterance.end)
             call_log.write("call", f"{utterance.speaker} ({name})" if name else utterance.speaker,
@@ -195,6 +208,15 @@ class CallBot:
                 self.withdraw(utterance.start)
             self.claude.hear([Line(utterance.speaker, utterance.start, utterance.end, text)])
             self.on_heard(Line("Them", utterance.start, utterance.end, text, name))
+
+    def background(self, utterance, text):
+        """Said while the call showed nobody speaking: people near someone's
+        mic, too quiet to be in the call ("It's a good thing."). Its name
+        still counts, in case the call missed a quiet speaker."""
+        with self.lock:
+            shown = [on for at, on in self.shown
+                     if utterance.start - SHOWN_BEFORE <= at <= utterance.end + SHOWN_AFTER]
+        return bool(shown) and not any(shown) and not NAME.search(text)
 
     def withdraw(self, at):
         """Someone said something real, from `at`: a reply still waiting to

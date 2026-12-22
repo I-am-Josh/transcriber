@@ -16,5 +16,8 @@ something stale. Text chat posts and the notes ClaudeBot come second.
   (`~/Library/Logs/Transcriber-calls/`) before changing anything.
 - When a fix makes another piece unnecessary, delete that piece in the same
   change.
+- After committing a change, run `./restart.sh` yourself so Josh has it (he asked
+  for this, 2026-12-22). Not while a call or meeting notes are running: it ends
+  them, so say it is waiting and restart once they are over.
 - Keep the progress log in `docs/claudebot/voice-bot.md` short. It is the
   brief for a fresh session.

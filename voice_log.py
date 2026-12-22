@@ -28,6 +28,8 @@ def entry(event: dict) -> tuple[str, str] | None:
         if event.get("own"):
             return "dim", f"Skipped, may be its own voice: {text}"
         return "dim", f"Heard {event.get('name') or 'someone'}: {text}"
+    if kind == "background":
+        return "dim", f"Ignored, the call showed nobody speaking: {text}"
     if kind == "noise":
         return "dim", "Ignored a noise, no speech in it"
     if kind == "look" and event.get("input"):

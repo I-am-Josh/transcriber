@@ -179,7 +179,8 @@ class Voice:
         # Called with "paused", "carried on" or "cut off" as the tab gives way.
         self.on_give_way = None
         # Called with the call's audio as the tab hears it (16 kHz float32),
-        # and how likely it is speech (None when that can't be told).
+        # how likely it is speech, and whether the call shows anyone speaking
+        # (each None when that can't be told).
         self.on_call = None
         # How likely the call audio is speech, sent back to the tab (SpeechDetector).
         self.detect_speech = SpeechDetector()
@@ -284,7 +285,9 @@ class Voice:
                 as plain text, so the browser sends it without a preflight."""
                 origin = self.headers.get("Origin", "")
                 length = int(self.headers.get("Content-Length") or 0)
-                limit = {"/room": ROOM_MAX, "/hear": HEAR_MAX, "/log": LOG_MAX}.get(self.path, 0)
+                # /hear?speaking=1 or 0: whether the call shows anyone speaking.
+                path, _, query = self.path.partition("?")
+                limit = {"/room": ROOM_MAX, "/hear": HEAR_MAX, "/log": LOG_MAX}.get(path, 0)
                 if (origin and not LOCAL.match(origin)) or not 0 < length <= limit:
                     self.send_error(404)
                     return
@@ -292,7 +295,7 @@ class Voice:
                 # Handed on before answering, so it is in when the tab hears back.
                 answer = None  # for /hear: {"withdrawn": id, "speech": chance (when it can tell)}
                 try:
-                    if self.path == "/hear":
+                    if path == "/hear":
                         pcm = np.frombuffer(body[: len(body) // 2 * 2], np.int16).astype(np.float32) / 32768
                         try:
                             chance = voice.detect_speech(pcm)
@@ -300,12 +303,12 @@ class Voice:
                             print(f"[voice] speech check failed: {error}", flush=True)
                             chance = None
                         if voice.on_call is not None:
-                            voice.on_call(pcm, chance)
+                            voice.on_call(pcm, chance, {"speaking=1": True, "speaking=0": False}.get(query))
                         said = {"withdrawn": voice.withdrawn, "voice": voice.voice_name}
                         if chance is not None:
                             said["speech"] = round(float(chance), 3)
                         answer = json.dumps(said).encode()
-                    elif self.path == "/log":
+                    elif path == "/log":
                         # What the tab did with ClaudeBot's lines (spoken, held, posted, given
                         # up), so a line that was never heard can be traced afterwards.
                         text = body.decode("utf-8", "replace").strip()

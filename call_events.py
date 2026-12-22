@@ -190,6 +190,8 @@ def report(events: list[dict]) -> str:
         if e["kind"] == "heard":
             who = "(its own voice?)" if e.get("own") else e.get("name") or "Them"
             talk.append((e["start"], f"[{clock(e['start'])}-{clock(e['end'])}] {who}: {e['text']}"))
+        elif e["kind"] == "background":
+            talk.append((e["start"], f"[{clock(e['start'])}] (ignored, the call showed nobody speaking: {e['text']})"))
         elif e["kind"] == "left out":
             talk.append((e["at"], f"[{clock(e['at'])}] (reply left out, the talk moved on: {e['text']})"))
     for r in replies:

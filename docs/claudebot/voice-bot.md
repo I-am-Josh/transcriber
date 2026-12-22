@@ -192,3 +192,8 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   are now left out before transcribing. One-to-one, Claude is no longer told
   "Josh is speaking right now": the call says it for any noise. Still open:
   other people talking near the caller are real speech, and get through.
+- 2026-12-22 20:10 call: 56 noises ignored, but "It's a good thing." from
+  someone near Josh was answered. The tab now says with the audio whether the
+  call shows anyone speaking, and lines said while it shows nobody are left
+  out ("background" in the call's events). Watch for real lines from quiet
+  speakers landing there: the call's speaking indicator goes by level.

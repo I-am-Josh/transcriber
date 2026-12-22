@@ -253,7 +253,7 @@ def send_hear(samples, origin="http://localhost:3001"):
 
 def test_call_audio_is_answered_with_how_likely_it_is_speech(served):
     heard = []
-    served.on_call = lambda pcm, speech: heard.append(pcm)
+    served.on_call = lambda pcm, speech, shown: heard.append(pcm)
     served.detect_speech = lambda pcm: 0.875
     reply = send_hear([1000] * 4000)
     assert reply.status == 200
@@ -264,7 +264,7 @@ def test_call_audio_is_answered_with_how_likely_it_is_speech(served):
 
 def test_call_audio_still_goes_through_when_the_speech_check_fails(served):
     heard = []
-    served.on_call = lambda pcm, speech: heard.append(pcm)
+    served.on_call = lambda pcm, speech, shown: heard.append(pcm)
 
     def broken(pcm):
         raise RuntimeError("no model")
@@ -368,3 +368,14 @@ def test_the_tab_is_told_which_lines_are_withdrawn(served):
     assert served.next_speech(0.3) is None  # and it's never handed over
     assert served.say("A newer one.")
     assert json.loads(get_speech(served))["text"] == "A newer one."
+
+
+def test_call_audio_says_whether_the_call_shows_anyone_speaking(served):
+    shown = []
+    served.on_call = lambda pcm, speech, on: shown.append(on)
+    served.detect_speech = lambda pcm: None
+    for query in ("", "?speaking=1", "?speaking=0"):
+        urllib.request.urlopen(urllib.request.Request(
+            "http://127.0.0.1:8793/hear" + query, data=bytes(800), method="POST",
+            headers={"Origin": "http://localhost:3001"}), timeout=5)
+    assert shown == [None, True, False]

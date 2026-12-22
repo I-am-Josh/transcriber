@@ -271,3 +271,18 @@ def test_a_line_still_goes_through_when_the_speech_check_fails():
     line = Utterance(CALL, 1.0, 2.0, None)
     bot.lines.append(line)
     assert bot.next_utterance() is line
+
+
+def test_a_line_said_while_the_call_shows_nobody_speaking_is_left_out():
+    # 2026-12-22 20:11: "It's a good thing.", someone near Josh, was answered.
+    bot, _, _ = make()
+    quiet = talk(0.25, loud=False)
+    for i in range(80):
+        bot.feed(quiet, 100 + i / 4, shown=i >= 60)  # shown speaking from 115 on
+    bot.write_down(Utterance(CALL, 106.0, 107.3, None), "It's a good thing.")
+    assert bot.claude.heard == []
+    bot.write_down(Utterance(CALL, 109.0, 110.0, None), "ClaudeBot, are you there?")  # its name counts
+    bot.write_down(Utterance(CALL, 113.5, 114.5, None), "What do you think?")  # shown a little late
+    bot.write_down(Utterance(CALL, 200.0, 201.0, None), "And now then?")  # it doesn't say: kept
+    assert [l.text for l in bot.claude.heard] == [
+        "ClaudeBot, are you there?", "What do you think?", "And now then?"]
