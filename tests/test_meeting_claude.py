@@ -1121,3 +1121,9 @@ def test_plain_claude_is_its_name_with_users(text):
 def test_plain_claude_is_not_always_its_name(text):
     call, clock = people_call()
     assert not call.called(said(clock, text))
+
+
+def test_users_are_talked_with_before_josh():
+    users, team = mc.call_prompt_for("Users"), mc.call_prompt_for("Team")
+    assert "leave Josh out" in users and "leave Josh out" not in team
+    assert "Josh is into" not in users  # an example that had it bring Josh in

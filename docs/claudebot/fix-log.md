@@ -52,6 +52,7 @@ code comments and design docs, not from Josh's or Eapen's own words.
 | F43 | A level counted "have uh conversation" as a missing article (2026-12-23) | Parakeet writes "a" as "uh"; the judge is told. The level itself hardly moved: about 60 words of short requests can't show more | real model, 8 callers | trying |
 | F44 | An answer in the chat was read out too, which sounded odd (2026-12-23 02:06) | What's typed is answered in writing only | unit tests | trying |
 | F45 | Two replies one straight after the other (2026-12-23 02:04): the second was made while the first was playing | No look till its own line is done and people had 1.5 s to react; called while speaking, it isn't told to say it's there | unit tests | trying |
+| F46 | It kept drawing Josh in and passed over the others (2026-12-23) | With one guest and Josh it handed questions "on to the others", that is Josh, as an example in the prompt did. With Users, Josh is now left out while anyone else is there, unless Josh speaks to it | real model on 11 of those moments: Josh drawn in 9 before, 2 after | trying |
 | P01 | It jumped to a new topic mid-debate | "Stay on the current thread" (3eb4527) | `self_check.py prompts` | kept |
 | P02 | It said it couldn't make changes | "How you make changes" (d5f33eb) | `self_check.py prompts` | kept |
 | S01 | Safety: only Josh starts tasks | addressed-and-"Me" check (a528f93) | never removed | keep |

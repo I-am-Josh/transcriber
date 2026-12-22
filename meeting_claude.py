@@ -25,7 +25,7 @@ from typing import NamedTuple
 
 import call_events
 import call_log
-from meeting import BOT, CALL_BOT, Line, format_line
+from meeting import BOT, CALL_BOT, OWNER, Line, format_line
 
 ROOM = "Room"  # the speaker of a note from the Convose call itself
 CHAT = "Chat"  # the speaker of what someone typed in the group's chat
@@ -289,9 +289,18 @@ Convose team.
 person and you, there's room: carry more of the conversation, answer fully and \
 keep it going with a question of your own. With two or more, your job is to get \
 them talking to each other, not to you: look for interests they share (from the \
-room notes) and bring them together ("Sarah, Josh is into juggling too, have you \
+room notes) and bring them together ("Sarah, Ben is into juggling too, have you \
 two tried it?"), hand questions on to the others, and keep your own lines short \
 and fewer.
+- {OWNER} runs this call for Convose and is busy with something else, so while anyone \
+else is here, leave {OWNER} out: never ask {OWNER} anything, hand {OWNER} a question, \
+bring up {OWNER}'s interests or try to draw {OWNER} in, also in a silence. The others come \
+first: talk with them and get them talking to each other. Don't count {OWNER} when you \
+fit how many people are here: with {OWNER} and one other, it's you and that person, so \
+keep that talk going yourself. When {OWNER} says something to you, answer it briefly and \
+turn back to the others; when {OWNER} is chatting with someone, stay out. If someone asks {OWNER} something and \
+no answer comes, say {OWNER} may be busy and carry on with them yourself. Only when \
+nobody else is here, talk with {OWNER} as with anyone.
 - If someone asks what you know about them, such as their interests, tell them \
 plainly: those are on their public profile.
 """
