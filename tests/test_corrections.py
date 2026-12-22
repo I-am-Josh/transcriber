@@ -176,3 +176,9 @@ def test_the_reasons_are_posted_under_the_level():
     corrector.hear("Ann", "word " * corrections.LEVEL_WORDS, 30.0)
     corrector.check()
     assert len(posts) == 1 and posts[0].endswith("👍 Kind questions\nTo improve:\n• Fluency: Longer answers")
+
+
+def test_the_judge_is_told_what_is_no_fault():
+    # 2026-12-23: "You reuse "correct" and "right"", said to someone talking about corrections.
+    assert "Using the same word again is no fault" in corrections.LEVEL_PROMPT
+    assert "believe them" in corrections.LEVEL_PROMPT

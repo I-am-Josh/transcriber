@@ -42,10 +42,11 @@ Whatever can be heard in colloquial English is fine, though a teacher or a textb
 would put it otherwise: "suggest us a topic", "suggest some topic", "what's your future \
 goals", "there's people who", "they're not bordering one another", "my brother, he...", \
 "you coming?", "I don't have any yet". So are matters of style, a missing or extra small \
-word that casual speech drops, fillers, repeats, restarts, slang, and anything right in \
-some variety of English. Lines are cut at pauses, so one that stops midway or goes on in \
+word that casual speech drops, fillers, repeats, restarts, slang, wordy or formal phrases \
+("the right in order to correct you"), and anything right in some variety of English. Lines are cut at pauses, so one that stops midway or goes on in \
 the next is not a mistake. A machine that mishears wrote the text down: leave anything \
-it may have got wrong.
+it may have got wrong. A word that makes no sense in its sentence ("why did you assist so \
+much time") is its mistake, not theirs, and so is anything they say they didn't say.
 
 "mistake" is their own words, just the part with the mistake, without "uh"s and repeats. \
 "check" says in a few words whether a native speaker could ever say that in casual talk, \
@@ -64,7 +65,7 @@ LEVEL_PROMPT = f"""\
 You judge how good someone's spoken English is, from what they said in a casual \
 voice call. Give each of these a CEFR level ({", ".join(LEVELS)}):
 - range: have they the words and structures for what they want to say, or do they \
-search, simplify and repeat a few basic patterns?
+search for words, simplify, or use the wrong one?
 - accuracy: control of grammar and word choice. C2: no learner's mistakes, even off \
 guard. B2: some slips. B1: right in familiar patterns only. A2: basic mistakes throughout.
 - fluency: effortless, connected stretches (C1, C2), or short pieces with pauses to \
@@ -90,6 +91,9 @@ conversation", no missing article.
 - Judge what they can do, by their best stretches. One odd phrase among natural ones \
 proves nothing: natives say things no textbook would ("suggest us a topic"), and it \
 may be misheard.
+- Using the same word again is no fault, least of all the words of the topic they're on.
+- When they say they were misheard ("I didn't say mistaken"), believe them: what they \
+deny saying, and a word that makes no sense there, counts for nothing.
 - "native": having quoted the evidence, could this be a native speaker chatting? "yes" \
 when the talk flows idiomatically and there is no repeated pattern of learner's \
 mistakes; "no" when there is one, or when they get by with simple, careful or stilted \
@@ -104,7 +108,9 @@ limit such as very short answers: never a word that may be misheard, an accent, 
 "uh". Everyone in the group reads it, so never \
 quote or name swearing, health, doctors, partners, dating or other private matters: \
 for a mistake made there, give only a correct everyday example ('Past questions: "Where \
-did you go?"'). Leave out an aspect with nothing clear to say.
+did you go?"'). Never that they \
+repeat a word, or that correct English could be shorter or simpler ("in order to" is \
+fine). Leave out an aspect with nothing clear to say: one good tip beats three weak ones.
 
 Reply with only JSON: {{"not_english": [line numbers], "evidence": "the few phrases that decided it", \
 "native": "yes or no", "range": "..", "accuracy": "..", "fluency": "..", "interaction": "..", "coherence": "..", "good": "..", "improve": {{"range": "..", "accuracy": "..", "fluency": "..", "interaction": "..", "coherence": ".."}}}}
