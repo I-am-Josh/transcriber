@@ -421,5 +421,6 @@ def test_a_comma_is_heard():
 
 def test_a_name_in_capitals_is_said_as_a_name():
     assert mv.speakable("Hi MOHAMMED, welcome.") == "Hi Mohammed, welcome."
-    for initials in ("Hi AJ.", "Hi JMKO.", "It uses HTTPS."):
+    assert mv.speakable("Hi SARA.") == "Hi Sara."
+    for initials in ("Hi AJ.", "Hi AJK.", "It uses HTTPS.", "The IELTS exam."):
         assert mv.speakable(initials) == initials
