@@ -224,3 +224,6 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   talk, "Sam (typed)"; there plain "Claude" is name enough. The answer to
   something typed is spoken and posted. It is also told what corrections and
   levels were posted, so people can ask about them. Private chats aren't read.
+- 2026-12-22 22:27 call: "Go on, I'm listening" talked over someone, so a
+  half-finished line now gets silence, and a question only once they stop. With
+  one person that is after 3 s of quiet, not 8. See F25 and F26.

@@ -642,9 +642,9 @@ def test_call_claudebot_drops_a_reply_when_someone_has_started_talking_again():
     assert said == ["Go ahead, Josh, I'm listening."]
 
 
-def test_the_call_prompt_waits_out_an_unfinished_sentence_with_a_go_on():
+def test_the_call_prompt_waits_out_an_unfinished_sentence():
     assert "unfinished" in mc.CALL_PROMPT
-    assert '{"say": "Go on."}' in mc.CALL_PROMPT
+    assert "Go on." not in mc.CALL_PROMPT and "that interrupts them" in mc.CALL_PROMPT
 
 
 
@@ -899,3 +899,19 @@ def test_something_typed_to_it_is_answered_like_speech():
     assert call.answering_chat and "Jamal (typed): claude what is" in sent[0]
     call.ask([typed, Line(CALL, clock() + 1, clock() + 2, "Never mind.")])
     assert not call.answering_chat
+
+
+def test_a_silence_is_shorter_with_one_person():
+    # 2026-12-22 22:28: 10 s of nothing after "No, in the drones, the stadium."
+    call, clock = group_call()
+    call.alone_with = True
+    call.hear([said(clock, "No, no, no, in the drones, the stadium.")])
+    call.new.clear()  # looked at, and passed over
+    clock.now += mc.LULL_ALONE - 1
+    assert not call.is_due()
+    clock.now += 1
+    sent = []
+    call.run = fake_claude(["PASS"], [])
+    call.sending = lambda batch, transcript: sent.append(transcript)
+    call.step()
+    assert f"Nobody has said anything for {mc.LULL_ALONE} seconds" in sent[0]

@@ -56,8 +56,8 @@ ALONE = "You are the only one in this call right now."
 # has had no answer for this long, and once in each silence of this long.
 QUESTION_WAIT = 2  # seconds
 LULL = 8  # seconds
+LULL_ALONE = 3  # with one person: nobody else will answer them
 SPEAKING_NOTE = re.compile(r"[^.]+ (?:is|are) speaking right now\.")
-LISTENING = "Go on."  # to a half-finished line put to it (Kokoro's "Mm-hmm" sounds robotic)
 # A reply is dropped when it is this many seconds behind what it answers AND
 # at least NEWS_WORDS words that aren't FILLER have been said since. Noise, a
 # "yeah" or a short aside don't make it outdated, and neither does time alone.
@@ -195,9 +195,9 @@ change topic only when someone clearly asks for a different one or the talk has 
 died out. Answer where the talk is now: never answer something the latest \
 lines have already moved past. If the latest line is unfinished (it stops \
 mid-sentence, like "um, my question is"), they are still talking and the rest \
-will come: when it was said to you, show you're listening with just \
-{{"say": "{LISTENING}"}}, otherwise reply {NOTHING}. (If they carry on before \
-it's spoken, it isn't.)
+will come: reply {NOTHING}, even when they are talking to you or a line of yours \
+was left out. Never tell them to go on or that you're listening: that interrupts \
+them. A Room line tells you when they have stopped.
 
 You only talk: you cannot make changes, look at code or take notes from here, so \
 never claim to. Two things happen by themselves: everyone in the call is corrected \
@@ -899,6 +899,9 @@ class CallClaude(MeetingClaude):
             self.last_said = at if self.last_said is None else min(self.last_said, at)
             self.dropped = True
 
+    def lull_wait(self):
+        return LULL_ALONE if self.alone_with else LULL
+
     def is_due(self) -> bool:
         """Not for what was said before its last reply went out, unless by
         name: that was the rest of what it just answered ("…TV series?" then
@@ -909,7 +912,7 @@ class CallClaude(MeetingClaude):
             quiet = self.clock() - max(self.last_heard, self.speech_at(), self.last_asked or 0.0, self.quiet_from)
             if quiet >= QUESTION_WAIT and self.new and self.new[-1].text.rstrip().endswith("?"):
                 return True
-            if quiet >= LULL and not self.nudged:
+            if quiet >= self.lull_wait() and not self.nudged:
                 self.lull = self.nudged = True
                 return True
         if self.last_said is not None and not any(
@@ -949,8 +952,9 @@ class CallClaude(MeetingClaude):
         if self.lull:
             self.lull = False  # a look after a dropped reply starts without is_due()
             now = self.clock()
-            room = [*room, Line(ROOM, now, now, f"Nobody has said anything for {LULL} seconds. "
-                                "If the last thing said was unclear, ask them what they meant.")]
+            room = [*room, Line(ROOM, now, now, f"Nobody has said anything for {self.lull_wait()} seconds. "
+                                "They have stopped, so speak now. If the last thing said was "
+                                "unclear or unfinished, ask them what they meant.")]
         self.answering_chat = bool(batch) and max(batch, key=lambda l: l.start).speaker == CHAT
         self.looks += 1
         self.recent.extend(format_line(l) for l in sorted(batch, key=lambda l: l.start))

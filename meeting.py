@@ -64,7 +64,7 @@ CLAUDE_VOICE_WITHIN = 120  # seconds: the voice waits for a quiet moment, then t
 CLAUDE_VOICE_MATCH = 0.7  # ...and this share of its words are in that line
 SHORT_SAID = 2  # words: a Claude line this short...
 SHORT_SAID_WITHIN = 2.5  # ...takes a short line starting within these seconds of it
-SHORT_ECHO = 6  # words: longer is someone talking (after its "Go on.", say)
+SHORT_ECHO = 6  # words: longer is someone talking (after its "Sure.", say)
 
 
 def is_claude_voice(line: Line, spoken: list[Line]) -> bool:
