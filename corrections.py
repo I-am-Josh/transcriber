@@ -1,4 +1,4 @@
-"""English corrections for everyone in the call, and once per person their level
+"""English corrections for everyone in the call, and twice per person their level
 of English, posted in the group's chat by the bot tab. Someone who says "stop
 correcting me" gets no more.
 
@@ -12,7 +12,7 @@ import threading
 from meeting_claude import _answer, find_claude, stream
 
 MODEL = "sonnet"  # nobody waits for these: better judgement over speed
-LEVEL_MODEL = "opus"  # once a person, and it judged more steadily
+LEVEL_MODEL = "opus"  # only twice a person, and it judged more steadily
 EVERY = 15  # seconds between checks
 MIN_WORDS = 3  # shorter lines aren't worth a check
 MAX_EACH = 2  # corrections per person per check: more would be a flood
@@ -21,6 +21,7 @@ TIMEOUT = 60
 # wanted. 60 gave 7 of 8 people the level all their words did, and the eighth
 # one lower (2026-12-22 calls); with 400 most had left before they got one.
 LEVEL_WORDS = 60
+LEVEL_AGAIN = 120  # words in all when it's judged once more, from all of them
 STOP = re.compile(r"\b(?:stop|don't|do not) correct(?:ing)?\b", re.IGNORECASE)
 SOMEONE = "Someone"  # said by who knows whom
 LEVELS = ("A1", "A2", "B1", "B2", "C1", "C2")
@@ -132,7 +133,14 @@ def level_in(answer: str) -> str | None:
     return LEVELS[int(sum(marks) / len(marks) + 0.5)]
 
 
-def level_message(name: str, level: str) -> str:
+def level_message(name: str, level: str, before: str | None = None) -> str:
+    """`before`: the level given at LEVEL_WORDS, when this is the second look."""
+    if before == level:
+        return (f"I've now heard about {LEVEL_AGAIN} words from {name}, and I still assess their "
+                f"English level to be around {level}.")
+    if before:
+        return (f"I've now heard about {LEVEL_AGAIN} words from {name}, and I've updated their "
+                f"English level from {before} to around {level}.")
     return (f"Now that I've heard enough words from {name}, I have assessed their "
             f"English level to be around {level}.")
 
@@ -168,7 +176,8 @@ class Corrector:
         self.run = run
         self.claude = claude
         self.unwanted = set()  # names of those who asked it to stop
-        self.said = {}  # name -> all their lines as (text, seconds), till their level is judged; then None
+        self.said = {}  # name -> all their lines as (text, seconds), till their level is judged twice; then None
+        self.levels = {}  # name -> the first level given
         self.lines = []  # (name, text) to check
         self.lock = threading.Lock()
         self.stopped = threading.Event()
@@ -211,12 +220,15 @@ class Corrector:
             raise RuntimeError(answer.get("result"))
         return answer.get("result") or ""
 
+    def words_needed(self, name: str) -> int:
+        return LEVEL_AGAIN if name in self.levels else LEVEL_WORDS
+
     def check(self) -> None:
         with self.lock:
             lines, self.lines = self.lines, []
             ready = {name: said for name, said in self.said.items()
                      if said and name not in self.unwanted
-                     and words_in(said) >= LEVEL_WORDS}
+                     and words_in(said) >= self.words_needed(name)}
         if lines:
             answer = self.ask(PROMPT, "\n".join(f"{name}: {text}" for name, text in lines))
             for name, text in found(answer, {name for name, _ in lines}):
@@ -227,11 +239,15 @@ class Corrector:
             answer = self.ask(LEVEL_PROMPT, level_input(said[:count]), LEVEL_MODEL)
             print(f"[corrections] level of {name}: {answer}", flush=True)
             english = in_english(answer, said[:count])
-            if words_in(english) < LEVEL_WORDS and len(english) < count:
+            if words_in(english) < self.words_needed(name) and len(english) < count:
                 with self.lock:  # not enough English yet: wait for more
                     said[:count] = english
                 continue
             level = level_in(answer)
-            self.said[name] = None  # once each; after an error, the next check tries again
+            before = self.levels.get(name)
+            if before or not level:
+                self.said[name] = None  # done; after an error, the next check tries again
+            else:
+                self.levels[name] = level
             if level and not self.stopped.is_set():
-                self.post(level_message(name, level))
+                self.post(level_message(name, level, before))

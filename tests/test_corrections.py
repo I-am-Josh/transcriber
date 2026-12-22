@@ -1,6 +1,8 @@
 import json
 import subprocess
 
+import pytest
+
 import corrections
 from corrections import Corrector
 
@@ -128,3 +130,24 @@ def test_another_language_does_not_count_towards_a_level():
     corrector.hear("Ann", "word " * 10, 5.0)
     corrector.check()
     assert len(posts) == 1 and "B2" in posts[0] and "moths" not in asked[1]
+
+
+@pytest.mark.parametrize("second, said", [("B2", "still assess"), ("C1", "from B2 to around C1")])
+def test_the_level_is_looked_at_again_after_more_words(second, said):
+    posts, asked = [], []
+    corrector = corrections.Corrector(posts.append)
+
+    def ask(prompt, text, model=corrections.MODEL):
+        if prompt != corrections.LEVEL_PROMPT:
+            return "[]"
+        asked.append(text)
+        level = "B2" if len(asked) == 1 else second
+        return json.dumps({"native": "no", **{aspect: level for aspect in corrections.ASPECTS}})
+
+    corrector.ask = ask
+    for _ in range(12):  # 240 words
+        corrector.hear("Ann", "word " * 20, 8.0)
+        corrector.check()
+    assert len(asked) == len(posts) == 2
+    assert asked[0].count("word ") < asked[1].count("word ")  # judged from everything
+    assert said in posts[1]
