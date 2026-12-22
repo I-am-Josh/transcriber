@@ -10,6 +10,8 @@ something stale. Text chat posts and the notes ClaudeBot come second.
 
 - Before adding a rule, check whether an older one can go instead. Prefer
   removing code to adding code.
+- Start with the last call's report: `.venv/bin/python call_events.py` (what people
+  heard, in that order, how long each reply took, and the problems found).
 - One cause, one fix: find the root cause in the call log
   (`~/Library/Logs/Transcriber-calls/`) before changing anything.
 - When a fix makes another piece unnecessary, delete that piece in the same

@@ -30,9 +30,9 @@ def prune(folder: Path | None = None, now: float | None = None) -> None:
     """Delete days older than KEEP_DAYS."""
     folder = FOLDER if folder is None else folder
     cutoff = (time.time() if now is None else now) - KEEP_DAYS * 86400
-    for path in folder.glob("*.txt"):
+    for path in [*folder.glob("*.txt"), *folder.glob("*.jsonl")]:
         try:
-            if datetime.strptime(path.stem, "%Y-%m-%d").timestamp() < cutoff:
+            if datetime.strptime(path.stem[:10], "%Y-%m-%d").timestamp() < cutoff:
                 path.unlink()
         except (ValueError, OSError):
             pass

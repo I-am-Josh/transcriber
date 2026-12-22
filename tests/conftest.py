@@ -1,5 +1,6 @@
 import pytest
 
+import call_events
 import call_log
 
 
@@ -7,3 +8,4 @@ import call_log
 def private_call_log(tmp_path, monkeypatch):
     """Tests never write into the real call log."""
     monkeypatch.setattr(call_log, "FOLDER", tmp_path / "calls")
+    monkeypatch.setattr(call_events, "_path", None)

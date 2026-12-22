@@ -13,6 +13,7 @@ import re
 import threading
 import time
 
+import call_events
 import call_log
 
 from meeting import CALL, CALL_BOT, Line
@@ -74,6 +75,7 @@ class CallBot:
                              talking=self.talking)
 
     def start(self):
+        call_events.start()
         self.claude.start()
         threading.Thread(target=self.watch_gap, daemon=True).start()
 
@@ -81,6 +83,7 @@ class CallBot:
         self.stopped.set()
         self.claude.stop()
         self.voice.forget()  # what it hasn't said yet is no longer wanted
+        call_events.stop()
 
     # The voice server's threads
     def feed(self, pcm, now, speech=None):
@@ -161,11 +164,13 @@ class CallBot:
         if utterance is not None and text and self.own_voice(utterance, text):
             print(f"[call] left out, its own voice coming back: {text!r}", flush=True)
             call_log.write("call", "Call (its own voice?)", text, utterance.start)
+            call_events.add("heard", start=utterance.start, end=utterance.end, text=text, own=True)
             return
         if utterance is not None and text and not self.stopped.is_set():
             name = self.who_spoke(utterance.start, utterance.end)
             call_log.write("call", f"{utterance.speaker} ({name})" if name else utterance.speaker,
                            text, utterance.start)
+            call_events.add("heard", start=utterance.start, end=utterance.end, text=text, name=name)
             self.claude.hear([Line(utterance.speaker, utterance.start, utterance.end, text)])
             self.on_heard(Line("Them", utterance.start, utterance.end, text, name))
 

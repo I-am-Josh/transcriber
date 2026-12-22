@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 from typing import NamedTuple
 
+import call_events
 import call_log
 from meeting import BOT, CALL_BOT, Line, format_line
 
@@ -826,6 +827,7 @@ class CallClaude(MeetingClaude):
         though the reply was never heard (else a long pause left it silent)."""
         self.last_said = self.clock()
         call_log.write("call", f"{CALL_BOT} (thinking)", f"left out, the talk moved on: {self.withheld}")
+        call_events.add("left out", text=self.withheld)
 
     def played(self):
         """Its latest reply has started playing in the call. That, not when it
@@ -875,6 +877,7 @@ class CallClaude(MeetingClaude):
         self.looks += 1
         self.recent.extend(format_line(l) for l in sorted(batch, key=lambda l: l.start))
         started = self.asked_at = self.clock()
+        call_events.add("look", lines=[l.start for l in batch])
         look = super().ask(batch, False, room)
         # Every look in the call log, so a silence or a reply can be traced.
         call_log.write("call", f"{CALL_BOT} (thinking)",

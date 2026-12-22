@@ -16,6 +16,7 @@ def test_lines_go_into_the_days_file(tmp_path):
 def test_old_days_are_deleted(tmp_path):
     (tmp_path / "2026-11-01.txt").write_text("old")
     (tmp_path / "2026-12-17.txt").write_text("new")
+    (tmp_path / "2026-11-01_101500-call.jsonl").write_text("old call")
     call_log.prune(tmp_path, now=datetime(2026, 12, 18).timestamp())
     assert sorted(p.name for p in tmp_path.iterdir()) == ["2026-12-17.txt"]
 

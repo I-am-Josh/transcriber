@@ -23,6 +23,8 @@ from typing import Callable
 
 import numpy as np
 
+import call_events
+
 PORT = 8791  # the bot tab looks here; keep in step with convose-web's src/bot/claudeVoice.js
 MODEL = "mlx-community/Kokoro-82M-bf16"
 LANG = "a"  # American English
@@ -282,6 +284,7 @@ class Voice:
                         # up), so a line that was never heard can be traced afterwards.
                         text = body.decode("utf-8", "replace").strip()
                         print(f"[tab] {text}", flush=True)
+                        call_events.add("tab", text=text)
                         playing = PLAYING.match(text)
                         if playing and voice.on_played is not None:
                             seconds = voice.lengths.pop(int(playing.group(1)), 0.0)
@@ -349,6 +352,7 @@ class Voice:
             if self.fresh(item):
                 body = json.dumps({key: item[key] for key in ("id", "kind", "text", "pcm")}).encode()
                 print(f"[voice] line {item['id']} handed to the tab", flush=True)
+                call_events.add("handed", id=item["id"])
             else:
                 print(f"[voice] line {item['id']} dropped, too old or ClaudeBot left: "
                       f"{item['text'][:60]!r}", flush=True)
@@ -368,9 +372,11 @@ class Voice:
     def add(self, kind: str, text: str) -> bool:
         if self.server is None or not self.connected():
             return False
+        number = next(self.ids)
+        call_events.add("said", id=number, text=text)
         self.work.put(
             {
-                "id": next(self.ids),
+                "id": number,
                 "kind": kind,
                 "text": text,
                 "pcm": None,
@@ -395,6 +401,7 @@ class Voice:
                           f"{time.monotonic() - started:.1f}s", flush=True)
                     item["pcm"] = base64.b64encode(pcm).decode()
                     self.lengths[item["id"]] = len(pcm) / (2 * RATE)
+                    call_events.add("made", id=item["id"], seconds=self.lengths[item["id"]])
                     if len(self.lengths) > 50:  # ones never played
                         self.lengths.pop(next(iter(self.lengths)))
                 if item["generation"] == self.generation:
