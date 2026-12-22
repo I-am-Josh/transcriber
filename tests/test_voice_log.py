@@ -62,3 +62,16 @@ def test_the_dashboards_button_shows_and_hides_it_beside_the_notes():
     window.toggle_log()
     assert window.log_pane.isHidden() and abs(width(window.notes_pane) - 500) < 5
     window.window.close()
+
+
+def test_what_claude_said_is_yellow_in_the_call_so_far_too():
+    log, _ = make_log()
+    log.add({"at": 1000.0, "kind": "look", "input": "[20:57] Call: Hi.\nClaudeBot (you): Hello, Josh.\n[20:57] Call: Bye."})
+    storage = log.text.textStorage()
+
+    def color(text):
+        at = storage.string().index(text)
+        return storage.attribute_atIndex_effectiveRange_(AppKit.NSForegroundColorAttributeName, at, None)[0]
+
+    assert color("Hello, Josh.") == AppKit.NSColor.systemYellowColor()
+    assert color("Hi.") == color("Bye.") == AppKit.NSColor.whiteColor()

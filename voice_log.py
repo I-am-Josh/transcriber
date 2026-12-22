@@ -3,7 +3,8 @@
 Fed by call_events, so it shows what really went to Claude, not the meeting
 notes: Josh's words here come through the Convose call, transcribed apart from
 his microphone. Dim: heard, or skipped, or what became of a reply. White: the
-text sent to Claude, word for word. Yellow: what Claude answered.
+text sent to Claude, word for word. Yellow: what Claude said, also where the
+call so far is sent to it again.
 
 Main thread only.
 """
@@ -38,6 +39,10 @@ def entry(event: dict) -> tuple[str, str] | None:
         return "dim", "Claude chose to say nothing"
     if kind == "said":
         return "claude", f"Claude: {text}"
+    if kind == "message":
+        return "claude", f"Message to {event['to']}:\n{text}"
+    if kind == "post":
+        return "claude", f"Message to the group chat:\n{text}"
     if kind == "left out":
         return "dim", f"Left out, they had said more: {text}"
     if kind == "withdrawn":
@@ -47,6 +52,8 @@ def entry(event: dict) -> tuple[str, str] | None:
             return "dim", f"Filler sound: {text[len('[bot] filler: '):]}"
         if "giving the line up" in text:
             return "dim", "Stopped, someone talked over it"
+        if text.startswith("[bot] message not sent"):
+            return "dim", text[len("[bot] "):].capitalize()
         found = re.match(r"\[bot\] line \d+ (too late|replaced)", text)
         if found:
             return "dim", FATES[found[1]]
@@ -90,8 +97,11 @@ class VoiceLog:
         self.write("dim", EMPTY)
 
     def write(self, style: str, text: str) -> None:
-        self.text.textStorage().appendAttributedString_(
-            AppKit.NSAttributedString.alloc().initWithString_attributes_(text + "\n", self.styles[style]))
+        for line in text.split("\n"):
+            own = style == "sent" and line.startswith("ClaudeBot (you): ")
+            self.text.textStorage().appendAttributedString_(
+                AppKit.NSAttributedString.alloc().initWithString_attributes_(
+                    line + "\n", self.styles["claude" if own else style]))
 
     def add(self, event: dict) -> None:
         """Show an event; the view follows only while it's at the bottom."""
