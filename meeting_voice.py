@@ -360,7 +360,8 @@ class Voice:
                             print(f"[voice] speech check failed: {error}", flush=True)
                             chance = None
                         if voice.on_call is not None:
-                            voice.on_call(pcm, chance, speaking_in(query))
+                            # 0 when it was only music behind them
+                            chance = voice.on_call(pcm, chance, speaking_in(query))
                         said = {"withdrawn": voice.withdrawn, "voice": voice.voice_name, "hums": voice.hums}
                         if chance is not None:
                             said["speech"] = round(float(chance), 3)

@@ -401,3 +401,41 @@ def test_claude_is_told_when_a_sound_had_no_words_in_it():
     bot.line_speech = lambda audio: 0.1
     bot.lines.append(Utterance(CALL, 6.0, 7.0, "noise"))
     assert bot.next_utterance() is None and bot.claude.nothings == 2
+
+
+def piece(level):
+    """A quarter second of sound, `level` dB loud."""
+    t = np.arange(4096) / 16000
+    return (10 ** (level / 20) * np.sqrt(2) * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
+
+
+def test_music_quieter_than_the_person_is_not_someone_talking():
+    bot, _, _ = make()
+    josh = frozenset({"Josh"})
+    now = 100.0
+    for _ in range(20):
+        now += 0.256
+        assert bot.feed(piece(-25), now, 0.9, josh) == 0.9
+    assert bot.feed(piece(-32), now + 0.256, 0.9, josh) == 0.9  # a softer word
+    assert bot.feed(piece(-42), now + 0.512, 0.9, josh) == 0.0
+    assert bot.feed(piece(-42), now + 0.768, 0.9, frozenset()) == 0.0  # the indicator flickers
+
+
+def test_a_quiet_person_is_not_taken_for_music():
+    bot, _, _ = make()
+    now = 100.0
+    for name, level in (("Josh", -20), ("Ann", -40)):
+        for _ in range(20):
+            now += 0.256
+            assert bot.feed(piece(level), now, 0.9, frozenset({name})) == 0.9
+    assert bot.feed(piece(-40), now + 0.3, 0.9, frozenset({"Josh", "Ann"})) == 0.9
+
+
+def test_a_line_of_only_quiet_singing_is_left_out():
+    bot, _, _ = make()
+    line = Utterance(CALL, 10.0, 12.0, None)
+    assert not bot.only_quiet(line)
+    bot.quiet_at, bot.speech_at = 11.0, 9.0
+    assert bot.only_quiet(line)
+    bot.speech_at = 10.5  # they said something in it
+    assert not bot.only_quiet(line)

@@ -1534,7 +1534,8 @@ class Dictation:
     def call_audio(self, pcm, speech=None, shown=None):
         bot = self.call_bot
         if bot is not None:
-            bot.feed(pcm, time.time(), speech, shown)
+            return bot.feed(pcm, time.time(), speech, shown)
+        return speech
 
     # Main thread: the dashboard's "ClaudeBot → call" buttons. `audience` is
     # "Team" or "Users"; None takes it out of the call.

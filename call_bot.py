@@ -13,6 +13,8 @@ import re
 import threading
 import time
 
+import numpy as np
+
 import call_events
 import call_log
 
@@ -50,6 +52,13 @@ LINE_SPEECH = 0.25  # seconds
 # the call if it showed anyone this long before it, during it or after it.
 SHOWN_BEFORE = 0.5  # seconds
 SHOWN_AFTER = 1.0
+# Music behind someone talking sounds like speech to the check when it's sung,
+# but it's quieter than they are. Measured 2026-12-23 with lyrics 15 dB or more
+# below four voices: all of them ignored, 97 % or more of the voice kept.
+QUIETER = 12  # dB below how loud they usually are: not them talking
+LEVELS_KEEP = 480  # pieces of about 1/4 s: 2 minutes of what sounds like speech
+LEVELS_NEEDED = 12  # about 3 s of it, before anything is left out
+LEVEL_WINDOW = 512  # samples
 CHAT_MAX = 1000  # characters of one chat message
 ALONE_SHARE = 0.7  # of the speaking shown: surely their line
 
@@ -63,6 +72,37 @@ def speaking_names(text):
     if names == "No one":
         return frozenset()
     return frozenset(n.strip() for n in re.split(r", | and ", names) if n.strip())
+
+
+def loudness(pcm):
+    """dB of the loudest moment in a piece of call audio."""
+    whole = len(pcm) // LEVEL_WINDOW * LEVEL_WINDOW
+    if not whole:
+        return -120.0
+    power = np.mean(np.square(pcm[:whole].reshape(-1, LEVEL_WINDOW)), axis=1).max()
+    return 10 * float(np.log10(power + 1e-12))
+
+
+class Loudness:
+    """How loud each person usually is when they talk, to tell them from the
+    music behind them. Each has their own: a quiet person isn't music."""
+
+    def __init__(self):
+        self.levels = {}  # name -> loudness of the latest pieces that sound like speech
+        self.last = frozenset()  # who the call last showed: it flickers between words
+
+    def usual(self, name):
+        levels = self.levels.get(name, ())
+        return float(np.percentile(levels, 90)) if len(levels) >= LEVELS_NEEDED else None
+
+    def too_quiet(self, pcm, shown):
+        """This piece, which sounds like speech, is far quieter than they talk."""
+        self.last = shown or self.last
+        level = loudness(pcm)
+        if len(shown or ()) == 1:
+            self.levels.setdefault(next(iter(shown)), collections.deque(maxlen=LEVELS_KEEP)).append(level)
+        usual = [self.usual(name) for name in self.last]
+        return bool(usual) and None not in usual and level < min(usual) - QUIETER
 
 
 class CallBot:
@@ -87,6 +127,8 @@ class CallBot:
         self.paused = False  # the tab has stopped mid-line for someone talking
         self.shown = collections.deque(maxlen=SPEAKING_KEEP)  # (time, does the call show anyone speaking)
         self.told_names = False  # the tab says who is speaking with the audio
+        self.loudness = Loudness()
+        self.quiet_at = None  # when it last heard speech too quiet to be theirs
         self.speech_at = None  # when the speech check last heard someone talking
         self.lock = threading.Lock()
         self.stopped = threading.Event()
@@ -110,9 +152,10 @@ class CallBot:
     # The voice server's threads
     def feed(self, pcm, now, speech=None, shown=None):
         """`speech`: how likely this audio is someone talking, or None.
-        `shown`: the names the call shows speaking, or None."""
+        `shown`: the names the call shows speaking, or None.
+        Returns `speech`, 0 when it's only music behind them."""
         if self.stopped.is_set():
-            return
+            return speech
         with self.lock:
             if shown is not None:
                 self.shown.append((now, bool(shown)))
@@ -122,15 +165,28 @@ class CallBot:
                     self.speaking.clear()
                 if not self.speaking or self.speaking[-1][1] != shown:
                     self.speaking.append((now, shown))
+            if speech is not None and speech >= SPEECH_CHANCE and self.loudness.too_quiet(pcm, shown):
+                speech, self.quiet_at = 0.0, now
             cut = self.segmenter.feed(pcm, now)
             if speech is not None:
                 if speech >= SPEECH_CHANCE:
                     self.speech_at = now
                 elif self.speech_ended(now):
                     cut += self.segmenter.flush(now)
-            self.lines.extend(cut)
+            for line in cut:
+                if self.only_quiet(line):
+                    call_events.add("noise", start=line.start, end=line.end, quiet=round(loudness(line.audio), 1))
+                    self.claude.said_nothing()
+                else:
+                    self.lines.append(line)
         if cut:
             self.wake()
+        return speech
+
+    def only_quiet(self, line):
+        """All the speech in it was too quiet to be theirs: a song's words."""
+        return (self.quiet_at is not None and self.quiet_at >= line.start
+                and (self.speech_at is None or self.speech_at < line.start))
 
     # Its own thread: the tab sends nothing while it's alone in the call
     def watch_gap(self):
