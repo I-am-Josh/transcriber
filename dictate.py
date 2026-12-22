@@ -155,21 +155,23 @@ def drop_hesitations(text):
         text = before + after
 
 
+DICTATED_SPEECH = 0.01  # seconds: holding fn is meant, so any speech at all counts
 GUESS_WORDS = 3  # words: what the model makes of a noise is this short
 
 
-def is_guess(text, audio, line_speech):
+def is_guess(text, audio, line_speech, enough=LINE_SPEECH):
     """A word or two with no speech in the audio: made up from a noise
     ("Yeah.", "Mm-hmm."). Anything longer is taken as said, so a whisper the
-    speech check can't hear isn't lost."""
+    speech check can't hear isn't lost. `enough`: seconds of speech to believe it."""
     if not text or len(text.split()) > GUESS_WORDS:
         return False
     try:
-        speech = line_speech(audio)
+        # Made loud first: Silero hears no speech in a word said quietly.
+        speech = line_speech(audio * (0.5 / max(float(np.abs(audio).max()), 1e-6)))
     except Exception as error:
         print(f"[gate] speech check failed: {error}", flush=True)
         return False
-    if speech >= LINE_SPEECH:
+    if speech >= enough:
         return False
     print(f"[gate] left out, only {speech:.2f}s of speech in it: {text!r}", flush=True)
     return True
@@ -1327,7 +1329,9 @@ class Dictation:
             # than the live preview.
             start = time.time()
             text = drop_full_stop(drop_hesitations(fix_words(transcribe(model, audio), fixes)))
-            if is_guess(text, audio, self.line_speech):
+            if not text:
+                print(f"[gate] no words in {len(audio) / SAMPLE_RATE:.2f}s of audio", flush=True)
+            if is_guess(text, audio, self.line_speech, DICTATED_SPEECH):
                 text = ""
             if not text:
                 self.ui(self.overlay.hide)

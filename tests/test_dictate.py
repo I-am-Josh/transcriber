@@ -820,11 +820,22 @@ def test_drop_hesitations():
 
 def test_a_word_made_up_from_a_noise_is_left_out():
     from dictate import is_guess
-    assert is_guess("Yeah.", None, lambda audio: 0.05)
-    assert not is_guess("Yeah.", None, lambda audio: 0.4)  # really said
-    assert not is_guess("", None, lambda audio: 0.0)
-    assert not is_guess("I whispered this whole sentence.", None, lambda audio: 0.0)
-    assert not is_guess("Yeah.", None, lambda audio: 1 / 0)  # better one too many
+    sound = np.full(8000, 0.01, np.float32)
+    assert is_guess("Yeah.", sound, lambda audio: 0.05)
+    assert not is_guess("Yeah.", sound, lambda audio: 0.4)  # really said
+    assert not is_guess("", sound, lambda audio: 0.0)
+    assert not is_guess("I whispered this whole sentence.", sound, lambda audio: 0.0)
+    assert not is_guess("Yeah.", sound, lambda audio: 1 / 0)  # better one too many
+
+
+def test_a_quiet_word_is_kept():
+    from dictate import is_guess
+    quiet = np.full(8000, 0.008, np.float32)  # -42 dBFS, as when "There" was lost
+    assert not is_guess("There", quiet, lambda audio: 0.3 if abs(audio).max() > 0.4 else 0.0)
+    # Holding fn, any speech will do; in meeting notes it takes more.
+    assert not is_guess("There", quiet, lambda audio: 0.03, enough=0.01)
+    assert is_guess("There", quiet, lambda audio: 0.03)
+    assert is_guess("Yeah.", np.zeros(8000, np.float32), lambda audio: 0.0, enough=0.01)
 
 
 def test_cmd_r_restarts_it(monkeypatch):
