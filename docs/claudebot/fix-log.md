@@ -50,6 +50,8 @@ code comments and design docs, not from Josh's or Eapen's own words.
 | F41 | Music still held replies back, and its words were written down as the person's (2026-12-23 01:45) | F37's limit was too wide for singing that swells: 8 dB, not 12. Each line's loudness is now in the events | singing at -12 dB: 5 % passes, 27 % before; not yet in a call | trying |
 | F42 | It answered "how we can improve Claudot", said to someone else by name (2026-12-23 01:57) | Any mention of its name counted as calling it, and it was told to answer now. Now only when it's spoken to, and not within 15 s of another person's name (`to_another`) | unit tests, real model | trying |
 | F43 | A level counted "have uh conversation" as a missing article (2026-12-23) | Parakeet writes "a" as "uh"; the judge is told. The level itself hardly moved: about 60 words of short requests can't show more | real model, 8 callers | trying |
+| F44 | An answer in the chat was read out too, which sounded odd (2026-12-23 02:06) | What's typed is answered in writing only | unit tests | trying |
+| F45 | Two replies one straight after the other (2026-12-23 02:04): the second was made while the first was playing | No look till its own line is done and people had 1.5 s to react; called while speaking, it isn't told to say it's there | unit tests | trying |
 | P01 | It jumped to a new topic mid-debate | "Stay on the current thread" (3eb4527) | `self_check.py prompts` | kept |
 | P02 | It said it couldn't make changes | "How you make changes" (d5f33eb) | `self_check.py prompts` | kept |
 | S01 | Safety: only Josh starts tasks | addressed-and-"Me" check (a528f93) | never removed | keep |

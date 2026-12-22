@@ -18,6 +18,9 @@ class FakeClaude:
         self.answering_chat = False
         self.nothings = 0
 
+    def stopped_speaking(self):
+        self.stops = getattr(self, "stops", 0) + 1
+
     def said_nothing(self):
         self.nothings += 1
 
@@ -362,7 +365,7 @@ def test_what_is_typed_joins_the_same_talk():
     assert voice.posted == []
     bot.claude.answering_chat = True
     bot.say("Hi Jamal!")
-    assert voice.posted == ["Hi Jamal!"] and voice.said == ["Hi everyone.", "Hi Jamal!"]
+    assert voice.posted == ["Hi Jamal!"] and voice.said == ["Hi everyone."]
 
 
 def test_claude_knows_what_was_posted_for_it():
@@ -383,15 +386,11 @@ def test_names_with_the_audio_replace_the_rooms_notes():
     assert bot.who_spoke(101, 103) is None
 
 
-def test_a_typed_question_is_answered_in_writing_while_others_talk():
+def test_a_typed_question_is_answered_in_writing_only():
     bot, voice, _ = make()
     bot.claude.answering_chat = True
     bot.say("Hi Ahmad!")
-    said_to(bot, "We were talking about books.")  # taken back aloud; it's in the chat
-    assert voice.posted == ["Hi Ahmad!"] and voice.withdrawals == 1 and bot.claude.unheard_at == []
-    bot.talking = lambda: True
-    bot.say("A phrasal verb is two words.")
-    assert len(voice.posted) == 2 and voice.said == ["Hi Ahmad!"]
+    assert voice.posted == ["Hi Ahmad!"] and voice.said == [] and bot.waiting is None
 
 
 def test_claude_is_told_when_a_sound_had_no_words_in_it():

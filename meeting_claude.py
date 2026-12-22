@@ -60,6 +60,7 @@ CALLED = re.compile(rf"\b(?:hello|hi|hey),?\s+{_CALLED}\b"
 STILL_THERE = re.compile(r"(?:\W|hello|hi|hey|can you hear me|are you (?:still )?there)+", re.IGNORECASE)
 YOU = re.compile(r"\b(?:you|your|you're|u)\b", re.IGNORECASE)
 TO_ANOTHER = 15  # seconds after someone says a person's name that they're still talking to them
+AFTER_ITS_OWN = 1.5  # seconds after it finishes speaking, for people to react first
 OWED_FOR = 20  # seconds it is told that someone still waits for its answer
 # Enough of a name when typed, slips and all ("Hey clayd").
 CLAUDE = re.compile(r"\b(?:claude|claud|clau?dde|claued|clayde?|claide|clawde?|clade|cloude|cluade|calude)\b", re.IGNORECASE)
@@ -198,7 +199,7 @@ where people meet others through shared interests. Lines under a person's name a
 what they said in the call; lines from "Call" too, when it's unsure who spoke. \
 "Sam (typed)" is the same Sam, typing in the group's chat: it is all one \
 conversation, so a talk begun aloud can go on in the chat and back. Your answer to \
-something typed is put in the chat for you, and spoken too if nobody is talking. Lines from "Room" are not speech: \
+something typed is put in the chat for you, not spoken. Lines from "Room" are not speech: \
 they say who is in the call, who joined or left, who is speaking and what \
 people are interested in (from their public profiles). Use them to tell who is \
 talking; never read them out. Nobody said those interests in the call, so never \
@@ -953,7 +954,8 @@ class CallClaude(MeetingClaude):
         if self.broke_silence or any(not only_filler(l.text) for l in lines):
             self.nudged = self.broke_silence = False
         for line in lines:
-            if self.called(line):
+            # Called while it was speaking, they know it's there: no "Yes, I'm here".
+            if self.called(line) and (line.speaker == CHAT or line.start >= self.quiet_from):
                 self.owed_from, self.owed_in_chat = line.end, line.speaker == CHAT
             if line.speaker != CHAT:
                 self.lately.append((line.end, line.name, line.text))
@@ -994,6 +996,16 @@ class CallClaude(MeetingClaude):
         self.quiet_from = self.last_said + seconds
         self.broke_silence = self.nudged
 
+    def stopped_speaking(self):
+        """Its line was cut short, so it's no longer speaking."""
+        self.quiet_from = min(self.quiet_from, self.clock())
+
+    def still_speaking(self) -> bool:
+        """Speaking, or only just done: a reply to what was said over it would
+        play straight after its line. What's typed is answered in the chat."""
+        return (self.clock() < self.quiet_from + AFTER_ITS_OWN
+                and all(l.start < self.quiet_from and l.speaker != CHAT for l in self.new))
+
     def unheard(self, at: float):
         """Its latest reply was withdrawn before anyone heard it, for a line
         begun at `at`: that line is still to be answered, with what came before."""
@@ -1012,6 +1024,8 @@ class CallClaude(MeetingClaude):
         "Why do you think that is?") and a second reply to it is the same
         answer again. It goes along with the next look."""
         self.lull = False
+        if self.still_speaking():
+            return False
         if self.audience() == "Users" and self.people and self.last_heard and not self.talking():
             quiet = self.clock() - max(self.last_heard, self.speech_at(), self.last_asked or 0.0, self.quiet_from)
             if quiet >= QUESTION_WAIT and self.new and self.new[-1].text.rstrip().endswith("?"):

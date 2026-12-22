@@ -225,7 +225,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-22: ClaudeBot reads the group's chat (tab `setChat` → `/chat` →
   `CallBot.hear_chat`). What someone types is a line of theirs in the same
   talk, "Sam (typed)"; there plain "Claude" is name enough. The answer to
-  something typed is spoken and posted. It is also told what corrections and
+  something typed is only posted, never spoken. It is also told what corrections and
   levels were posted, so people can ask about them. Private chats aren't read.
 - 2026-12-22 22:27 call: "Go on, I'm listening" talked over someone, so a
   half-finished line now gets silence, and a question only once they stop. With

@@ -1071,3 +1071,39 @@ def test_what_follows_someone_elses_name_is_for_them():
     assert not call.called(line)
     clock.now += mc.TO_ANOTHER + 5
     assert call.called(said(clock, "do you have some ideas ClaudeBot"))
+
+
+def test_no_second_reply_straight_after_its_own_line():
+    # 2026-12-23 02:04: "Claude, please." over its line got "Yes, I'm here." right after it.
+    call, clock = people_call()
+    call.played(11.0)
+    clock.now += 3
+    call.hear([said(clock, "Claude, please.")])
+    assert not call.is_due() and not call.owes()
+    clock.now += 8.5  # done half a second ago
+    assert not call.is_due()
+    clock.now += 1.5
+    assert call.is_due()
+
+
+def test_an_answer_to_its_line_is_not_held_up():
+    call, clock = people_call()
+    call.played(4.0)
+    clock.now += 5.2
+    call.hear([said(clock, "I like jazz the most.")])
+    assert call.is_due()
+
+
+def test_what_is_typed_or_said_after_it_was_cut_off_is_not_held_up():
+    call, clock = people_call()
+    call.played(11.0)
+    clock.now += 3
+    call.hear([Line(mc.CHAT, clock(), clock(), "Hey ClaudeBot, are you there?", "Ann (typed)")])
+    assert call.is_due() and call.owes()
+    call, clock = people_call()
+    call.played(11.0)
+    clock.now += 3
+    call.stopped_speaking()
+    clock.now += 1.2
+    call.hear([said(clock, "ClaudeBot, wait, what about films?")])
+    assert call.is_due() and call.owes()

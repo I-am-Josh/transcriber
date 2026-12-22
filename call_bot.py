@@ -123,7 +123,6 @@ class CallBot:
         self.segmenter = Segmenter(CALL)
         self.lines = collections.deque()  # Utterances cut, not yet transcribed
         self.spoken = collections.deque(maxlen=3)  # its last lines played: [words, from, until]
-        self.in_chat = False  # that reply is in the chat already
         self.waiting = None  # its latest reply, while the tab hasn't started playing it
         self.paused = False  # the tab has stopped mid-line for someone talking
         self.shown = collections.deque(maxlen=SPEAKING_KEEP)  # (time, does the call show anyone speaking)
@@ -335,7 +334,9 @@ class CallBot:
         with self.lock:
             waiting, self.waiting = self.waiting, None
             paused, self.paused = self.paused, False
-        if waiting is not None and not self.in_chat:
+        if paused:
+            self.claude.stopped_speaking()
+        if waiting is not None:
             self.claude.unheard(at)
         if waiting is not None or paused:
             self.voice.withdraw()
@@ -354,12 +355,11 @@ class CallBot:
     # The call ClaudeBot's thread
     def say(self, text):
         call_log.write("call", f"{CALL_BOT} (ready)", text, self.clock())
-        if self.claude.answering_chat:  # who typed may not be listening
+        if self.claude.answering_chat:  # who typed is answered in writing, not aloud
             self.voice.post(text)
-            if self.talking():
-                return  # they have it in writing; no need to talk over the others
+            return
         with self.lock:
-            self.waiting, self.in_chat = text, self.claude.answering_chat
+            self.waiting = text
         self.voice.say(text)
 
     # The voice server's threads: the tab has started playing one of its lines.
@@ -389,6 +389,7 @@ class CallBot:
         with self.lock:
             self.paused = what == "paused"
         if what == "cut off":
+            self.claude.stopped_speaking()
             with self.lock:
                 if self.spoken:
                     self.spoken[-1][2] = min(self.spoken[-1][2], now)
