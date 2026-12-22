@@ -84,6 +84,8 @@ unfinished. None of that is a mistake.
 - A machine wrote it down. It mishears words and cuts lines at pauses, so an odd word \
 in otherwise natural speech is its fault, not theirs. A learner's mistakes show a \
 pattern: missing articles, wrong tenses or verb forms, wrong word order.
+- It writes "a" as "uh", since they sound the same: "have uh conversation" is "have a \
+conversation", no missing article.
 - Judge what they can do, by their best stretches. One odd phrase among natural ones \
 proves nothing: natives say things no textbook would ("suggest us a topic"), and it \
 may be misheard.
