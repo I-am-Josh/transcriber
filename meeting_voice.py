@@ -132,6 +132,28 @@ class SpeechDetector:
             return max(chances) if chances else None
 
 
+class LineSpeech:
+    """Seconds of speech in a line cut from the call, from Silero VAD. Lines
+    are cut by loudness, and Parakeet makes words of any noise: a thud, a
+    breath or a hum came out as "Mm-hmm.", "Mm." or "Yeah.", as sure of itself
+    as with real ones."""
+
+    def __init__(self):
+        self.model = None
+
+    def __call__(self, audio: np.ndarray) -> float:
+        import torch
+        if self.model is None:
+            from silero_vad import load_silero_vad
+            torch.set_num_threads(1)
+            self.model = load_silero_vad()
+        size = SpeechDetector.WINDOW
+        self.model.reset_states()
+        chances = [self.model(torch.from_numpy(audio[i:i + size]), RATE).item()
+                   for i in range(0, len(audio) - size + 1, size)]
+        return sum(chance >= 0.5 for chance in chances) * size / RATE
+
+
 class Voice:
     def __init__(self, synthesize=None, clock=time.time, settings=SETTINGS):
         self.synthesize = synthesize if synthesize is not None else Kokoro()

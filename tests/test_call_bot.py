@@ -50,7 +50,7 @@ def make(audience="Users", on_said=None, on_heard=None):
     woken = []
     voice = FakeVoice()
     bot = CallBot(audience, voice, wake=lambda: woken.append(1), claude=FakeClaude, on_said=on_said,
-                  on_heard=on_heard)
+                  on_heard=on_heard, line_speech=lambda audio: 1.0)
     return bot, voice, woken
 
 
@@ -253,3 +253,21 @@ def test_a_reply_being_heard_is_withdrawn_only_once_it_has_paused_for_them():
     bot.gave_way("paused")
     said_to(bot, "Can you stop there please?", 5e9)
     assert voice.withdrawals == 1 and bot.claude.unheard_at == []
+
+
+def test_a_noise_is_not_transcribed():
+    # 2026-12-22: Josh said nothing for a minute and "said" thirteen things.
+    bot, _, _ = make()
+    noise, word = Utterance(CALL, 1.0, 2.0, "noise"), Utterance(CALL, 3.0, 4.0, "word")
+    bot.line_speech = {"noise": 0.1, "word": 0.4}.get
+    bot.lines.extend([noise, word, noise])
+    assert bot.next_utterance() is word
+    assert bot.next_utterance() is None and not bot.has_work()
+
+
+def test_a_line_still_goes_through_when_the_speech_check_fails():
+    bot, _, _ = make()
+    bot.line_speech = lambda audio: 1 / 0
+    line = Utterance(CALL, 1.0, 2.0, None)
+    bot.lines.append(line)
+    assert bot.next_utterance() is line

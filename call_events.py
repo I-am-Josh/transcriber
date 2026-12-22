@@ -181,6 +181,9 @@ def report(events: list[dict]) -> str:
     if waits:
         out.append(f"{len(waits)} replies. Wait before a reply: middle {waits[len(waits) // 2]:.1f}s, "
                    f"longest {waits[-1]:.1f}s")
+    noises = sum(e["kind"] == "noise" for e in events)
+    if noises:
+        out.append(f"{noises} noises ignored")
     out += ["", f"PROBLEMS ({len(found)})", *(f"[{clock(at)}] {text}" for at, text in found), "", "AS IT WAS HEARD"]
     talk = []
     for e in events:

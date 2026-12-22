@@ -47,6 +47,7 @@ TIMEOUT = 240  # a look that takes longer is too late to help
 NOTHING = "PASS"
 # The tab's room note naming who's in the call (convose-web src/bot/roomContext.js).
 PEOPLE = re.compile(r"People in this call with you right now: ([^.]*)\.")
+SPEAKING_NOTE = re.compile(r"[^.]+ (?:is|are) speaking right now\.")
 LISTENING = "Go on."  # to a half-finished line put to it (Kokoro's "Mm-hmm" sounds robotic)
 # A reply is dropped when it is this many seconds behind what it answers AND
 # at least NEWS_WORDS words that aren't FILLER have been said since. Noise, a
@@ -824,6 +825,8 @@ class CallClaude(MeetingClaude):
         if people:
             names = [n for n in re.split(r",\s*|\s+and\s+", people.group(1).strip().rstrip(".")) if n]
             self.alone_with = len(names) == 1
+        elif self.alone_with and SPEAKING_NOTE.fullmatch(text):
+            return  # no news one-to-one, and the call says it for any noise
         super().hear_room(text, at)
 
     def sending(self, batch, transcript):

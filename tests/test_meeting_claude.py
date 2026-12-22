@@ -787,3 +787,13 @@ def test_a_question_that_took_back_a_waiting_reply_is_answered():
     call.step()
     assert said == ["Sorry.", "I am good at chess."]
     assert "never heard" in calls[-1][1]
+
+
+def test_one_to_one_it_is_not_told_who_is_speaking():
+    call = mc.CallClaude(say=lambda text: None, claude="claude", run=fake_claude([], []), clock=Clock())
+    call.hear_room("People in this call with you right now: Josh.")
+    call.hear_room("Josh is speaking right now.")
+    assert len(call.room) == 1
+    call.hear_room("People in this call with you right now: Josh and Sarah.")
+    call.hear_room("Josh is speaking right now.")
+    assert len(call.room) == 3

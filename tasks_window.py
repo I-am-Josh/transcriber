@@ -477,6 +477,8 @@ class TasksWindow:
 
     def set_call(self, audience: str | None) -> None:
         self.call = audience
+        if audience is not None and self.log_pane.isHidden():
+            self.show_pane(self.log_pane, True)  # it stays when ClaudeBot leaves, to read back
         self.build_bar()
 
     def show_pane(self, pane, shown: bool) -> None:

@@ -18,6 +18,7 @@ import call_log
 
 from meeting import CALL, CALL_BOT, Line
 from meeting_claude import CallClaude, only_filler
+from meeting_voice import LineSpeech
 from speech import Segmenter
 
 CALL_GAP = 2  # seconds without call audio that end its line (the tab sends none when alone)
@@ -39,6 +40,10 @@ SPEAKING_SLACK = 0.5  # seconds: the call shows someone speaking a little late
 # (Silero) ends it instead, once nobody has been talking for this long.
 SPEECH_CHANCE = 0.5
 SPEECH_PAUSE = 0.8  # seconds
+# A line with less speech in it than this is a noise and isn't transcribed.
+# Measured 2026-12-22: "Yeah.", "No." and the like in six voices, down to
+# -40 dBFS, had 0.32 s or more; taps, breaths, thuds and hums 0.22 s at most.
+LINE_SPEECH = 0.25  # seconds
 
 
 def speaking_names(text):
@@ -54,7 +59,7 @@ def speaking_names(text):
 
 class CallBot:
     def __init__(self, audience, voice, wake, claude=CallClaude, on_said=None, on_heard=None,
-                 clock=time.time):
+                 clock=time.time, line_speech=None):
         """`wake()` tells the worker a line is waiting; `on_said(line)` gets
         each line it says and `on_heard(line)` each it hears, a Them line
         named by who was speaking (for the meeting notes, when they're running)."""
@@ -65,6 +70,7 @@ class CallBot:
         self.on_heard = on_heard or (lambda line: None)
         self.speaking = collections.deque(maxlen=SPEAKING_KEEP)  # (time, names) as they change
         self.clock = clock
+        self.line_speech = line_speech or LineSpeech()  # audio -> seconds of speech in it
         self.segmenter = Segmenter(CALL)
         self.lines = collections.deque()  # Utterances cut, not yet transcribed
         self.speaking_until = 0.0  # when the line it's playing ends
@@ -159,8 +165,20 @@ class CallBot:
             return bool(self.lines)
 
     def next_utterance(self):
-        with self.lock:
-            return self.lines.popleft() if self.lines else None
+        """The next line someone really said; noises are left out."""
+        while True:
+            with self.lock:
+                if not self.lines:
+                    return None
+                line = self.lines.popleft()
+            try:
+                speech = self.line_speech(line.audio)
+            except Exception as error:  # better a made-up "Yeah." than deaf
+                print(f"[call] speech check failed: {error}", flush=True)
+                return line
+            if speech >= LINE_SPEECH:
+                return line
+            call_events.add("noise", start=line.start, end=line.end, speech=round(speech, 2))
 
     def write_down(self, utterance, text):
         if utterance is not None and text and self.own_voice(utterance, text):

@@ -54,7 +54,7 @@ def test_the_dashboards_button_shows_and_hides_it_beside_the_notes():
         return view.frame().size.width
 
     assert window.log_pane.isHidden()
-    window.toggle_log()
+    window.set_call("Team")  # opens by itself as ClaudeBot joins
     assert not window.log_pane.isHidden() and abs(width(window.log_pane) - 500) < 5
     window.set_meeting(True)
     assert abs(width(window.log_pane) - 500) < 5 and abs(width(window.notes_pane) - 500) < 5
