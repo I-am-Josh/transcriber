@@ -951,3 +951,38 @@ def test_someone_with_few_interests_is_told_once_in_a_silence():
         call.hear([Line(CALL, clock(), clock() + 1, "I like it.", "Ben")])
     assert silence() and silence()  # said something else the first time
     assert not silence()
+
+
+@pytest.mark.parametrize("text", ["Hello, Cloud, not CloudBot.", "Hello. Hello, Claude. Can you hear me?",
+                                  "So Claude, what does Josh need to improve?", "Claude?", "Hey cloud"])
+def test_users_can_call_it_plain_claude(text):
+    call, clock = group_call()
+    assert call.called(said(clock, text))
+
+
+@pytest.mark.parametrize("text", ["I use Claude, and it's good.", "Cloud computing is my major.", "Is Claude any good?",
+                                  "Hello, Josh.", "Hello?"])
+def test_but_not_when_they_only_mention_claude(text):
+    call, clock = group_call()
+    assert not call.called(said(clock, text))
+    call, clock = group_call("Team")
+    assert not call.called(said(clock, "Claude, not the bot."))
+
+
+def test_who_called_it_is_owed_an_answer_until_it_gives_one():
+    # 2026-12-22 23:55: "Hello, Cloud", "Hello?", 21 s and three looks before a word.
+    call, clock = group_call()
+    sent = []
+    call.run = fake_claude(["PASS", "PASS", '{"say": "Yes, I\'m here!"}', "PASS"], [])
+    call.sending = lambda batch, transcript: sent.append("still waiting: answer now" in transcript)
+    call.hear([said(clock, "Hello, Cloud.")])
+    call.step()
+    clock.now += 4
+    call.hear([said(clock, "Hello?")])
+    call.step()
+    clock.now += mc.QUESTION_WAIT  # and asked again soon if it still says nothing
+    call.step()
+    clock.now += 1
+    call.hear([said(clock, "So where are you from, Josh?")])
+    call.step()
+    assert sent == [True, True, True, False]

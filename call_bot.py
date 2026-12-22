@@ -240,13 +240,14 @@ class CallBot:
             call_log.write("call", f"{utterance.speaker} ({name})" if name else utterance.speaker,
                            text, utterance.start)
             call_events.add("heard", start=utterance.start, end=utterance.end, text=text, name=name)
-            if NAME.search(text):
-                self.voice.hum()
             surely = self.who_spoke(utterance.start, utterance.end, share=ALONE_SHARE)
+            line = Line(utterance.speaker, utterance.start, utterance.end, text, surely)
+            if self.claude.called(line):
+                self.voice.hum()
             self.corrector.hear(surely, text, utterance.end - utterance.start)
             if not only_filler(text):
                 self.withdraw(utterance.start)
-            self.claude.hear([Line(utterance.speaker, utterance.start, utterance.end, text, surely)])
+            self.claude.hear([line])
             self.on_heard(Line("Them", utterance.start, utterance.end, text, name))
 
     def background(self, utterance, text):

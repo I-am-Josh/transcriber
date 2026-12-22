@@ -1,11 +1,15 @@
 import numpy as np
 
 from call_bot import CALL_GAP, CallBot, speaking_names
+from meeting_claude import NAME
 from meeting import CALL, CALL_BOT, Line
 from speech import SAMPLE_RATE, Utterance
 
 
 class FakeClaude:
+    def called(self, line):
+        return NAME.search(line.text) is not None
+
     def __init__(self, say, audience, talking=lambda: False, speech_at=lambda: 0.0):
         self.say, self.audience, self.talking, self.speech_at = say, audience, talking, speech_at
         self.heard, self.room = [], []

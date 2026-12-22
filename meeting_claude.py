@@ -50,6 +50,15 @@ NOTHING = "PASS"
 PEOPLE = re.compile(r"People in this call with you right now: ([^.]*)\.")
 # ...and its notes on who came and went since.
 CAME_OR_WENT = re.compile(r"(?:^|\. )([^.]*?) (joined|left) the call(?=\.)")
+# With Convose users, plain "Claude" aloud too, where a name is called: "Hello, Cloud",
+# "So Claude, what...". Not "I use Claude" or "cloud computing".
+_CALLED = r"(?:claude|claud|clawed|clawd|clod|cloud)"
+_BEFORE = r"(?:hello|hi|hey|yo|so|okay|ok|well|yes|yeah|no|sorry|thanks)"
+CALLED = re.compile(rf"\b(?:hello|hi|hey),?\s+{_CALLED}\b"
+                    rf"|(?:^|[.?!]\s+)(?:{_BEFORE}[,\s]+)*{_CALLED}\s*(?:[,.?!]|$)", re.IGNORECASE)
+# "Hello?" and the like, soon after it was called or spoke.
+STILL_THERE = re.compile(r"(?:\W|hello|hi|hey|can you hear me|are you (?:still )?there)+", re.IGNORECASE)
+OWED_FOR = 20  # seconds it is told that someone still waits for its answer
 CLAUDE = re.compile(r"\bclaude\b", re.IGNORECASE)  # enough of a name when typed
 ALONE = "You are the only one in this call right now."
 # With Convose users, it is also asked to speak up when a question to the room
@@ -832,6 +841,7 @@ class CallClaude(MeetingClaude):
         self.broke_silence = False  # and it did
         self.nudged = False  # it was asked to speak up in this silence already
         self.lull = False  # the look about to start is for a silence
+        self.owed_from = None  # when someone last spoke to it, until it answers
         self.answering_chat = False  # the look in progress is for something typed
         self.recent = collections.deque(maxlen=FRESH_KEEP)  # the call's latest lines, its own included
 
@@ -852,12 +862,25 @@ class CallClaude(MeetingClaude):
         stream, so there's no telling who is answering). A bare "okay, great"
         or "yeah" after it spoke isn't one: answering that made it reply twice
         in a row ("Great, so..."). Such lines go along with the next look."""
-        if talks_to_claudebot(line) or line.speaker == CHAT and CLAUDE.search(line.text):
+        if self.called(line):
             return True
         if self.alone_with and not only_filler(line.text):
             return True  # just the two of them: it's a conversation
         return (last_said is not None and 0 <= line.start - last_said <= FOLLOW_UP
                 and not only_filler(line.text))
+
+    def called(self, line: Line) -> bool:
+        """Said to it, no doubt: by name, or "Hello?" after that."""
+        if talks_to_claudebot(line) or line.speaker == CHAT and CLAUDE.search(line.text):
+            return True
+        if self.audience() != "Users" or line.speaker == CHAT:
+            return False
+        latest = max(self.owed_from or 0.0, self.last_said or 0.0)
+        return (CALLED.search(line.text) is not None
+                or STILL_THERE.fullmatch(line.text) is not None and line.start - latest <= FOLLOW_UP)
+
+    def owes(self) -> bool:
+        return self.owed_from is not None and self.clock() - self.owed_from <= OWED_FOR
 
     def command(self, audience: str) -> list[str]:
         return call_command(self.claude, self.session, audience)
@@ -899,6 +922,9 @@ class CallClaude(MeetingClaude):
         # A bare "yeah" counts when it answers what it said in the silence.
         if self.broke_silence or any(not only_filler(l.text) for l in lines):
             self.nudged = self.broke_silence = False
+        for line in lines:
+            if self.called(line):
+                self.owed_from = line.end
         self.lines_from.update(l.name.removesuffix(" (typed)") for l in lines if l.name)
         super().hear(lines)
 
@@ -927,6 +953,8 @@ class CallClaude(MeetingClaude):
             self.dropped = True
 
     def lull_wait(self):
+        if self.owes():
+            return QUESTION_WAIT
         return LULL_ALONE if self.alone_with else LULL
 
     def is_due(self) -> bool:
@@ -943,7 +971,7 @@ class CallClaude(MeetingClaude):
                 self.lull = self.nudged = True
                 return True
         if self.last_said is not None and not any(
-                l.start >= self.last_said or talks_to_claudebot(l) for l in self.new):
+                l.start >= self.last_said or self.called(l) for l in self.new):
             return False
         return super().is_due()
 
@@ -982,11 +1010,18 @@ class CallClaude(MeetingClaude):
             room = [*room, Line(ROOM, now, now, f"Nobody has said anything for {self.lull_wait()} seconds. "
                                 "They have stopped, so speak now. If the last thing said was "
                                 "unclear or unfinished, ask them what they meant." + self.interests_tip())]
+        if self.owes():
+            now = self.clock()
+            room = [*room, Line(ROOM, now, now, "Someone spoke to you and is still waiting: answer now, even if "
+                                f"only with \"Yes, I'm here.\" Reply {NOTHING} only if their latest line "
+                                "clearly stops mid-sentence.")]
         self.answering_chat = bool(batch) and max(batch, key=lambda l: l.start).speaker == CHAT
         self.looks += 1
         self.recent.extend(format_line(l) for l in sorted(batch, key=lambda l: l.start))
         started = self.asked_at = self.clock()
         look = super().ask(batch, False, room)
+        if look and look.say and not self.withheld:
+            self.owed_from = None
         if look and look.say and "interests" in look.say:  # told: once each
             self.few = {name: count for name, count in self.few.items() if name not in look.say}
         # Every look in the call log, so a silence or a reply can be traced.
