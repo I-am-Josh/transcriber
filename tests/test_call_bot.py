@@ -359,9 +359,9 @@ def test_what_is_typed_joins_the_same_talk():
 
 def test_claude_knows_what_was_posted_for_it():
     bot, voice, _ = make()
-    bot.post("A2 mistake (Jamal)\n❌ he go\n✅ he goes")
-    assert voice.posted == ["A2 mistake (Jamal)\n❌ he go\n✅ he goes"]
-    assert bot.claude.room[0][1] == "You posted in the group's chat: A2 mistake (Jamal) ❌ he go ✅ he goes"
+    bot.post("Jamal:\n❌ he go\n✅ he goes")
+    assert voice.posted == ["Jamal:\n❌ he go\n✅ he goes"]
+    assert bot.claude.room[0][1] == "You posted in the group's chat: Jamal: ❌ he go ✅ he goes"
 
 
 def test_names_with_the_audio_replace_the_rooms_notes():

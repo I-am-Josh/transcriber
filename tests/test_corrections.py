@@ -18,7 +18,7 @@ def make(answer, level="B2"):
     return corrector, posted, asked
 
 
-MISTAKE = {"name": "Josh", "level": "A2", "mistake": "I didn't went there", "correction": "I didn't go there"}
+MISTAKE = {"name": "Josh", "native": False, "mistake": "I didn't went there", "correction": "I didn't go there"}
 
 
 def test_everyone_is_corrected_in_the_group_chat():
@@ -28,8 +28,8 @@ def test_everyone_is_corrected_in_the_group_chat():
     corrector.check()
     corrector.check()  # nothing new
     assert asked == [("mistakes", "Josh: I didn't went there yesterday.\nSomeone: I didn't went there either.")]
-    assert posted == ["A2 mistake (Josh)\n❌ I didn't went there\n✅ I didn't go there",
-                      "A2 mistake\n❌ I didn't went there\n✅ I didn't go there"]
+    assert posted == ["Josh:\n❌ I didn't went there\n✅ I didn't go there",
+                      "❌ I didn't went there\n✅ I didn't go there"]
 
 
 def test_someone_who_says_stop_gets_no_more():
@@ -79,3 +79,29 @@ def test_the_level_is_the_average_of_what_was_judged():
 def test_the_speed_they_speak_at_is_judged_too():
     said = [("I kind of love juggling, honestly.", 2.0), ("Do you?", 1.0)]
     assert corrections.level_input(said).startswith("Speed: 160 words a minute. Words per line: 4.\n\nI kind")
+
+
+def test_what_a_native_speaker_could_say_is_no_mistake():
+    for native in (True, None):
+        assert corrections.found(json.dumps([{**MISTAKE, "native": native}]), {"Josh"}) == []
+
+
+def test_who_could_be_a_native_speaker_is_c2():
+    marks = dict.fromkeys(corrections.ASPECTS, "B2")
+    assert corrections.level_in(json.dumps({"native": "yes", **marks})) == "C2"
+    assert corrections.level_in(json.dumps({"native": "no", **marks})) == "B2"
+
+
+def test_a_level_that_failed_is_tried_again():
+    corrector, posted, _ = make([])
+    run = corrector.run
+    corrector.run = lambda *args, **kwargs: 1 / 0
+    corrector.hear("Josh", "word " * corrections.LEVEL_WORDS, 30.0)
+    try:
+        corrector.check()
+    except ZeroDivisionError:
+        pass
+    corrector.run = run
+    corrector.check()
+    corrector.check()
+    assert len(posted) == 1 and "around B2" in posted[0]

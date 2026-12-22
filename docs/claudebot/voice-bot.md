@@ -232,3 +232,6 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-22 23:20 call: levels are judged on the CEFR's five aspects of speech,
   averaged, as in arXiv 2507.10200. Weak spots: accent isn't heard, only words
   and speed; lines wrongly given to someone count for them. See F29 and F30.
+- 2026-12-22 23:28 call: someone with 3 interests or fewer on their profile,
+  heard from 3 times, is told once in a silence why to add more (Josh's idea).
+  Corrections show the name, the mistake and the correction, without a level.
