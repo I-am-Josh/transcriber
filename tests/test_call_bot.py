@@ -322,3 +322,13 @@ def test_corrections_go_only_to_who_surely_said_it():
     assert bot.who_spoke(102, 108, share=0.8) == "Josh"
     assert bot.who_spoke(112, 118, share=0.8) is None
     assert bot.who_spoke(112, 118) in ("Ann", "Josh")
+
+
+def test_claude_is_told_who_surely_said_a_line():
+    # 2026-12-22 21:43: it didn't know the line it hadn't understood was Jamal's.
+    bot, _, _ = make()
+    bot.hear_room("Jamal is speaking right now.", 100.0)
+    bot.hear_room("Ann and Jamal are speaking right now.", 110.0)
+    bot.write_down(Utterance(CALL, 102.0, 105.0, None), "We are preparing some of Samsung.")
+    bot.write_down(Utterance(CALL, 112.0, 115.0, None), "Oh really?")
+    assert [(l.speaker, l.name) for l in bot.claude.heard] == [(CALL, "Jamal"), (CALL, None)]

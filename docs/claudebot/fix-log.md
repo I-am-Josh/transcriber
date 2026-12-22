@@ -27,6 +27,8 @@ code comments and design docs, not from Josh's or Eapen's own words.
 | F18 | "It took too long… I didn't know if it heard me" (2026-12-22 21:07): "Lord Bot" wasn't its name, so the question waited 7 s for the 45 s look | `NAME` takes "…, <word> bot?"; a question unanswered for 2 s starts a look (`QUESTION_WAIT`); its name gets a hum at once (`Voice.hum`, convose-web `takeHum`) | unit tests; not yet in a call | trying |
 | F19 | "A little bit too silent" with users, but should let people talk to each other | One look per 8 s silence (`LULL`), Users only; `USERS_PROMPT`: same thread first, then a new topic | Haiku: 8 of 8 silences revived on topic, 4 of 4 PASS while people talked | trying |
 | F20 | "…will read it. Sarah, want to…" ran together | 0.75 s gap before it turns to someone (`TURN_GAP`), was 0.38 s | measured in the audio | kept |
+| F21 | "I don't see any English corrections" (2026-12-22 21:41): the prompt was too wary, lines with an unsure speaker were left out | `corrections.PROMPT` no longer lets small mistakes pass; unsure lines count, without a name; all go in the group's chat | same call's lines: 7 corrections, was 0 | trying |
+| F22 | Jamal's unclear line was passed over, then a new topic (2026-12-22 21:43) | Claude is told who said each line; it asks to repeat what made no sense (`CALL_PROMPT`, the `LULL` note) | Haiku: 5 of 6 asked Jamal, 3 of 3 PASS while people talked | trying |
 | P01 | It jumped to a new topic mid-debate | "Stay on the current thread" (3eb4527) | `self_check.py prompts` | kept |
 | P02 | It said it couldn't make changes | "How you make changes" (d5f33eb) | `self_check.py prompts` | kept |
 | S01 | Safety: only Josh starts tasks | addressed-and-"Me" check (a528f93) | never removed | keep |

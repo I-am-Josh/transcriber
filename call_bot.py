@@ -50,7 +50,7 @@ LINE_SPEECH = 0.25  # seconds
 # the call if it showed anyone this long before it, during it or after it.
 SHOWN_BEFORE = 0.5  # seconds
 SHOWN_AFTER = 1.0
-ALONE_SHARE = 0.8  # of the speaking shown: surely their line, so a correction goes to the right person
+ALONE_SHARE = 0.8  # of the speaking shown: surely their line
 
 
 def speaking_names(text):
@@ -89,7 +89,7 @@ class CallBot:
         self.stopped = threading.Event()
         self.claude = claude(say=self.say, audience=lambda: self.audience,
                              talking=self.talking)
-        self.corrector = Corrector(voice.message, voice.post)
+        self.corrector = Corrector(voice.post)
 
     def start(self):
         call_events.start()
@@ -216,10 +216,11 @@ class CallBot:
             call_events.add("heard", start=utterance.start, end=utterance.end, text=text, name=name)
             if NAME.search(text):
                 self.voice.hum()
-            self.corrector.hear(self.who_spoke(utterance.start, utterance.end, share=ALONE_SHARE), text)
+            surely = self.who_spoke(utterance.start, utterance.end, share=ALONE_SHARE)
+            self.corrector.hear(surely, text)
             if not only_filler(text):
                 self.withdraw(utterance.start)
-            self.claude.hear([Line(utterance.speaker, utterance.start, utterance.end, text)])
+            self.claude.hear([Line(utterance.speaker, utterance.start, utterance.end, text, surely)])
             self.on_heard(Line("Them", utterance.start, utterance.end, text, name))
 
     def background(self, utterance, text):

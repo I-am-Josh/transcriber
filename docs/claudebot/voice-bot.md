@@ -216,3 +216,6 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   refuses them from guests (`signup_required`), so the bot must be signed up.
   Known weak spots: misheard words can look like mistakes, and levels come out
   a bit low (the transcript loses fluency).
+- 2026-12-22, later: corrections go in the group's chat, with the speaker's
+  name when it's sure, not in private messages (Josh: so everyone sees them,
+  "for now"). `Voice.message` and the tab's side of it are kept for that.

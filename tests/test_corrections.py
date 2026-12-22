@@ -6,7 +6,7 @@ from corrections import Corrector
 
 
 def make(answer, level="B2"):
-    sent, posted, asked = [], [], []
+    posted, asked = [], []
 
     def run(args, input, **kwargs):
         judging = corrections.LEVEL_PROMPT in args
@@ -14,36 +14,35 @@ def make(answer, level="B2"):
         return subprocess.CompletedProcess(
             args, 0, json.dumps({"result": level if judging else json.dumps(answer)}), "")
 
-    corrector = Corrector(lambda name, text: sent.append((name, text)), posted.append, run=run, claude="claude")
-    return corrector, sent, posted, asked
+    corrector = Corrector(posted.append, run=run, claude="claude")
+    return corrector, posted, asked
 
 
 MISTAKE = {"name": "Josh", "level": "A2", "mistake": "I didn't went there", "correction": "I didn't go there"}
 
 
-def test_everyone_is_corrected_privately():
-    corrector, sent, posted, asked = make([MISTAKE, {**MISTAKE, "name": "Sarah"}])
+def test_everyone_is_corrected_in_the_group_chat():
+    corrector, posted, asked = make([MISTAKE, {**MISTAKE, "name": "Someone"}])
     corrector.hear("Josh", "I didn't went there yesterday.")
-    corrector.hear("Sarah", "I didn't went there also.")
-    corrector.hear(None, "I didn't went there either.")  # unsure who said it
+    corrector.hear(None, "I didn't went there either.")  # unsure who said it: no name
     corrector.check()
     corrector.check()  # nothing new
-    assert asked == [("mistakes", "Josh: I didn't went there yesterday.\nSarah: I didn't went there also.")]
-    assert sent == [(name, "A2 mistake\n❌ I didn't went there\n✅ I didn't go there") for name in ("Josh", "Sarah")]
-    assert posted == []
+    assert asked == [("mistakes", "Josh: I didn't went there yesterday.\nSomeone: I didn't went there either.")]
+    assert posted == ["A2 mistake (Josh)\n❌ I didn't went there\n✅ I didn't go there",
+                      "A2 mistake\n❌ I didn't went there\n✅ I didn't go there"]
 
 
 def test_someone_who_says_stop_gets_no_more():
-    corrector, sent, posted, asked = make([MISTAKE])
+    corrector, posted, asked = make([MISTAKE])
     corrector.hear("Josh", "I didn't went there yesterday.")
     corrector.hear("Josh", "Please stop correcting me now.")
     corrector.hear("Josh", "I didn't went there yesterday. " * 100)
     corrector.check()
-    assert asked == [] and sent == [] and posted == []
+    assert asked == [] and posted == []
 
 
 def test_a_level_is_posted_once_when_enough_was_heard():
-    corrector, sent, posted, asked = make([])
+    corrector, posted, asked = make([])
     line = "I went there and it was really good fun."
     for _ in range(corrections.LEVEL_WORDS // len(line.split())):
         assert posted == []
@@ -56,7 +55,7 @@ def test_a_level_is_posted_once_when_enough_was_heard():
 
 
 def test_no_level_is_posted_when_the_answer_isnt_one():
-    corrector, _, posted, _ = make([], level="Hard to say")
+    corrector, posted, _ = make([], level="Hard to say")
     corrector.hear("Josh", "word " * corrections.LEVEL_WORDS)
     corrector.check()
     assert posted == []
