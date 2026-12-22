@@ -279,7 +279,7 @@ class Voice:
                             chance = None
                         if voice.on_call is not None:
                             voice.on_call(pcm, chance)
-                        said = {"withdrawn": voice.withdrawn}
+                        said = {"withdrawn": voice.withdrawn, "voice": voice.voice_name}
                         if chance is not None:
                             said["speech"] = round(float(chance), 3)
                         answer = json.dumps(said).encode()

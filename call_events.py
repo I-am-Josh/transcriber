@@ -27,6 +27,7 @@ SMALL = 3  # words: a line this short ("Yeah, okay.") needs no reply
 
 _lock = threading.Lock()
 _path: Path | None = None  # the call being recorded
+listener = None  # called with each event too, from any thread (the dashboard's voice log)
 
 
 def _version() -> str:
@@ -52,11 +53,14 @@ def add(kind: str, at: float | None = None, **fields) -> None:
     path = _path
     if path is None:
         return
+    event = {"kind": kind, "at": time.time() if at is None else at, **fields}
+    if listener is not None:
+        listener(event)
     try:
         with _lock:
             path.parent.mkdir(parents=True, exist_ok=True)
             with open(path, "a", encoding="utf-8") as f:
-                f.write(json.dumps({"kind": kind, "at": time.time() if at is None else at, **fields}) + "\n")
+                f.write(json.dumps(event) + "\n")
     except (OSError, TypeError, ValueError):
         pass
 

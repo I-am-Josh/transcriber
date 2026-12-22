@@ -1,0 +1,64 @@
+import AppKit
+
+import call_events
+import meeting_claude as mc
+import tasks_window as tw
+from meeting import Line
+from test_meeting_claude import Clock, fake_claude
+from voice_log import EMPTY, VoiceLog
+
+app = AppKit.NSApplication.sharedApplication()
+
+
+def make_log():
+    pane = AppKit.NSView.alloc().initWithFrame_(((0, 0), (400, 600)))
+    return VoiceLog(pane, bottom_space=100), pane
+
+
+def test_it_shows_word_for_word_what_was_sent_to_claude(monkeypatch):
+    log, _ = make_log()
+    assert log.text.string() == EMPTY + "\n"
+    monkeypatch.setattr(call_events, "listener", log.add)
+    call_events.start()
+    calls = []
+    call = mc.CallClaude(say=lambda text: None, claude="claude",
+                         run=fake_claude(['{"say": "Hi."}', "PASS"], calls), clock=Clock())
+    call.hear_room("People in this call with you right now: Josh.", 990)
+    call.ask([Line("Call", 991, 995, "Can you hear me?")], room=call.room)
+    call.ask([Line("Call", 996, 997, "Never mind then.")])
+    shown = log.text.string()
+    for _, sent in calls:
+        assert sent.strip() in shown
+    assert "People in this call" in shown and EMPTY not in shown
+    assert "Claude chose to say nothing" in shown
+
+
+def test_what_was_skipped_said_and_played_shows_too():
+    log, _ = make_log()
+    for event in ({"kind": "heard", "text": "Okay.", "own": True}, {"kind": "heard", "text": "Hi.", "name": "Josh"},
+                  {"kind": "said", "id": 1, "text": "Hello."}, {"kind": "made", "id": 1, "seconds": 1},
+                  {"kind": "tab", "text": "[bot] filler: hmm"}, {"kind": "tab", "text": "[bot] mic is live"}):
+        log.add({"at": 1000.0, **event})
+    lines = [line.split("] ", 1)[1] for line in log.text.string().splitlines()]
+    assert lines == ["Skipped, may be its own voice: Okay.", "Heard Josh: Hi.", "Claude: Hello.", "Filler sound: hmm"]
+
+
+def test_the_dashboards_button_shows_and_hides_it_beside_the_notes():
+    window = tw.TasksWindow(list, print, print, on_call=print, on_meeting=print, voices=["Puck"])
+    window.timer.invalidate()
+    window.window.setFrame_display_(((-20000, -20000), (1500, 800)), False)
+    VoiceLog(window.log_pane, bottom_space=tw.BAR_SPACE)
+
+    def width(view):
+        window.window.contentView().layoutSubtreeIfNeeded()
+        return view.frame().size.width
+
+    assert window.log_pane.isHidden()
+    window.toggle_log()
+    assert not window.log_pane.isHidden() and abs(width(window.log_pane) - 500) < 5
+    window.set_meeting(True)
+    assert abs(width(window.log_pane) - 500) < 5 and abs(width(window.notes_pane) - 500) < 5
+    assert window.bar.fittingSize().width < 1400  # all its buttons fit a laptop's screen
+    window.toggle_log()
+    assert window.log_pane.isHidden() and abs(width(window.notes_pane) - 500) < 5
+    window.window.close()

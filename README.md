@@ -84,6 +84,8 @@ Click a row to open its details; tasks you've marked Done are folded away under
   Convose works for them, never about the code, the repos or internal plans;
   with **Team** it's the usual: Josh and Eapen, the code, the product.
   **Take ClaudeBot out of the call** stops it.
+- **Claude voice log** shows, beside the tasks, exactly what the call ClaudeBot
+  hears and is sent, as it happens, and what it answers.
 - **Voice: Puck / Heart** picks its voice (remembered).
 - **Start meeting notes**: the notes open beside the tasks, splitting the
   window; **End meeting notes** asks whether to save them and closes them.

@@ -33,6 +33,7 @@ from PyObjCTools import AppHelper
 
 from meeting import BOT, OWNER, Line, format_line, SilenceWatch, Transcript, default_file_name, is_claude_voice
 import bg_jobs
+import call_events
 import call_log
 from claude_tasks import Tasks, resume_command
 from dev_server import STARTING as DEV_STARTING, DevServer
@@ -40,6 +41,7 @@ from call_bot import CallBot
 from meeting_claude import ROOM_KEEP, MeetingClaude
 from meeting_task import TaskRunner
 from meeting_voice import VOICES, Voice
+from voice_log import VoiceLog
 from meeting_window import MeetingWindow
 from tasks_window import BAR_SPACE, TITLE as TASKS_TITLE, TasksWindow
 from speech import (
@@ -1429,6 +1431,8 @@ class Dictation:
                                         on_call=self.set_call_bot, on_meeting=self.toggle_meeting_notes,
                                         voices=list(VOICES), voice=self.voice.voice_name,
                                         on_voice=self.voice.set_voice)
+        self.voice_log = VoiceLog(self.tasks_window.log_pane, bottom_space=BAR_SPACE)
+        call_events.listener = lambda event: self.ui(self.voice_log.add, event)
         self.tasks_window.show()
 
     # Main thread

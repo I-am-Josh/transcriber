@@ -179,3 +179,10 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   session). Next, if the reports still show slow replies: Smart Turn (runs
   here in about 50 ms) in place of part of the 0.8 s end-of-line wait, and
   telling Claude which part of a cut-off reply was heard.
+- 2026-12-22 18:08 call, first with the new rules: 23 replies, middle wait
+  2.5 s, longest 3.7 s, no doubles, one stale (it was cut off).
+- 2026-12-22: fillers are back, differently: ElevenLabs recordings (Will for
+  Puck, Lauren for Heart) the tab plays quietly 0.35 s after someone stops,
+  one-to-one only, cut the moment the reply starts. No "yes": it would answer
+  a question it hasn't thought about.
+- 2026-12-22: the dashboard's Claude voice log shows what is sent to Claude.

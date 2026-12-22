@@ -258,7 +258,7 @@ def test_call_audio_is_answered_with_how_likely_it_is_speech(served):
     reply = send_hear([1000] * 4000)
     assert reply.status == 200
     assert reply.headers["Access-Control-Allow-Origin"] == "http://localhost:3001"
-    assert json.loads(reply.read()) == {"speech": 0.875, "withdrawn": 0}
+    assert json.loads(reply.read()) == {"speech": 0.875, "withdrawn": 0, "voice": "Puck"}
     assert len(heard) == 1 and len(heard[0]) == 4000
 
 
@@ -269,7 +269,7 @@ def test_call_audio_still_goes_through_when_the_speech_check_fails(served):
     def broken(pcm):
         raise RuntimeError("no model")
     served.detect_speech = broken
-    assert json.loads(send_hear([0] * 4000).read()) == {"withdrawn": 0}
+    assert json.loads(send_hear([0] * 4000).read()) == {"withdrawn": 0, "voice": "Puck"}
     assert len(heard) == 1
 
 
@@ -364,7 +364,7 @@ def test_the_tab_is_told_which_lines_are_withdrawn(served):
     assert served.next_speech(0) is None  # a tab is there
     assert served.say("Sorry about that.")
     served.withdraw()
-    assert json.loads(send_hear([0] * 4000).read()) == {"withdrawn": 1}
+    assert json.loads(send_hear([0] * 4000).read()) == {"withdrawn": 1, "voice": "Puck"}
     assert served.next_speech(0.3) is None  # and it's never handed over
     assert served.say("A newer one.")
     assert json.loads(get_speech(served))["text"] == "A newer one."

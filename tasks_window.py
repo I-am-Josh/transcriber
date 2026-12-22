@@ -47,6 +47,7 @@ BUTTON_TIPS = {
     "Done": "Marks this as looked at and moves it to Checked. Nothing in your code changes.",
 }
 CALL_TITLES = {"Users": "ClaudeBot → call · Users", "Team": "ClaudeBot → call · Team"}
+LOG_TITLES = {False: "Claude voice log", True: "Hide Claude voice log"}
 MEETING_TITLES = {False: "Start meeting notes", True: "End meeting notes"}
 CALL_TIPS = {
     "Users": "Puts ClaudeBot in the Convose call to talk with Convose users: a friendly guest that "
@@ -261,6 +262,9 @@ class TasksDelegate(AppKit.NSObject):
     def meetingClicked_(self, sender):
         self.owner.on_meeting()
 
+    def logClicked_(self, sender):
+        self.owner.toggle_log()
+
     def voiceChanged_(self, sender):
         self.owner.on_voice(sender.titleOfSelectedItem()[len(VOICE_PREFIX):])
 
@@ -327,8 +331,12 @@ class TasksWindow:
         # MeetingWindow fills this in (see its `pane`); hidden until notes start.
         self.notes_pane = AppKit.NSView.alloc().initWithFrame_(self.split.bounds())
         self.notes_pane.setHidden_(True)
-        self.notes_width = None  # keeps the notes a third of the width (see place_divider)
         self.split.addSubview_(self.notes_pane)
+        # voice_log.VoiceLog fills this in; hidden until its button is clicked.
+        self.log_pane = AppKit.NSView.alloc().initWithFrame_(self.split.bounds())
+        self.log_pane.setHidden_(True)
+        self.split.addSubview_(self.log_pane)
+        self.widths = {}  # pane -> the constraint keeping it a third of the width (see show_pane)
 
         self.scroll = AppKit.NSScrollView.alloc().init()
         self.scroll.setTranslatesAutoresizingMaskIntoConstraints_(False)
@@ -463,34 +471,38 @@ class TasksWindow:
             "Your private meeting notes, beside the tasks: both sides of the call written down, "
             "with ClaudeBot's notes and the tasks you ask it for" if not self.meeting else
             "Ends the meeting notes; you're asked whether to save them"))
+        self.bar_row.addArrangedSubview_(self.bar_button(
+            LOG_TITLES[not self.log_pane.isHidden()], "logClicked:", None,
+            "Exactly what the call ClaudeBot hears and is sent, as it happens, and what it answers"))
 
     def set_call(self, audience: str | None) -> None:
         self.call = audience
         self.build_bar()
 
-    def place_divider(self) -> None:
-        """The notes a third of the width, on the right. A constraint: the
+    def show_pane(self, pane, shown: bool) -> None:
+        """A pane beside the tasks, a third of the width. A constraint: the
         split view lays its panes out by their constraints, and left to itself
         it gave the tasks only their narrowest and the notes the rest."""
-        if self.notes_width is None:
-            self.notes_width = self.notes_pane.widthAnchor().constraintEqualToAnchor_multiplier_(
+        width = self.widths.get(pane)
+        if width is None:
+            width = self.widths[pane] = pane.widthAnchor().constraintEqualToAnchor_multiplier_(
                 self.split.widthAnchor(), NOTES_SHARE)
-            self.notes_width.setPriority_(AppKit.NSLayoutPriorityDefaultHigh)
-        self.notes_width.setActive_(True)
+            width.setPriority_(AppKit.NSLayoutPriorityDefaultHigh)
+        pane.setHidden_(not shown)
+        width.setActive_(shown)
         self.split.adjustSubviews()
+
+    def toggle_log(self) -> None:
+        self.show_pane(self.log_pane, self.log_pane.isHidden())
+        self.build_bar()
 
     def set_meeting(self, running: bool) -> None:
         """Meeting notes started (shown beside the tasks) or ended (hidden)."""
         self.meeting = running
         self.build_bar()
         if running == self.notes_pane.isHidden():
-            self.notes_pane.setHidden_(not running)
-            if running:
-                self.place_divider()
-            else:
-                if self.notes_width is not None:
-                    self.notes_width.setActive_(False)
-                self.split.adjustSubviews()
+            self.show_pane(self.notes_pane, running)
+            if not running:
                 self.window.setTitle_(TITLE)
 
     def section(self, title: str, count: int, folded: bool | None = None):

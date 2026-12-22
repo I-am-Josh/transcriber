@@ -696,6 +696,9 @@ class MeetingClaude:
         self.last_said = self.clock()
         self.say(text)
 
+    def sending(self, batch, transcript):
+        """`transcript` is about to go to Claude, word for word."""
+
     def ask(self, batch, addressed=False, room=()):
         audience = self.audience()
         # Room notes in among the talk, by time (stable: a note and a line at
@@ -710,6 +713,7 @@ class MeetingClaude:
         if self.last_audience is not None and audience != self.last_audience:
             transcript = SWITCHED[audience] + "\n" + transcript
         self.last_audience = audience
+        self.sending(batch, transcript)
         started = self.clock()
         # For the log: how long after the talk this look began, and spoke.
         waited = started - max((l.end for l in batch), default=started)
@@ -822,6 +826,9 @@ class CallClaude(MeetingClaude):
             self.alone_with = len(names) == 1
         super().hear_room(text, at)
 
+    def sending(self, batch, transcript):
+        call_events.add("look", lines=[l.start for l in batch], input=transcript)
+
     def on_dropped(self):
         """They're still talking to it: what they say next is still for it,
         though the reply was never heard (else a long pause left it silent)."""
@@ -884,12 +891,13 @@ class CallClaude(MeetingClaude):
         self.looks += 1
         self.recent.extend(format_line(l) for l in sorted(batch, key=lambda l: l.start))
         started = self.asked_at = self.clock()
-        call_events.add("look", lines=[l.start for l in batch])
         look = super().ask(batch, False, room)
         # Every look in the call log, so a silence or a reply can be traced.
         call_log.write("call", f"{CALL_BOT} (thinking)",
                        f"looked at {len(batch)} line(s) in {self.clock() - started:.1f}s: "
                        + (f"say {look.say!r}" if look and look.say else "nothing to say"))
+        if not (look and look.say):
+            call_events.add("silent")
         if look and look.say:
             self.recent.append(f"ClaudeBot (you): {look.say}")
         return Look(look.say, None, None, None, None) if look and look.say else None
