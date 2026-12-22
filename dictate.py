@@ -1488,7 +1488,7 @@ class Dictation:
             bot.start()
             self.events.put("meeting_start")  # the worker loads the model if it must
             if not self.dev_server.is_listening():
-                self.start_dev_server()
+                self.dev_server.ensure(lambda text: self.ui(self.dev_status, text))
         if self.tasks_window is not None:
             self.tasks_window.set_call(audience)
 
@@ -1516,41 +1516,13 @@ class Dictation:
         if meeting is not None:
             meeting.call_said(line)
 
-    # Main thread: the dashboard's dev server button
-    def toggle_dev_server(self):
-        if self.dev_server.ours():
-            self.dev_server.stop()
-            self.show_dev(None)
-        else:
-            self.start_dev_server()
-
-    # Main thread. Something not started here may already listen on the
-    # port: that one is left alone, and the button says so.
-    def start_dev_server(self):
-        self.dev_server.ensure(lambda text: self.ui(self.dev_status, text))
-        if self.dev_server.ours():
-            self.show_dev("starting")
-        elif self.dev_server.is_listening():
-            self.show_dev("elsewhere")
-
-    # Main thread: from the dev server's thread. None means it's up; a
-    # problem stops it and is shown.
+    # Main thread: from the dev server's thread. A problem stops it and is
+    # shown; that it's starting, or up (None), needs no word.
     def dev_status(self, text):
-        if text is None:
-            self.show_dev("on" if self.dev_server.ours() else None)
-        elif text == DEV_STARTING:
-            self.show_dev("starting")
-        else:
+        if text is not None and text != DEV_STARTING:
             self.dev_server.stop()
-            self.show_dev(None)
             self.overlay.notice(text, 6)
 
-    # Main thread
-    def show_dev(self, state):
-        if self.tasks_window is not None:
-            self.tasks_window.set_dev(state)
-
-    # Main thread
     # Main thread: the notes window is kept for the next meeting, so its
     # button goes to whichever meeting is running.
     def toggle_notes_claude(self):

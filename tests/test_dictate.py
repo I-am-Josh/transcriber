@@ -557,14 +557,11 @@ def test_task_report_is_written_but_never_spoken(monkeypatch):
 
 class FakeDashboard:
     def __init__(self):
-        self.call = self.dev = None
+        self.call = None
         self.meeting = False
 
     def set_call(self, audience):
         self.call = audience
-
-    def set_dev(self, state):
-        self.dev = state
 
     def set_meeting(self, running):
         self.meeting = running
@@ -632,7 +629,7 @@ def test_claudebot_joins_the_call_for_an_audience_without_meeting_notes(monkeypa
     assert len(dictation.dev_server.ensured) == 1  # already running
     dictation.set_call_bot(None)
     assert dictation.call_bot is None and dictation.tasks_window.call is None
-    assert dictation.dev_server.stops == 0  # the dev server stays: it has its own button
+    assert dictation.dev_server.stops == 0  # the dev server stays up for the bot tab
 
 
 def test_what_the_call_claudebot_says_reaches_running_meeting_notes(monkeypatch):
@@ -658,30 +655,16 @@ def test_with_claudebot_in_the_call_the_notes_name_the_other_side(monkeypatch):
     assert dictate.format_line(meeting.transcript.lines[0]).endswith("Eapen: We can share the load.")
 
 
-def test_dev_server_button_starts_and_stops_it(monkeypatch):
-    dictation = dashboard_dictation(monkeypatch)
-    dictation.toggle_dev_server()
-    assert len(dictation.dev_server.ensured) == 1 and dictation.tasks_window.dev == "starting"
-    dictation.dev_status(None)
-    assert dictation.tasks_window.dev == "on"
-    dictation.toggle_dev_server()
-    assert dictation.dev_server.stops == 1 and dictation.tasks_window.dev is None
-
-
 def test_dev_server_problem_stops_it_and_is_shown(monkeypatch):
     dictation = dashboard_dictation(monkeypatch)
-    dictation.toggle_dev_server()
-    dictation.dev_status("dev server didn't start (see Transcriber-devserver.log)")
-    assert dictation.dev_server.stops == 1 and dictation.tasks_window.dev is None
+    dictation.set_call_bot("Users")
+    status = dictation.dev_server.ensured[0]
+    status(dictate.DEV_STARTING)
+    status(None)  # it's up
+    assert dictation.dev_server.stops == 0 and dictation.overlay.notices == []
+    status("dev server didn't start (see Transcriber-devserver.log)")
+    assert dictation.dev_server.stops == 1
     assert dictation.overlay.notices == ["dev server didn't start (see Transcriber-devserver.log)"]
-
-
-def test_dev_server_already_running_elsewhere_is_left_alone(monkeypatch):
-    dictation = dashboard_dictation(monkeypatch, FakeDevServer(elsewhere=True))
-    dictation.toggle_dev_server()
-    assert dictation.tasks_window.dev == "elsewhere"
-    dictation.toggle_dev_server()
-    assert dictation.dev_server.stops == 0
 
 
 class FakeOverlay:

@@ -105,8 +105,7 @@ profile interests. Adding ClaudeBot starts the dev server if nothing is
 listening on 3001 yet (its output goes to
 `~/Library/Logs/Transcriber-devserver.log`); taking it out leaves the server
 running. Quitting stops it, but only a server Transcriber started itself: if
-something else already listens on 3001, the button says **Dev server on (not
-ours)** and leaves it alone. While meeting notes run, what the call ClaudeBot
+something else already listens on 3001, that is left alone. While meeting notes run, what the call ClaudeBot
 says also shows in them.
 
 **The notes ClaudeBot** comes with meeting notes. It reads what's been said,

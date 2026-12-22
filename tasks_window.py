@@ -1,7 +1,7 @@
 """Claude tasks window, Transcriber's dashboard: what Claude did after a
 Ctrl+Fn request, to check, and what tasks left running. A bar floats at the
 bottom with what you can start: ClaudeBot in the Convose call (for users or
-for the team), meeting notes, ClaudeBot's voice and the dev server.
+for the team), meeting notes and ClaudeBot's voice.
 
 Main thread only. One row per task, all the same height: where it worked,
 the first line of what it did, the time, and solid buttons on the right. The
