@@ -17,6 +17,7 @@ code comments and design docs, not from Josh's or Eapen's own words.
 | F08 | Replies went to the chat unheard | `CLAUDE_GATE` (web 8c5f095) | web self-check | kept |
 | F09 | Same as F08 | 15 s deadline (web 8c5f095) | web self-check | kept |
 | F10 | "Yeah" cut it off; people heard half a line | `yieldOnsetMs` 700 (web, give-way rule) | web self-check | kept |
+| F11 | "Responding twice to one thing" (2026-12-22 call) | A reply counts as said when it plays, not when it is ready: `CallClaude.played` | offline, `test_what_is_said_while_a_reply_waits_to_play…` | kept |
 | P01 | It jumped to a new topic mid-debate | "Stay on the current thread" (3eb4527) | `self_check.py prompts` | kept |
 | P02 | It said it couldn't make changes | "How you make changes" (d5f33eb) | `self_check.py prompts` | kept |
 | S01 | Safety: only Josh starts tasks | addressed-and-"Me" check (a528f93) | never removed | keep |

@@ -783,6 +783,7 @@ class CallClaude(MeetingClaude):
         # An empty folder of its own: no project notes or memory to pick up.
         self.cwd = Path(tempfile.mkdtemp(prefix="claudebot-call-"))
         self.looks = 0  # in this session
+        self.asked_at = 0.0  # when the look in progress began
         self.alone_with = False  # one person in the call besides it: all they say is to it
         self.recent = collections.deque(maxlen=FRESH_KEEP)  # the call's latest lines, its own included
 
@@ -826,6 +827,12 @@ class CallClaude(MeetingClaude):
         self.last_said = self.clock()
         call_log.write("call", f"{CALL_BOT} (thinking)", f"left out, the talk moved on: {self.withheld}")
 
+    def played(self):
+        """Its latest reply has started playing in the call. That, not when it
+        was ready, is when it went out: it can wait seconds for a quiet moment,
+        and what was said meanwhile isn't an answer to it."""
+        self.last_said = self.clock()
+
     def is_due(self) -> bool:
         """Not for what was said before its last reply went out, unless by
         name: that was the rest of what it just answered ("…TV series?" then
@@ -843,6 +850,11 @@ class CallClaude(MeetingClaude):
         if self.dropped:
             return False  # never twice in a row: someone who keeps talking still gets answered
         if self.talking():
+            return True
+        # The reply before this one started playing while this was made: this
+        # one would play straight after it.
+        if self.last_said is not None and self.last_said > self.asked_at and not any(
+                l.start >= self.last_said or talks_to_claudebot(l) for l in batch):
             return True
         # More was said while it was made ("what would you" … "recommend me
         # something"): only an answer to the latest is wanted, made with it.
@@ -862,7 +874,7 @@ class CallClaude(MeetingClaude):
             self.preface = "\n".join([FRESH, *self.recent])
         self.looks += 1
         self.recent.extend(format_line(l) for l in sorted(batch, key=lambda l: l.start))
-        started = self.clock()
+        started = self.asked_at = self.clock()
         look = super().ask(batch, False, room)
         # Every look in the call log, so a silence or a reply can be traced.
         call_log.write("call", f"{CALL_BOT} (thinking)",

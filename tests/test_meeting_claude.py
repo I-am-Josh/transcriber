@@ -735,3 +735,44 @@ def test_call_claudebot_does_not_answer_again_what_was_said_before_its_reply_wen
     call.step()  # something said after it: answered, the earlier line along with it
     assert len(said) == 2 and "Why do you think that is?" in calls[-1][1]
 
+
+def one_to_one(said, run, clock):
+    call = mc.CallClaude(say=said.append, claude="claude", run=run, clock=clock)
+    call.hear_room("People in this call with you right now: Josh.")
+    call.hear([Line("Call", 994, 997, "Can you hear me? Whoa, that was very slow.")])
+    call.step()  # its reply is ready at 1000, but waits to be played
+    assert len(said) == 1
+    return call
+
+
+def test_what_is_said_while_a_reply_waits_to_play_is_not_answered_after_it():
+    # 2026-12-22 17:53: "Sorry about that" was ready at :01 and played at :05;
+    # "Yeah, this product should be fine", said at :01, got a second reply
+    # that played straight after it.
+    said, calls, clock = [], [], Clock()
+    call = one_to_one(said, fake_claude(['{"say": "Sorry about that."}', '{"say": "Glad to hear it."}'], calls), clock)
+    clock.now = 1004
+    call.played()
+    call.hear([Line("Call", 1000.5, 1003.5, "Yeah, this product should be fine.")])
+    call.step()
+    assert len(said) == 1 and len(calls) == 1
+    call.hear([Line("Call", 1006, 1008, "So what is new?")])
+    clock.now = 1009
+    call.step()  # said after the reply was heard: answered
+    assert len(said) == 2 and "this product" in calls[-1][1]
+
+
+def test_a_reply_being_made_is_left_out_if_the_one_before_starts_playing():
+    said, clock, call = [], Clock(), None
+
+    def run(args, input, **kwargs):
+        if said:
+            clock.now = 1005
+            call.played()  # the first reply starts while the second is made
+        return subprocess.CompletedProcess(args, 0, json.dumps(
+            {"result": '{"say": "A reply."}', "session_id": "s1"}), "")
+    call = one_to_one(said, run, clock)
+    call.hear([Line("Call", 1000.5, 1003.5, "Yeah, this product should be fine.")])
+    clock.now = 1004
+    call.step()
+    assert len(said) == 1

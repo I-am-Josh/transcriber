@@ -163,3 +163,9 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   his), and the tab gave way to it. The tab now compares the call's loudness
   with what it played (best delay up to 700 ms, 2.5 s window, correlation
   ≥ 0.75 = echo) and doesn't give way to its echo (convose-web claudeEcho.js).
+- 2026-12-22 call: two replies back to back. "Sorry about that" was ready at
+  17:53:01 but played at :05; what Josh said in between counted as an answer to
+  it and got its own reply, played straight after. A reply now counts as said
+  when it starts playing. Known gap: a real question asked in that wait is
+  answered only along with the next thing said. Reply gaps were about 4 to 8 s
+  (speech making took 1.2 and 3.4 s, normally under 0.6 s): cause still open.

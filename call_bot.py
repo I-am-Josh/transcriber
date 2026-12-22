@@ -192,6 +192,7 @@ class CallBot:
         now = self.clock()
         with self.lock:
             self.speaking_until = max(self.speaking_until, now + seconds)
+        self.claude.played()
         call_log.write("call", CALL_BOT, text, now)
         self.on_said(Line(CALL_BOT, now, now, text))
 

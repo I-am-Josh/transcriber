@@ -10,6 +10,10 @@ class FakeClaude:
         self.say, self.audience, self.talking = say, audience, talking
         self.heard, self.room = [], []
         self.started = self.stopped = False
+        self.plays = 0
+
+    def played(self):
+        self.plays += 1
 
     def hear(self, lines):
         self.heard += lines
@@ -99,6 +103,7 @@ def test_what_it_says_is_spoken_and_passed_on_for_the_notes_once_played():
     bot.claude.say("Hi everyone!")
     assert voice.said == ["Hi everyone!"] and lines == []  # not heard yet
     bot.played("Hi everyone!")
+    assert bot.claude.plays == 1  # it knows when it was heard, not only when it was ready
     assert [(l.speaker, l.text) for l in lines] == [(CALL_BOT, "Hi everyone!")]
     assert isinstance(lines[0], Line)
 
