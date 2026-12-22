@@ -59,7 +59,8 @@ CALLED = re.compile(rf"\b(?:hello|hi|hey),?\s+{_CALLED}\b"
 # "Hello?" and the like, soon after it was called or spoke.
 STILL_THERE = re.compile(r"(?:\W|hello|hi|hey|can you hear me|are you (?:still )?there)+", re.IGNORECASE)
 OWED_FOR = 20  # seconds it is told that someone still waits for its answer
-CLAUDE = re.compile(r"\bclaude\b", re.IGNORECASE)  # enough of a name when typed
+# Enough of a name when typed, slips and all ("Hey clayd").
+CLAUDE = re.compile(r"\b(?:claude|claud|clau?dde|claued|clayde?|claide|clawde?|clade|cloude|cluade|calude)\b", re.IGNORECASE)
 ALONE = "You are the only one in this call right now."
 # With Convose users, it is also asked to speak up when a question to the room
 # has had no answer for this long, and once in each silence of this long.
@@ -188,7 +189,7 @@ where people meet others through shared interests. Lines under a person's name a
 what they said in the call; lines from "Call" too, when it's unsure who spoke. \
 "Sam (typed)" is the same Sam, typing in the group's chat: it is all one \
 conversation, so a talk begun aloud can go on in the chat and back. Your answer to \
-something typed is spoken and also put in the chat for you. Lines from "Room" are not speech: \
+something typed is put in the chat for you, and spoken too if nobody is talking. Lines from "Room" are not speech: \
 they say who is in the call, who joined or left, who is speaking and what \
 people are interested in (from their public profiles). Use them to tell who is \
 talking; never read them out. Nobody said those interests in the call, so never \
@@ -841,6 +842,7 @@ class CallClaude(MeetingClaude):
         self.broke_silence = False  # and it did
         self.nudged = False  # it was asked to speak up in this silence already
         self.lull = False  # the look about to start is for a silence
+        self.owed_in_chat = False  # they typed it
         self.owed_from = None  # when someone last spoke to it, until it answers
         self.answering_chat = False  # the look in progress is for something typed
         self.recent = collections.deque(maxlen=FRESH_KEEP)  # the call's latest lines, its own included
@@ -924,7 +926,7 @@ class CallClaude(MeetingClaude):
             self.nudged = self.broke_silence = False
         for line in lines:
             if self.called(line):
-                self.owed_from = line.end
+                self.owed_from, self.owed_in_chat = line.end, line.speaker == CHAT
         self.lines_from.update(l.name.removesuffix(" (typed)") for l in lines if l.name)
         super().hear(lines)
 
@@ -979,6 +981,8 @@ class CallClaude(MeetingClaude):
         """Also when someone has started talking again, or said more while
         it was made: a reply now would land after they've said more ("Go
         ahead, Josh" once he'd gone on), and replies would pile up."""
+        if self.answering_chat:
+            return False  # in the chat it interrupts nobody
         if self.dropped:
             return False  # never twice in a row: someone who keeps talking still gets answered
         if self.talking():
@@ -1015,7 +1019,10 @@ class CallClaude(MeetingClaude):
             room = [*room, Line(ROOM, now, now, "Someone spoke to you and is still waiting: answer now, even if "
                                 f"only with \"Yes, I'm here.\" Reply {NOTHING} only if their latest line "
                                 "clearly stops mid-sentence.")]
-        self.answering_chat = bool(batch) and max(batch, key=lambda l: l.start).speaker == CHAT
+        # Typed to it, even if the talk went on since: that is answered in the chat.
+        self.answering_chat = (bool(batch) and max(batch, key=lambda l: l.start).speaker == CHAT
+                               or any(l.speaker == CHAT and self.called(l) for l in batch)
+                               or self.owes() and self.owed_in_chat)
         self.looks += 1
         self.recent.extend(format_line(l) for l in sorted(batch, key=lambda l: l.start))
         started = self.asked_at = self.clock()

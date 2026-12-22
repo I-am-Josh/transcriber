@@ -887,7 +887,7 @@ def test_speech_not_written_down_yet_is_no_silence():
     assert ["Nobody has said" in transcript for transcript in sent] == [True, False]
 
 
-def test_something_typed_to_it_is_answered_like_speech():
+def test_something_typed_to_it_is_answered_in_the_chat():
     call, clock = group_call()
     typed = Line(mc.CHAT, clock(), clock(), "claude what is a phrasal verb", "Jamal (typed)")
     assert call.addressed_to(typed)
@@ -897,8 +897,30 @@ def test_something_typed_to_it_is_answered_like_speech():
     call.sending = lambda batch, transcript: sent.append(transcript)
     call.ask([said(clock, "Hello."), typed])
     assert call.answering_chat and "Jamal (typed): claude what is" in sent[0]
-    call.ask([typed, Line(CALL, clock() + 1, clock() + 2, "Never mind.")])
+    aloud = Line(CALL, clock() + 1, clock() + 2, "Never mind.")
+    call.ask([typed, aloud])
+    assert call.answering_chat
+    call.run = fake_claude(["PASS"], [])
+    call.ask([typed._replace(text="deepak where are you from"), aloud])
     assert not call.answering_chat
+
+
+@pytest.mark.parametrize("text", ["Hey clayd", "I mean Claude @ClaudBot", "cluade?", "@ClaudBot hi"])
+def test_its_name_typed_with_a_slip_still_counts(text):
+    call, clock = group_call()
+    assert call.called(Line(mc.CHAT, clock(), clock(), text, "Ahmad (typed)"))
+
+
+def test_an_answer_in_the_chat_isnt_left_out_for_people_talking():
+    # 2026-12-23 00:08: "Hi Ahmad, I'm ClaudeBot..." was dropped as two others talked.
+    call, clock = group_call()
+    answers = []
+    call.say = answers.append
+    call.run = fake_claude(['{"say": "Hi Ahmad!"}'], [])
+    call.talking = lambda: True
+    call.hear([Line(mc.CHAT, clock(), clock(), "I mean Claude @ClaudBot", "Ahmad (typed)")])
+    call.step()
+    assert answers == ["Hi Ahmad!"] and not call.dropped
 
 
 def test_a_silence_is_shorter_with_one_person():

@@ -377,3 +377,14 @@ def test_names_with_the_audio_replace_the_rooms_notes():
     bot.hear_room("Josh is speaking right now.", 106.0)
     assert bot.who_spoke(105.5, 108, share=0.7) == "Jamal"
     assert bot.who_spoke(101, 103) is None
+
+
+def test_a_typed_question_is_answered_in_writing_while_others_talk():
+    bot, voice, _ = make()
+    bot.claude.answering_chat = True
+    bot.say("Hi Ahmad!")
+    said_to(bot, "We were talking about books.")  # taken back aloud; it's in the chat
+    assert voice.posted == ["Hi Ahmad!"] and voice.withdrawals == 1 and bot.claude.unheard_at == []
+    bot.talking = lambda: True
+    bot.say("A phrasal verb is two words.")
+    assert len(voice.posted) == 2 and voice.said == ["Hi Ahmad!"]
