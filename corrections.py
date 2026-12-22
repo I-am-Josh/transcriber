@@ -37,7 +37,10 @@ at pauses, so one that stops midway or goes on in the next is not a mistake. \
 The text was written down by a machine that mishears: leave a line you can't \
 make sense of. Leave what a native speaker could well say in conversation \
 ("There's people who...", "I've just been building it"), even if it could be put \
-better. Also leave fillers, repeated words, restarts, slang, \
+better: "they're not bordering one another" for "they don't border one another", or \
+a name and then "they" ("my brother, he..."), is fine in speech. Correct only what a \
+teacher would clearly mark wrong, and see that your correction is itself fully \
+right. Also leave fillers, repeated words, restarts, slang, \
 punctuation and spelling. What is right in British or in American English is \
 right ("different to").
 
