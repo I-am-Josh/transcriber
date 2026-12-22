@@ -16,7 +16,7 @@ import Quartz
 
 PAD = 18
 FOLLOW_SLACK = 20  # pt from the end that still counts as "at the bottom"
-EMPTY = "What ClaudeBot hears in the call shows here once it's in one."
+EMPTY = "What Claude hears in the call shows here once it's in one."
 FATES = {"too late": "Not played: it was too late", "replaced": "Not played: a newer reply took its place"}
 
 
@@ -100,7 +100,7 @@ class VoiceLog:
 
     def write(self, style: str, text: str) -> None:
         for line in text.split("\n"):
-            own = style == "sent" and line.startswith("ClaudeBot (you): ")
+            own = style == "sent" and line.startswith("Claude (you): ")
             self.text.textStorage().appendAttributedString_(
                 AppKit.NSAttributedString.alloc().initWithString_attributes_(
                     line + "\n", self.styles["claude" if own else style]))

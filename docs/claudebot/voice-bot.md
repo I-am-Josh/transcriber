@@ -92,6 +92,10 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-18: the tab sends call audio to Transcriber (`/hear`), so the call
   ClaudeBot hears the call (convose-web 9eb8c6d7d); notes/call split finished.
 - 2026-12-18: persistent session for the call ClaudeBot.
+- 2026-12-23: in the call it's called Claude now, easier to say; "ClaudeBot" still
+  works. With Users plain "Claude" calls it when said to it. In Team calls and the
+  meeting notes only "ClaudeBot" does: there "Claude" is often Claude Code, and the
+  notes one can start changes to the code.
 - 2026-12-23: music with singing behind someone passed as speech, so replies
   waited for a quiet that never came. Speech more than 12 dB below how loud
   that person usually talks no longer counts (`Loudness` in `call_bot.py`).

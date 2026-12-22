@@ -1107,3 +1107,17 @@ def test_what_is_typed_or_said_after_it_was_cut_off_is_not_held_up():
     clock.now += 1.2
     call.hear([said(clock, "ClaudeBot, wait, what about films?")])
     assert call.is_due() and call.owes()
+
+
+@pytest.mark.parametrize("text", ["What do you think, Claude?", "Can you suggest a topic Claude", "What are you talking about? Claude?",
+                                  "Hey Claude, how's it going?"])
+def test_plain_claude_is_its_name_with_users(text):
+    call, clock = people_call()
+    assert call.called(said(clock, text))
+
+
+@pytest.mark.parametrize("text", ["Do you use Claude?", "Did you like Claude?", "Have you heard of Claude?",
+                                  "Ann, what do you think, is it better than Claude"])
+def test_plain_claude_is_not_always_its_name(text):
+    call, clock = people_call()
+    assert not call.called(said(clock, text))

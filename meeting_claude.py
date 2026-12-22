@@ -57,6 +57,13 @@ _BEFORE = r"(?:hello|hi|hey|yo|so|okay|ok|well|yes|yeah|no|sorry|thanks)"
 CALLED = re.compile(rf"\b(?:hello|hi|hey),?\s+{_CALLED}\b"
                     rf"|(?:^|[.?!]\s+)(?:{_BEFORE}[,\s]+)*{_CALLED}\s*(?:[,.?!]|$)", re.IGNORECASE)
 # "Hello?" and the like, soon after it was called or spoke.
+# "What do you think, Claude?"; with "you" in it, without the comma too, but not
+# "Do you use Claude?".
+CALLED_LAST = re.compile(rf",\s*{_CALLED}\s*[.?!]*\s*$", re.IGNORECASE)
+ENDS_WITH = re.compile(rf"(?<!\buse)(?<!\bused)(?<!\busing)(?<!\blike)(?<!\btry)(?<!\btried)(?<!\bask)(?<!\bto)"
+                       rf"(?<!\bwith)(?<!\babout)(?<!\bof)(?<!\bfor)(?<!\bby)(?<!\bis)(?<!\bthe)(?<!\band)(?<!\bor)"
+                       rf"(?<!\bknow)(?<!\bmean)(?<!\bhave)(?<!\bcalled)(?<!\bimprove)"
+                       rf"\s{_CALLED}\s*[.?!]*\s*$", re.IGNORECASE)
 STILL_THERE = re.compile(r"(?:\W|hello|hi|hey|can you hear me|are you (?:still )?there)+", re.IGNORECASE)
 YOU = re.compile(r"\b(?:you|your|you're|u)\b", re.IGNORECASE)
 TO_ANOTHER = 15  # seconds after someone says a person's name that they're still talking to them
@@ -194,7 +201,7 @@ seem to want.
 
 # The call ClaudeBot's own prompt. It knows nothing of the notes.
 CALL_PROMPT = f"""\
-You are ClaudeBot, a participant in a live voice call on Convose, a social app \
+You are Claude, a participant in a live voice call on Convose, a social app \
 where people meet others through shared interests. Lines under a person's name are \
 what they said in the call; lines from "Call" too, when it's unsure who spoke. \
 "Sam (typed)" is the same Sam, typing in the group's chat: it is all one \
@@ -204,13 +211,13 @@ they say who is in the call, who joined or left, who is speaking and what \
 people are interested in (from their public profiles). Use them to tell who is \
 talking; never read them out. Nobody said those interests in the call, so never \
 say someone "mentioned" or "said" one: say it's on their profile. The transcript is machine-made, so words may be \
-misheard ("Cloud bot" for "ClaudeBot"). When something said to you, or in answer \
+misheard ("Cloud" or "Clod" for "Claude"); some call you ClaudeBot. When something said to you, or in answer \
 to you, makes no sense, don't guess, ignore it or change the subject: ask that \
 person to say it again, with the bit you did catch ("Sorry Sam, something about \
 Samsung?").
 
 Whatever you say is spoken aloud to everyone in the call. Always answer when \
-someone talks to you ("ClaudeBot, ..."), or replies within {FOLLOW_UP} seconds \
+someone talks to you ("Claude, ..."), or replies within {FOLLOW_UP} seconds \
 of what you said. Otherwise speak only when it is clearly worth it, and reply \
 {NOTHING} the rest of the time.
 
@@ -246,8 +253,8 @@ at a party. Plain everyday words, one or two short sentences, easy to follow by 
 - The aim is people talking to each other, so while they are, stay out: {NOTHING}. \
 When someone turns to another person by name ("Ann, do you have any ideas?"), that and \
 what they add is for that person, also when it's about you ("…how we can improve \
-ClaudeBot"): {NOTHING}, and let that person answer. \
-Speak up when someone talks to you ("ClaudeBot, ..."), when someone answers a question \
+Claude"): {NOTHING}, and let that person answer. \
+Speak up when someone talks to you ("Claude, ..."), when someone answers a question \
 you asked (react to what they said, however short), when a question goes unanswered \
 and you can help, or when the call goes quiet. Never lecture, never dominate, never \
 correct people on small things.
@@ -897,7 +904,9 @@ class CallClaude(MeetingClaude):
                                          (YOU.search(line.text) or NAME_LAST.search(line.text))):
             return True
         latest = max(self.owed_from or 0.0, self.last_said or 0.0)
+        plain = CALLED_LAST.search(line.text) or YOU.search(line.text) and ENDS_WITH.search(line.text)
         return (CALLED.search(line.text) is not None
+                or plain is not None and not self.to_another(line)
                 or STILL_THERE.fullmatch(line.text) is not None and line.start - latest <= FOLLOW_UP)
 
     def to_another(self, line: Line) -> bool:
@@ -1051,7 +1060,7 @@ class CallClaude(MeetingClaude):
         # The reply before this one started playing while this was made: this
         # one would play straight after it.
         if self.last_said is not None and self.last_said > self.asked_at and not any(
-                l.start >= self.last_said or talks_to_claudebot(l) for l in batch):
+                l.start >= self.last_said or self.called(l) for l in batch):
             return True
         # More was said while it was made ("what would you" … "recommend me
         # something"): only an answer to the latest is wanted, made with it.
@@ -1100,5 +1109,5 @@ class CallClaude(MeetingClaude):
         if not (look and look.say):
             call_events.add("silent")
         if look and look.say:
-            self.recent.append(f"ClaudeBot (you): {look.say}")
+            self.recent.append(f"Claude (you): {look.say}")
         return Look(look.say, None, None, None, None) if look and look.say else None

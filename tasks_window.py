@@ -46,13 +46,13 @@ BUTTON_TIPS = {
     "Open": "Carries on this task's conversation in a Terminal window",
     "Done": "Marks this as looked at and moves it to Checked. Nothing in your code changes.",
 }
-CALL_TITLES = {"Users": "ClaudeBot → call · Users", "Team": "ClaudeBot → call · Team"}
+CALL_TITLES = {"Users": "Claude → call · Users", "Team": "Claude → call · Team"}
 LOG_TITLES = {False: "Claude voice log", True: "Hide Claude voice log"}
 MEETING_TITLES = {False: "Start meeting notes", True: "End meeting notes"}
 CALL_TIPS = {
-    "Users": "Puts ClaudeBot in the Convose call to talk with Convose users: a friendly guest that "
+    "Users": "Puts Claude in the Convose call to talk with Convose users: a friendly guest that "
              "never talks about the code. The bot tab (?bot=1&voice=claude) must be in the call.",
-    "Team": "Puts ClaudeBot in the Convose call to talk with the Convose team. "
+    "Team": "Puts Claude in the Convose call to talk with the Convose team. "
             "The bot tab (?bot=1&voice=claude) must be in the call.",
 }
 SECTION_TIPS = {
@@ -448,8 +448,8 @@ class TasksWindow:
                     CALL_TITLES[audience], "callClicked:", audience, CALL_TIPS[audience]))
         else:
             self.bar_row.addArrangedSubview_(self.bar_button(
-                f"Take ClaudeBot out of the call · {self.call}", "callClicked:", "remove",
-                "ClaudeBot stops listening and talking in the Convose call"))
+                f"Take Claude out of the call · {self.call}", "callClicked:", "remove",
+                "Claude stops listening and talking in the Convose call"))
         if self.voices:
             # Looks like the buttons: no bezel, the same fill, height and font.
             menu = FlatMenu.alloc().initWithFrame_pullsDown_(((0, 0), (120, BAR_BUTTON_HEIGHT)), False)
@@ -464,7 +464,7 @@ class TasksWindow:
                 menu.intrinsicContentSize().width + 2 * BAR_BUTTON_HEIGHT * 0.4).setActive_(True)
             menu.setTarget_(self.delegate)
             menu.setAction_("voiceChanged:")
-            menu.setToolTip_("The voice ClaudeBot uses when it speaks in the call")
+            menu.setToolTip_("The voice Claude uses when it speaks in the call")
             self.bar_row.addArrangedSubview_(menu)
         self.bar_row.addArrangedSubview_(self.bar_button(
             MEETING_TITLES[self.meeting], "meetingClicked:", None,
@@ -473,7 +473,7 @@ class TasksWindow:
             "Ends the meeting notes; you're asked whether to save them"))
         self.bar_row.addArrangedSubview_(self.bar_button(
             LOG_TITLES[not self.log_pane.isHidden()], "logClicked:", None,
-            "Exactly what the call ClaudeBot hears and is sent, as it happens, and what it answers"))
+            "Exactly what Claude hears in the call and is sent, as it happens, and what it answers"))
 
     def set_call(self, audience: str | None) -> None:
         self.call = audience
