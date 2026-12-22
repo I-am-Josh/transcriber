@@ -16,9 +16,10 @@ EVERY = 15  # seconds between checks
 MIN_WORDS = 3  # shorter lines aren't worth a check
 MAX_EACH = 2  # corrections per person per check: more would be a flood
 TIMEOUT = 60
-# Words heard from someone before their level is judged. With 200, or 300, the
-# same person came out anywhere from B1 to C1 (2026-12-22 call).
-LEVEL_WORDS = 400
+# Words heard from someone before their level is judged: a rough level soon is
+# wanted. 60 gave 7 of 8 people the level all their words did, and the eighth
+# one lower (2026-12-22 calls); with 400 most had left before they got one.
+LEVEL_WORDS = 60
 STOP = re.compile(r"\b(?:stop|don't|do not) correct(?:ing)?\b", re.IGNORECASE)
 SOMEONE = "Someone"  # said by who knows whom
 LEVELS = ("A1", "A2", "B1", "B2", "C1", "C2")

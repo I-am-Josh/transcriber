@@ -227,3 +227,5 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-22 22:27 call: "Go on, I'm listening" talked over someone, so a
   half-finished line now gets silence, and a question only once they stop. With
   one person that is after 3 s of quiet, not 8. See F25 and F26.
+- 2026-12-22, later still: the level is posted after 60 words, not 400: Josh
+  wants a rough one soon, and it came out the same for 7 of 8 people.
