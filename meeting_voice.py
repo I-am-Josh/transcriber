@@ -371,7 +371,7 @@ class Voice:
         return self.clock() - self.last_asked < LISTENER_GONE
 
     def fresh(self, item) -> bool:
-        return item["generation"] == self.generation and self.clock() - item["made"] <= MAX_AGE
+        return item["generation"] in (None, self.generation) and self.clock() - item["made"] <= MAX_AGE
 
     def next_speech(self, wait: float, alive: Callable[[], bool] = lambda: True) -> bytes | None:
         """The next item for the tab, as JSON, or None after `wait` seconds.
@@ -397,7 +397,7 @@ class Voice:
                 print(f"[voice] line {item['id']} kept: the tab that asked has gone", flush=True)
                 break
             if self.fresh(item):
-                body = json.dumps({key: item[key] for key in ("id", "kind", "text", "pcm")}).encode()
+                body = json.dumps({key: item[key] for key in ("id", "kind", "text", "pcm", "to")}).encode()
                 print(f"[voice] line {item['id']} handed to the tab", flush=True)
                 call_events.add("handed", id=item["id"])
             else:
@@ -413,14 +413,23 @@ class Voice:
         return self.add("say", text)
 
     def post(self, text: str) -> bool:
-        """Put `text` in the call's chat. False if no tab is there to post it."""
+        """Put `text` in the call's chat. False if no tab is there to post it.
+        Like a message, not taken back by withdraw() or forget()."""
         return self.add("post", text)
 
-    def add(self, kind: str, text: str) -> bool:
+    def message(self, to: str, text: str) -> bool:
+        """Send `text` privately to `to`, someone in the call. False if no tab
+        is there to send it. Not taken back by withdraw() or forget()."""
+        return self.add("message", text, to)
+
+    def add(self, kind: str, text: str, to: str | None = None) -> bool:
         if self.server is None or not self.connected():
             return False
         number = self.last_id = next(self.ids)
-        call_events.add("said", id=number, text=text)
+        if kind != "say":
+            call_events.add(kind, id=number, text=text, to=to)
+        else:
+            call_events.add("said", id=number, text=text)
         self.work.put(
             {
                 "id": number,
@@ -429,7 +438,8 @@ class Voice:
                 "pcm": None,
                 "voice": VOICES[self.voice_name],
                 "made": self.clock(),
-                "generation": self.generation,
+                "to": to,
+                "generation": self.generation if kind == "say" else None,
             }
         )
         return True
@@ -451,7 +461,7 @@ class Voice:
                     call_events.add("made", id=item["id"], seconds=self.lengths[item["id"]])
                     if len(self.lengths) > 50:  # ones never played
                         self.lengths.pop(next(iter(self.lengths)))
-                if item["generation"] == self.generation:
+                if item["generation"] in (None, self.generation):
                     self.speech.put(item)
             except Exception as error:
                 print(f"[voice] couldn't make speech: {error}", flush=True)
@@ -472,8 +482,12 @@ class Voice:
     def forget(self):
         """Drop anything not yet spoken (Claude was dismissed)."""
         self.generation += 1
+        kept = []
         while True:
             try:
-                self.speech.get_nowait()
+                kept.append(self.speech.get_nowait())
             except queue.Empty:
-                return
+                break
+        for item in kept:
+            if item["generation"] is None:  # a message to someone still goes out
+                self.speech.put(item)

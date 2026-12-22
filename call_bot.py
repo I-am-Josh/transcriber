@@ -16,6 +16,7 @@ import time
 import call_events
 import call_log
 
+from corrections import Corrector
 from meeting import CALL, CALL_BOT, Line
 from meeting_claude import NAME, CallClaude, only_filler
 from meeting_voice import LineSpeech
@@ -49,6 +50,7 @@ LINE_SPEECH = 0.25  # seconds
 # the call if it showed anyone this long before it, during it or after it.
 SHOWN_BEFORE = 0.5  # seconds
 SHOWN_AFTER = 1.0
+ALONE_SHARE = 0.8  # of the speaking shown: surely their line, so a correction goes to the right person
 
 
 def speaking_names(text):
@@ -87,15 +89,18 @@ class CallBot:
         self.stopped = threading.Event()
         self.claude = claude(say=self.say, audience=lambda: self.audience,
                              talking=self.talking)
+        self.corrector = Corrector(voice.message, voice.post)
 
     def start(self):
         call_events.start()
         self.claude.start()
+        self.corrector.start()
         threading.Thread(target=self.watch_gap, daemon=True).start()
 
     def stop(self):
         self.stopped.set()
         self.claude.stop()
+        self.corrector.stop()
         self.voice.forget()  # what it hasn't said yet is no longer wanted
         call_events.stop()
 
@@ -154,8 +159,9 @@ class CallBot:
                 self.speaking.append((self.clock() if at is None else at, names))
         self.claude.hear_room(text, at)
 
-    def who_spoke(self, start, end):
-        """Who the call showed speaking for most of start..end, or None."""
+    def who_spoke(self, start, end, share=0.0):
+        """Who the call showed speaking for most of start..end, or None: also
+        when they were less than `share` of all the speaking it showed."""
         start, end = start - SPEAKING_SLACK, end + SPEAKING_SLACK
         with self.lock:
             changes = list(self.speaking)
@@ -166,7 +172,10 @@ class CallBot:
             if overlap > 0:
                 for name in names:
                     spoke[name] += overlap
-        return spoke.most_common(1)[0][0] if spoke else None
+        if not spoke:
+            return None
+        name, spent = spoke.most_common(1)[0]
+        return name if spent >= share * sum(spoke.values()) else None
 
     # Worker thread
     def has_work(self):
@@ -207,6 +216,7 @@ class CallBot:
             call_events.add("heard", start=utterance.start, end=utterance.end, text=text, name=name)
             if NAME.search(text):
                 self.voice.hum()
+            self.corrector.hear(self.who_spoke(utterance.start, utterance.end, share=ALONE_SHARE), text)
             if not only_filler(text):
                 self.withdraw(utterance.start)
             self.claude.hear([Line(utterance.speaker, utterance.start, utterance.end, text)])

@@ -93,7 +93,7 @@ def test_say_uses_the_chosen_voice(voice_with_tab):
 def test_post_item_has_no_audio(voice_with_tab):
     voice_with_tab.post("Takeaways: x")
     item = json.loads(get_speech(voice_with_tab))
-    assert item == {"id": ANY, "kind": "post", "text": "Takeaways: x", "pcm": None}
+    assert item == {"id": ANY, "kind": "post", "text": "Takeaways: x", "pcm": None, "to": None}
 
 
 def test_items_keep_their_order_and_ids_grow(voice_with_tab):
@@ -388,3 +388,11 @@ def test_a_gap_before_it_turns_to_someone():
     joined = mv.with_gap(np.concatenate([loud, quiet]), np.concatenate([quiet, loud]))
     silent = np.count_nonzero(joined == 0) / mv.KOKORO_RATE
     assert abs(silent - mv.TURN_GAP) < 0.01
+
+
+def test_a_message_to_someone_outlives_a_withdrawn_reply(voice_with_tab):
+    assert voice_with_tab.message("Josh", "B2 mistake")
+    voice_with_tab.work.join()
+    voice_with_tab.withdraw()
+    item = json.loads(voice_with_tab.next_speech(5))
+    assert (item["kind"], item["to"], item["text"], item["pcm"]) == ("message", "Josh", "B2 mistake", None)

@@ -206,3 +206,13 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   when it wasn't named. A silence never started one. See F18 to F20. Who is in
   the call was only read from the first list, so one-to-one stayed on after
   others joined; now joins and leaves count.
+- 2026-12-22: English corrections (`corrections.py`), for everyone in the call,
+  as Josh asked: every 20 s its own Claude (Sonnet) checks the new lines, and
+  each mistake goes to the speaker as a private Convose message ("B1 mistake",
+  the mistake, the correction). After 400 words from someone, their level is
+  posted once in the group's chat. "Stop correcting me" ends both for that
+  person. Only lines where the call showed almost only them speaking count. The
+  tab sends private messages the way a wave from a profile goes; the backend
+  refuses them from guests (`signup_required`), so the bot must be signed up.
+  Known weak spots: misheard words can look like mistakes, and levels come out
+  a bit low (the transcript loses fluency).

@@ -38,6 +38,12 @@ class FakeVoice:
     def hum(self):
         self.hums += 1
 
+    def message(self, to, text):
+        return True
+
+    def post(self, text):
+        return True
+
     def withdraw(self):
         self.withdrawals += 1
 
@@ -306,3 +312,13 @@ def test_its_name_gets_a_hum_at_once():
     assert voice.hums == 0
     bot.write_down(Utterance(CALL, 3.0, 4.0, None), "What what do you think, Lord Bot?")
     assert voice.hums == 1
+
+
+def test_corrections_go_only_to_who_surely_said_it():
+    bot, _, _ = make()
+    bot.hear_room("Josh is speaking right now.", 100.0)
+    bot.hear_room("Ann and Josh are speaking right now.", 110.0)
+    bot.hear_room("No one is speaking right now.", 120.0)
+    assert bot.who_spoke(102, 108, share=0.8) == "Josh"
+    assert bot.who_spoke(112, 118, share=0.8) is None
+    assert bot.who_spoke(112, 118) in ("Ann", "Josh")
