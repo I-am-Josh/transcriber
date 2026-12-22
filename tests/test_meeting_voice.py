@@ -417,3 +417,9 @@ def test_a_comma_is_heard():
     silent = np.flatnonzero(spoken == 0)
     assert 11900 <= silent[0] and silent[-1] <= 12600 + int(mv.COMMA_GAP * mv.KOKORO_RATE)
     assert len(mv.with_comma_gaps(audio, tokens[:1])) == len(audio)
+
+
+def test_a_name_in_capitals_is_said_as_a_name():
+    assert mv.speakable("Hi MOHAMMED, welcome.") == "Hi Mohammed, welcome."
+    for initials in ("Hi AJ.", "Hi JMKO.", "It uses HTTPS."):
+        assert mv.speakable(initials) == initials

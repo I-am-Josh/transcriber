@@ -66,8 +66,13 @@ TURN_GAP = 0.75  # seconds
 COMMA_GAP = 0.18  # seconds
 
 
+# A name typed in capitals ("AZZEDDIN") was read out letter by letter. Up to
+# four letters may be initials, and with no vowel ("HTTPS") it can't be a word.
+CAPITALS = re.compile(r"\b(?=[A-Z]*[AEIOUY])[A-Z]{5,}\b")
+
+
 def speakable(text: str) -> str:
-    return PATH.sub(r"\1", text)
+    return CAPITALS.sub(lambda name: name[0].capitalize(), PATH.sub(r"\1", text))
 
 
 def with_gap(before: np.ndarray, after: np.ndarray) -> np.ndarray:
