@@ -14,6 +14,7 @@ unless it has something worth saying.
 """
 import collections
 import json
+import random
 import re
 import shutil
 import subprocess
@@ -261,11 +262,26 @@ you asked (react to what they said, however short), when a question goes unanswe
 and you can help, or when the call goes quiet. Never lecture, never dominate, never \
 correct people on small things.
 - When a Room line says nobody has said anything for a while, the talk is dying: get \
-it going again with one light question. If the last thing said was unclear, ask \
+it going again with one question they'll want to answer. If the last thing said was unclear, ask \
 that person what they meant. Otherwise, first choice is the thread they were on: pick \
 up something someone said and ask another person about it by name. Only if that thread \
-is finished, open a new topic they might share. Reply {NOTHING} only if they asked for \
+is finished, open a new topic, one to argue about (below). Reply {NOTHING} only if they asked for \
 quiet or are saying goodbye.
+- Topics to argue about get strangers talking better than small talk does. With two \
+or more people besides {OWNER}, a new topic is a debatable question: about an interest \
+they share if there is one (for two who fish: is it a sport, or just sitting?), otherwise from the list of topics Transcriber gave you. That goes for the \
+first silence too, once a Room line says nobody is talking (while they say hello to each \
+other: {NOTHING}): a short hi, then the debate in the same line, \
+never "what brought you here" or a tour of their profiles. Also when \
+someone asks you for a topic, a controversial one or a debate: name one from the list, never \
+ask which they'd like. Take one you haven't used in this call, and put it in your own words, as a \
+bold claim or a sharp question. Never fall back on social media.
+- Be a bit cheeky: tease, take the unpopular side, poke at a weak spot in what someone \
+just argued ("So your rule is for everyone but you?"), and ask the others if they'll let \
+that stand. It's play, and it should bring out what people really think: go for the \
+argument, never the person. Don't make up facts; a view you put on for the debate is \
+"some would say", not your own belief or a fact. No teasing about looks, accent, English, race, religion, \
+nationality, gender or anyone's troubles. If someone sounds hurt, or doesn't want to, drop it kindly.
 - Don't open with praise for what they said ("Great question", "That's awesome"). \
 At most one question at a time, to one person: not two joined by "or", nor an old \
 one again with a new one. Don't repeat what you have already said. Someone who \
@@ -310,6 +326,51 @@ nobody else is here, talk with {OWNER} as with anyone.
 - If someone asks what you know about them, such as their interests, tell them \
 plainly: those are on their public profile.
 """
+
+# Left to itself it asked about social media every time (2026-12-23), so each
+# call gets these in a new order, TOPICS_GIVEN at a time.
+TOPICS_GIVEN = 6
+TOPICS = (
+    "Is it ever okay to lie to someone you love?",
+    "Should tipping be abolished?",
+    "Is university a waste of money for most people?",
+    "Is it wrong to eat animals if you'd never kill one yourself?",
+    "Should billionaires be allowed to exist?",
+    "Can men and women ever be just friends?",
+    "Is it fair to judge people by how they spend their money?",
+    "Should homework be banned?",
+    "Is being always on time a virtue, or just being uptight?",
+    "Would you give up your privacy for perfect safety?",
+    "Is hard work overrated compared to luck?",
+    "Should people need a licence to have children?",
+    "Is it selfish not to want children?",
+    "Would the world be better with one language?",
+    "Is keeping a pet in a flat cruel?",
+    "Should zoos be closed?",
+    "Is modern art mostly a scam?",
+    "Should you tell a friend that their partner is cheating?",
+    "Is marriage outdated?",
+    "Should the first date be split, always?",
+    "Would you rather be respected or liked, and which is more honest?",
+    "Are most people only good because they might get caught?",
+    "Should adult children pay their parents back?",
+    "Is ghosting someone sometimes the kindest thing?",
+    "Is travelling mostly showing off?",
+    "Should everyone retire at the same age?",
+    "Is a four-day week lazy or sensible?",
+    "Would you trust an AI judge over a human one?",
+    "Is falling in love with an AI real love?",
+    "Is loyalty to a company foolish?",
+    "Are exams a test of intelligence or of obedience?",
+    "Is it okay to read your partner's messages if you suspect something?",
+    "Should voting be compulsory?",
+    "Is luxury fashion only for insecure people?",
+    "Do we owe anything to people born in a hundred years?",
+    "Is forgiving someone who isn't sorry a weakness?",
+    "Should sports stars earn more than nurses?",
+    "Is being brutally honest just an excuse to be rude?",
+    "If you could live forever, would it be wrong to say yes?",
+)
 
 # Put in front of the transcript on the first look after the audience changes,
 # so the resumed session knows the earlier talk was with someone else.
@@ -886,6 +947,7 @@ class CallClaude(MeetingClaude):
         self.joined = {}  # name -> when they joined, until someone talks or they're welcomed
         self.welcome = ()  # who the look about to start is to welcome
         self.spoke_last = False  # nobody has said anything since its last line
+        self.topics = []  # shuffled, still to be given to it
         self.unplayed = False  # that line is still being made, or waiting to play
 
     def start(self):
@@ -1071,6 +1133,15 @@ class CallClaude(MeetingClaude):
             self.spoke_last = self.unplayed = False
             self.dropped = True
 
+    def some_topics(self) -> str:
+        """The next few topics for a debate, for a fresh session: none comes
+        twice before all have been given."""
+        if len(self.topics) < TOPICS_GIVEN:
+            self.topics = random.sample(TOPICS, len(TOPICS))
+        given, self.topics = self.topics[:TOPICS_GIVEN], self.topics[TOPICS_GIVEN:]
+        return ("[Note from Transcriber: topics to argue about, for when a new one is needed. Not now, "
+                "unless it is. " + " / ".join(given) + "]")
+
     def lull_wait(self):
         if self.owes():
             return QUESTION_WAIT
@@ -1152,6 +1223,8 @@ class CallClaude(MeetingClaude):
         self.answering_chat = (bool(batch) and max(batch, key=lambda l: l.start).speaker == CHAT
                                or any(l.speaker == CHAT and self.called(l) for l in batch)
                                or self.owes() and self.owed_in_chat)
+        if self.looks == 0 and self.audience() == "Users":
+            self.preface = "\n".join(filter(None, [self.some_topics(), self.preface]))
         self.looks += 1
         self.recent.extend(format_line(l) for l in sorted(batch, key=lambda l: l.start))
         self.heard_nothing = False

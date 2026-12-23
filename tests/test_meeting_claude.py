@@ -893,6 +893,26 @@ def test_what_interrupted_it_is_answered_at_once():
     assert "You were interrupted" in sent[0] and "What do you think?" in sent[0]
 
 
+def test_each_session_gets_other_topics_to_argue_about():
+    # 2026-12-23: asked for a controversial topic, it was social media every time.
+    call, _ = group_call()
+    sent = []
+    call.run = fake_claude(["PASS"] * 3, [])
+    call.sending = lambda batch, transcript: sent.append(transcript)
+    call.ask([])
+    call.ask([])
+    call.looks = mc.FRESH_AFTER
+    call.ask([])
+    given = [[t for t in mc.TOPICS if t in transcript] for transcript in sent]
+    assert [len(topics) for topics in given] == [mc.TOPICS_GIVEN, 0, mc.TOPICS_GIVEN]
+    assert not set(given[0]) & set(given[2])
+    team, _ = group_call("Team")
+    team.run = fake_claude(["PASS"], [])
+    team.sending = lambda batch, transcript: sent.append(transcript)
+    team.ask([])
+    assert "topics to argue about" not in sent[-1]
+
+
 def test_it_leaves_silences_alone_with_the_team_and_with_nobody_there():
     for audience, note in (("Team", "Josh is speaking right now."), ("Users", mc.ALONE)):
         call, clock = group_call(audience)
