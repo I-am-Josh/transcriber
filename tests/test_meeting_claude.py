@@ -913,6 +913,36 @@ def test_each_session_gets_other_topics_to_argue_about():
     assert "topics to argue about" not in sent[-1]
 
 
+def test_a_topic_it_opens_is_passed_on_once_its_line_is_heard():
+    call, clock = group_call()
+    told = []
+    call.on_topic = told.append
+    look = '{"say": "Tips are a scam, agree?", "topic": "Should tipping be abolished?"}'
+    call.run = fake_claude([look, look, '{"say": "Why, Ben?"}'], [])
+    call.ask([said(clock, "Give us a topic.")])
+    assert told == []  # not heard yet: it may be taken back
+    call.played(3.0, "Tips are a scam, agree?")
+    assert told == ["Should tipping be abolished?"]
+    call.ask([])  # the same one again
+    call.ask([])
+    call.played(1.0, "Why, Ben?")
+    assert told == ["Should tipping be abolished?"]
+
+
+def test_a_topic_can_arrive_after_its_line_started():
+    call, clock = group_call()
+    told = []
+    call.on_topic = told.append
+    call.run = fake_claude(['{"say": "Tips are a scam, agree?", "topic": "Should tipping be abolished?"}'] * 2, [])
+    call.played(3.0, "Tips are a scam, agree?")
+    call.ask([said(clock, "Give us a topic.")])
+    assert told == ["Should tipping be abolished?"]
+    typed = Line(mc.CHAT, clock(), clock(), "claudebot, a topic?", "Ann (typed)")
+    call.posted_topics.clear()
+    call.ask([typed])  # answered in the chat: it's there already
+    assert len(told) == 1
+
+
 def test_it_leaves_silences_alone_with_the_team_and_with_nobody_there():
     for audience, note in (("Team", "Josh is speaking right now."), ("Users", mc.ALONE)):
         call, clock = group_call(audience)

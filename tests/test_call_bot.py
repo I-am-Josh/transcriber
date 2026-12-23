@@ -394,6 +394,12 @@ def test_claude_knows_what_was_posted_for_it():
     assert bot.claude.room[0][1] == "You posted in the group's chat: Jamal: ❌ he go ✅ he goes"
 
 
+def test_a_topic_it_opens_goes_in_the_chat():
+    bot, voice, _ = make()
+    bot.claude.on_topic("Should tipping be abolished?")
+    assert voice.posted == ["Topic: Should tipping be abolished?"]
+
+
 def test_names_with_the_audio_replace_the_rooms_notes():
     # The notes leave out silences, so the last speaker stayed on in them.
     bot, _, _ = make()

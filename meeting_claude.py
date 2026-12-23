@@ -242,6 +242,13 @@ posted in the group's chat. Explain that when asked, and never correct anyone al
 Reply with exactly one JSON object, {{"say": "..."}}, one or two short sentences \
 of plain spoken text, under 25 words in all (a long line gets talked over), or \
 with exactly {NOTHING}.
+
+Whenever your line puts a different topic to the call than the one before, add it: \
+{{"say": "...", "topic": "Should tipping be abolished?"}}. That is every time: asked for, your own \
+idea, or in place of one that didn't catch on (take that from your list too). It's put in the group's chat, \
+so people who didn't catch it can read it: one short question in easy words, without names, that \
+makes sense by itself. Only for a new topic: not for a hello, small talk, or a next question on the \
+same topic.
 """
 
 # Appended to CALL_PROMPT when ClaudeBot was put in the call for Users.
@@ -432,6 +439,7 @@ class Look(NamedTuple):
     brain_update: str | None
     could_do: str | None
     task: str | None
+    topic: str | None = None  # what the call is to talk about now, when "say" opens a new topic
 
 
 KEYS = {"say", "takeaways", "brain_update", "could_do", "task"}
@@ -500,7 +508,7 @@ def parse_look(result: str | None, addressed: bool) -> Look | None:
         could_do, task = " ".join(x for x in (could_do, task) if x), None
     if not any((say, takeaways, brain, could_do, task)):
         return None
-    return Look(say, takeaways, brain, could_do, task)
+    return Look(say, takeaways, brain, could_do, task, _text(data.get("topic")))
 
 
 def find_claude() -> str | None:
@@ -947,6 +955,10 @@ class CallClaude(MeetingClaude):
         self.joined = {}  # name -> when they joined, until someone talks or they're welcomed
         self.welcome = ()  # who the look about to start is to welcome
         self.spoke_last = False  # nobody has said anything since its last line
+        self.topic = None  # (its line, the topic that opens), till the line is heard
+        self.heard_line = None  # its latest line that started playing
+        self.posted_topics = set()
+        self.on_topic = lambda topic: None  # a topic it has opened aloud, for the chat
         self.topics = []  # shuffled, still to be given to it
         self.unplayed = False  # that line is still being made, or waiting to play
 
@@ -1106,6 +1118,19 @@ class CallClaude(MeetingClaude):
         self.spoke_last, self.unplayed = True, False
         if text:
             self.recent.append(f"Claude (you): {text}")
+        self.heard_line = text
+        self.tell_topic()
+
+    def tell_topic(self):
+        """Pass on the topic its line opened, once people hear that line. Its
+        words are spoken before the look is done, so either can come first."""
+        topic = self.topic
+        if topic is None or topic[0] != self.heard_line:
+            return
+        self.topic = None
+        if topic[1].lower() not in self.posted_topics:
+            self.posted_topics.add(topic[1].lower())
+            self.on_topic(topic[1])
 
     def stopped_speaking(self):
         """Its line was cut short, so it's no longer speaking."""
@@ -1232,6 +1257,9 @@ class CallClaude(MeetingClaude):
         look = super().ask(batch, False, room)
         if look and look.say and not self.withheld:
             self.owed_from = None
+        if look and look.say and look.topic and not self.answering_chat:  # there it's in writing already
+            self.topic = (look.say, look.topic)
+            self.tell_topic()
         if look and look.say and "interests" in look.say:  # told: once each
             self.few = {name: count for name, count in self.few.items() if name not in look.say}
         # Every look in the call log, so a silence or a reply can be traced.
