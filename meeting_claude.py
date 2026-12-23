@@ -81,6 +81,7 @@ LULL = 8  # seconds
 FEW_INTERESTS = 3
 HEARD_FROM = 3  # lines from them first: not the first thing a newcomer hears
 INTERESTS = re.compile(r"What these people are interested in \([^)]*\) — (.*?)\. Stay on whatever", re.DOTALL)
+FIRST_HELLO = 1  # just in the call itself, with nobody talking: people wait for it to say something
 LULL_ALONE = 3  # with one person: nobody else will answer them
 ANSWERED = 3  # the one person answering it has stopped: it's its turn
 CHAT_WAITS = 5  # seconds something typed waits at most while someone talks
@@ -1228,7 +1229,8 @@ class CallClaude(MeetingClaude):
             return False  # a look takes a second or two: the voice may need the next one
         newcomers = self.newcomers()
         if self.audience() == "Users" and newcomers and not self.talking() and self.clock() - max(
-                self.speech_at(), self.quiet_from, *(self.joined[n] for n in newcomers)) >= LULL_ALONE:
+                self.speech_at(), self.quiet_from, *(self.joined[n] for n in newcomers)) >= (
+                LULL_ALONE if self.looks or self.last_said else FIRST_HELLO):
             self.welcome, self.joined, self.nudged = newcomers, {}, True
             return True
         if self.audience() == "Users" and self.people and self.last_heard and not self.talking():

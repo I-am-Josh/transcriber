@@ -924,6 +924,22 @@ def test_a_reply_in_the_chat_does_not_hide_what_is_being_said_aloud():
     assert call.addressed_to(typed(clock, "thanks, that helps me"), None)
 
 
+def test_its_first_hello_comes_sooner_than_a_welcome():
+    # 2026-12-23 17:21: people waited half a minute for it to say anything.
+    call, clock = group_call()
+    clock.now += mc.FIRST_HELLO
+    assert call.is_due() and call.welcome
+    call.run = fake_claude(['{"say": "Hi Ben!"}'], [])
+    call.ask([])
+    call.played(1.0, "Hi Ben!")
+    clock.now += 10
+    call.hear_room("Sarah joined the call.")
+    clock.now += mc.FIRST_HELLO
+    assert not call.is_due()
+    clock.now += mc.LULL_ALONE
+    assert call.is_due() and call.welcome == ["Sarah"]
+
+
 def test_a_silence_is_looked_at_once():
     call, clock = group_call()
     call.hear([said(clock, "So that was my trip to Turkey.")])
