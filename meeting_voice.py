@@ -2,7 +2,7 @@
 
 The words are turned into speech on this Mac with Kokoro, a small neural voice
 run locally through mlx-audio (free, offline), and handed to a browser tab that
-sits in the Convose call as a participant: the bot tab in convose-web, opened
+sits in the Convose call as a participant: the bot tab in convose-web-next, opened
 with ?bot=1&voice=claude. That tab asks this little local server for the next
 item and either speaks it into the call through its made-up microphone ("say")
 or posts it in the chat ("post"). Nothing goes out unless such a tab is asking.
@@ -26,7 +26,7 @@ import numpy as np
 
 import call_events
 
-PORT = 8791  # the bot tab looks here; keep in step with convose-web's src/bot/claudeVoice.js
+PORT = 8791  # the bot tab looks here; keep in step with convose-web-next's features/voice-bot/claude-voice.ts
 MODEL = "mlx-community/Kokoro-82M-bf16"
 LANG = "a"  # American English
 VOICES = {"Puck": "am_puck", "Heart": "af_heart"}  # shown name: Kokoro voice
@@ -344,7 +344,7 @@ class Voice:
                     pass  # the tab went away
 
             def do_POST(self):
-                """A room note from the tab (convose-web's src/bot/claudeVoice.js),
+                """A room note from the tab (convose-web-next's features/voice-bot/claude-voice.ts),
                 as plain text, so the browser sends it without a preflight."""
                 origin = self.headers.get("Origin", "")
                 length = int(self.headers.get("Content-Length") or 0)

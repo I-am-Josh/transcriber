@@ -90,12 +90,12 @@ Click a row to open its details; tasks you've marked Done are folded away under
 - **Start meeting notes**: the notes open beside the tasks, splitting the
   window; **End meeting notes** asks whether to save them and closes them.
 
-The ClaudeBot call buttons start convose-web's dev server themselves if it isn't
+The ClaudeBot call buttons start convose-web-next's dev server themselves if it isn't
 running, and open ClaudeBot's tab in your browser if no tab is on it. Who joined the call and their profile interests reach ClaudeBot even if
 it's put in the call after they joined.
 
 **ClaudeBot in the call.** For people to hear it, open a second browser tab on
-convose-web's dev server (port 3001), logged into a bot account, with
+convose-web-next's dev server (port 3012), logged into a bot account, with
 `?bot=1&voice=claude` at the end of the address, and join the call from it. The
 tab sends what it hears in the call to Transcriber, which writes it down for
 the call ClaudeBot, and plays its replies, made on this Mac with Kokoro (free).
@@ -104,10 +104,10 @@ someone says "ClaudeBot" or replies to it within 30 seconds, and gives way when
 someone really talks over it (not for a cough, a click or hum). The tab also
 tells it who is in the call, who joins and leaves, who is speaking and their
 profile interests. Adding ClaudeBot starts the dev server if nothing is
-listening on 3001 yet (its output goes to
+listening on 3012 yet (its output goes to
 `~/Library/Logs/Transcriber-devserver.log`); taking it out leaves the server
 running. Quitting stops it, but only a server Transcriber started itself: if
-something else already listens on 3001, that is left alone. While meeting notes run, what the call ClaudeBot
+something else already listens on 3012, that is left alone. While meeting notes run, what the call ClaudeBot
 says also shows in them.
 
 **The notes ClaudeBot** comes with meeting notes. It reads what's been said,

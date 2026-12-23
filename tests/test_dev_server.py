@@ -54,9 +54,9 @@ def test_not_listening_starts_npm_in_its_own_group_and_stop_signals_it(tmp_path)
     server.ensure(statuses.append)
     server.thread.join(2)
     (args, kwargs), = popens
-    assert args == ["/n/bin/npm", "start"]
+    assert args == ["/n/bin/npm", "run", "dev"]
     assert kwargs["cwd"] == tmp_path / "web" and kwargs["start_new_session"] is True
-    assert kwargs["env"]["PORT"] == "3001" and kwargs["env"]["BROWSER"] == "none"
+    assert kwargs["env"]["PORT"] == "3012" and kwargs["env"]["BROWSER"] == "none"
     assert kwargs["env"]["PATH"].startswith("/n/bin:")
     assert statuses == ["starting dev server…", None]
     server.stop(wait=True)

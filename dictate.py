@@ -1141,7 +1141,7 @@ class Dictation:
         self.voice.on_played = self.call_played
         self.voice.on_give_way = self.call_gave_way
         self.voice.on_call = self.call_audio
-        self.dev_server = DevServer()  # convose-web's, for the voice tab; one per app
+        self.dev_server = DevServer()  # convose-web-next's, for the voice tab; one per app
         self.call_bot = None  # a CallBot while ClaudeBot is in the call; set on the main thread
         # What the bot tab said about the call (who's in it, their interests),
         # kept for a call ClaudeBot added later: the tab tells each thing once.

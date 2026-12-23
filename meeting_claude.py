@@ -46,7 +46,7 @@ PAUSE = 3  # ...and only once nobody has said anything for this long
 FOLLOW_UP = 30  # seconds after ClaudeBot speaks in which Josh's next words are to it
 TIMEOUT = 240  # a look that takes longer is too late to help
 NOTHING = "PASS"
-# The tab's room note naming who's in the call (convose-web src/bot/roomContext.js).
+# The tab's room note naming who's in the call (convose-web-next features/voice-bot/room-context.ts).
 PEOPLE = re.compile(r"People in this call with you right now: ([^.]*)\.")
 # ...and its notes on who came and went since.
 CAME_OR_WENT = re.compile(r"(?:^|\. )([^.]*?) (joined|left) the call(?=\.)")
@@ -167,7 +167,7 @@ change he asked for; put it in "task".
 About yourself: ClaudeBot runs inside Transcriber, Josh's Mac app that writes these \
 meeting notes. Its code is in ~/Desktop/transcriber: the meeting notes, both \
 ClaudeBots' prompts (meeting_claude.py, and meeting_task.py for tasks), the call \
-ClaudeBot's Kokoro voice (meeting_voice.py) and starting convose-web's dev server \
+ClaudeBot's Kokoro voice (meeting_voice.py) and starting convose-web-next's dev server \
 (dev_server.py). Josh can switch that voice between Puck and Heart at any time with \
 the Voice menu in the Claude tasks window. A change to transcriber's Python code takes effect \
 once Josh quits and reopens the app, with no rebuild; only a change to build_app.sh, \

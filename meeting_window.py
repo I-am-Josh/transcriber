@@ -29,9 +29,9 @@ DEV_TITLES = {
 CLAUDE_STATES = {"listening": "ClaudeBot is listening", "thinking": "ClaudeBot is thinking…"}
 # What things do, shown on hover.
 DEV_TIPS = {
-    None: "Starts the old web app (convose-web) on this Mac. ClaudeBot needs it to speak in the call.",
-    "starting": "The old web app (convose-web) is starting up. Click to stop it.",
-    "on": "Stops the old web app (convose-web) that Transcriber started. ClaudeBot needs it to speak in the call.",
+    None: "Starts the web app (convose-web-next) on this Mac. ClaudeBot needs it to speak in the call.",
+    "starting": "The web app (convose-web-next) is starting up. Click to stop it.",
+    "on": "Stops the web app (convose-web-next) that Transcriber started. ClaudeBot needs it to speak in the call.",
     "elsewhere": "Something not started by Transcriber is already using the dev server's port, so it's left alone.",
 }
 INVITE_TIP = (

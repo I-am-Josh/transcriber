@@ -49,7 +49,7 @@ needed.
 ## Where it is today (measured 2026-12-18, Transcriber.log)
 
 - Hearing: Transcriber on Josh's Mac transcribes (Parakeet) the Mac's mic and
-  sound. The bot tab in the Convose call (convose-web `src/bot`) plays the voice.
+  sound. The bot tab in the Convose call (convose-web-next `src/features/voice-bot`, branch feat/claude-voice-bot; ported 2026-12-23 from convose-web `src/bot`, no longer changed) plays the voice.
 - Thinking: every reply runs the Claude Code CLI (`claude -p`). A look starts a
   median 3.6 s after speech ends (1 in 10 over 20 s) and takes a median 2 s more,
   so about 5 to 7 s of silence before it speaks.

@@ -39,7 +39,7 @@ REVIEW = """\
 Review the whole of ClaudeBot for things that no longer make sense. Read \
 transcriber/docs/claudebot/fix-log.md and self-check-notes.md first, then the \
 code (transcriber/meeting*.py, dictate.py's meeting parts, claudebot_*.py, \
-convose-web/src/bot), its prompts, tests, README.md and docs/superpowers. Look \
+convose-web-next-voice-bot/src/features/voice-bot), its prompts, tests, README.md and docs/superpowers. Look \
 for: an older fix that a later one made unnecessary; code nothing calls; two \
 fixes for one problem; prompts, comments or docs that describe behaviour that \
 has gone; fixes missing from the log. For each finding give the file and line, \

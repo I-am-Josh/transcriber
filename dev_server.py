@@ -1,4 +1,4 @@
-"""convose-web's dev server, for ClaudeBot's voice tab: the meeting window's
+"""convose-web-next's dev server, for ClaudeBot's voice tab: the meeting window's
 dev server button starts and stops it, and inviting ClaudeBot starts it if
 nothing is listening on its port. Only a server this app started is stopped.
 """
@@ -12,8 +12,10 @@ import threading
 import time
 from pathlib import Path
 
-FOLDER = Path.home() / "Desktop" / "convose-web"
-PORT = 3001
+# The voice bot's own checkout (branch feat/claude-voice-bot), until that is in
+# convose-web-next's dev branch.
+FOLDER = Path.home() / "Desktop" / "convose-web-next-voice-bot"
+PORT = 3012  # a login belongs to its port: changing this logs the bot account out
 TAB = f"http://localhost:{PORT}/?bot=1&voice=claude"  # ClaudeBot's voice tab
 LOG = Path.home() / "Library" / "Logs" / "Transcriber-devserver.log"
 START_TIMEOUT = 180  # seconds for the port to start listening
@@ -109,7 +111,7 @@ class DevServer:
             try:
                 with open(self.log, "ab") as out:
                     self.proc = self.popen(
-                        [npm, "start"], cwd=self.folder, env=env, stdout=out,
+                        [npm, "run", "dev"], cwd=self.folder, env=env, stdout=out,
                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True,
                     )
             except OSError as error:
