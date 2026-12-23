@@ -1146,9 +1146,22 @@ def test_a_topic_can_arrive_after_its_line_started():
     call.ask([said(clock, "Give us a topic.")])
     assert told == ["Should tipping be abolished?"]
     typed = Line(mc.CHAT, clock(), clock(), "claudebot, a topic?", "Ann (typed)")
-    call.posted_topics.clear()
+    call.posted_topic = None
     call.ask([typed])  # answered in the chat: it's there already
     assert len(told) == 1
+
+
+def test_a_topic_the_people_moved_on_to_is_passed_on_without_a_word():
+    # 2026-12-23 21:30: from an AI judge to whether AI is safe with secrets; the chat never said.
+    for audience, expected in (("Users", ["Is AI safe?", "Is luck real?", "Is AI safe?"]), ("Team", [])):
+        call, clock = group_call(audience)
+        told, spoken = [], []
+        call.on_topic, call.speak = told.append, spoken.append
+        call.run = fake_claude([f'{{"topic": "{t}"}}' for t in
+                                ("Is AI safe?", "is AI safe?", "Is luck real?", "Is AI safe?")], [])
+        for _ in range(4):
+            assert call.ask([said(clock, "I would not give it my PIN.")]) is None
+        assert told == expected and spoken == []  # the same one twice is one; going back to one is a change
 
 
 def test_it_leaves_silences_alone_with_the_team_and_with_nobody_there():

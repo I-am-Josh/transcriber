@@ -314,6 +314,12 @@ that person what they meant. Otherwise, first choice is the thread they were on:
 up something someone said and ask another person about it by name. Only if that thread \
 is finished, open a new topic, one to argue about (below). Reply {NOTHING} only if they asked for \
 quiet or are saying goodbye.
+- The people may change the topic themselves. When their talk has clearly settled on another \
+subject than the latest "Topic:" in the group's chat (two of them on it, or one saying a good deal \
+about it), put that in the chat too: add "topic" to your line (it needn't be your idea), or when you have nothing to say, reply \
+{{"topic": "Can we trust AI with our secrets?"}} instead of {NOTHING}: nothing is spoken then. Not for \
+a side remark, an example, a part of the same subject, hellos, where someone is from, sound trouble, \
+complaints to you or English corrections.
 - Topics to argue about get strangers talking better than small talk does. With two \
 or more people besides {OWNER}, a new topic is a debatable question: about an interest \
 they share if there is one (for two who fish: is it a sport, or just sitting?), otherwise from the list of topics Transcriber gave you. That goes for the \
@@ -479,12 +485,12 @@ class Look(NamedTuple):
     brain_update: str | None
     could_do: str | None
     task: str | None
-    topic: str | None = None  # what the call is to talk about now, when "say" opens a new topic
+    topic: str | None = None  # what the call is to talk about now, when "say" or the people open a new topic
 
 
-KEYS = {"say", "takeaways", "brain_update", "could_do", "task"}
+KEYS = {"say", "takeaways", "brain_update", "could_do", "task", "topic"}
 FENCE = re.compile(r"^```[a-zA-Z]*\s*(.*?)\s*```$", re.DOTALL)
-KEY = re.compile(r'"(?:say|takeaways|brain_update|could_do|task)"\s*:')
+KEY = re.compile(r'"(?:say|takeaways|brain_update|could_do|task|topic)"\s*:')
 SAY = re.compile(r'"say"\s*:\s*("(?:[^"\\\n]|\\.)*")')
 
 
@@ -546,9 +552,10 @@ def parse_look(result: str | None, addressed: bool) -> Look | None:
     )
     if task and not addressed:
         could_do, task = " ".join(x for x in (could_do, task) if x), None
-    if not any((say, takeaways, brain, could_do, task)):
+    topic = _text(data.get("topic"))
+    if not any((say, takeaways, brain, could_do, task, topic)):
         return None
-    return Look(say, takeaways, brain, could_do, task, _text(data.get("topic")))
+    return Look(say, takeaways, brain, could_do, task, topic)
 
 
 def find_claude() -> str | None:
@@ -1002,7 +1009,7 @@ class CallClaude(MeetingClaude):
         self.spoke_last = False  # nobody has said anything since its last line
         self.topic = None  # (its line, the topic that opens), till the line is heard
         self.heard_line = None  # its latest line that started playing
-        self.posted_topics = set()
+        self.posted_topic = None  # the latest one: what the chat says the call is about
         self.on_topic = lambda topic: None  # a topic it has opened aloud, for the chat
         self.topics = []  # shuffled, still to be given to it
         self.answers = []  # what was said aloud since its last line was heard
@@ -1232,9 +1239,12 @@ class CallClaude(MeetingClaude):
         if topic is None or topic[0] != self.heard_line:
             return
         self.topic = None
-        if topic[1].lower() not in self.posted_topics:
-            self.posted_topics.add(topic[1].lower())
-            self.on_topic(topic[1])
+        self.post_topic(topic[1])
+
+    def post_topic(self, topic):
+        if topic.lower() != (self.posted_topic or "").lower():
+            self.posted_topic = topic
+            self.on_topic(topic)
 
     def stopped_speaking(self):
         """Its line was cut short, so it's no longer speaking."""
@@ -1345,6 +1355,8 @@ class CallClaude(MeetingClaude):
             if close is not None:
                 close()
             self.preface = "\n".join([FRESH, *self.recent])
+            if self.posted_topic:
+                self.preface += f"\n[The latest topic in the group's chat: {self.posted_topic}]"
         if self.lull:
             self.lull = False  # a look after a dropped reply starts without is_due()
             now = self.clock()
@@ -1374,6 +1386,12 @@ class CallClaude(MeetingClaude):
                                 "these or other words, unless they talk about it: "
                                 + " / ".join(f'"{q}"' for q in self.asked_before))]
         spoken = any(l.speaker != CHAT and not only_filler(l.text) for l in batch)
+        if spoken and self.posted_topic and self.audience() == "Users":
+            now = self.clock()
+            room = [*room, Line(ROOM, now, now, f"Topic in the group's chat: \"{self.posted_topic}\" If you say "
+                                "something, end with \"topic\": that one, word for word, while they are still on it or "
+                                "only on a side remark; otherwise the question they are on now, in easy words. If you say "
+                                f"nothing: {NOTHING}, or only \"topic\" if they have settled on another one.")]
         typed_waits = spoken and any(l.speaker == CHAT for l in self.new)  # for the next look
         if self.owes() and not (typed_waits and self.owed_in_chat):
             now = self.clock()
@@ -1396,6 +1414,8 @@ class CallClaude(MeetingClaude):
         if look and look.say and look.topic and not self.answering_chat:  # there it's in writing already
             self.topic = (look.say, look.topic)
             self.tell_topic()
+        elif look and look.topic and not look.say and spoken and self.audience() == "Users":
+            self.post_topic(look.topic)  # the people moved on to it themselves
         if look and look.say and "interests" in look.say:  # told: once each
             self.few = {name: count for name, count in self.few.items() if name not in look.say}
         # Every look in the call log, so a silence or a reply can be traced.
