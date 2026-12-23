@@ -10,4 +10,13 @@ done
 if pgrep -f "Transcriber.app/Contents/MacOS/Transcriber" >/dev/null; then
     echo "Transcriber is still open (a question waiting?)"; exit 1
 fi
-open -a Transcriber && echo "Transcriber restarted"
+rm -f "$HOME/.transcriber-restarting"  # it wasn't running: don't drop notes at the next quit
+# Opening can fail just after a quit, so make sure it's really up.
+for _ in 1 2 3 4 5; do
+    open -a Transcriber
+    sleep 2
+    if pgrep -f "Transcriber.app/Contents/MacOS/Transcriber" >/dev/null; then
+        echo "Transcriber restarted" | tee -a "$HOME/Library/Logs/Transcriber.log"; exit 0
+    fi
+done
+echo "Transcriber didn't open again" | tee -a "$HOME/Library/Logs/Transcriber.log"; exit 1
