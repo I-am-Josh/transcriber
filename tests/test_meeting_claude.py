@@ -877,6 +877,22 @@ def test_a_reply_still_being_made_counts_as_spoken():
     assert call.is_due()
 
 
+def test_what_interrupted_it_is_answered_at_once():
+    call, clock = group_call()
+    call.alone_with = True
+    call.played(6.0)
+    clock.now += 0.3
+    line = Line(CALL, clock() - 2, clock() - 0.5, "What do you think?")
+    call.interrupted(line.start)
+    call.hear([line])
+    assert call.is_due()
+    sent = []
+    call.run = fake_claude(["PASS"], [])
+    call.sending = lambda batch, transcript: sent.append(transcript)
+    call.step()
+    assert "You were interrupted" in sent[0] and "What do you think?" in sent[0]
+
+
 def test_it_leaves_silences_alone_with_the_team_and_with_nobody_there():
     for audience, note in (("Team", "Josh is speaking right now."), ("Users", mc.ALONE)):
         call, clock = group_call(audience)

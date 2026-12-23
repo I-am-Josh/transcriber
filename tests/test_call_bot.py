@@ -21,6 +21,9 @@ class FakeClaude:
     def stopped_speaking(self):
         self.stops = getattr(self, "stops", 0) + 1
 
+    def interrupted(self, at):
+        self.interrupted_at = [*getattr(self, "interrupted_at", []), at]
+
     def said_nothing(self):
         self.nothings += 1
 
@@ -285,6 +288,22 @@ def test_a_reply_being_heard_is_withdrawn_only_once_it_has_paused_for_them():
     bot.gave_way("paused")
     said_to(bot, "Can you stop there please?", 5e9)
     assert voice.withdrawals == 1 and bot.claude.unheard_at == []
+
+
+def test_a_reply_that_began_as_someone_was_talking_is_stopped():
+    # 2026-12-23 16:04: "What do you think?" was written down 0.3 s after its
+    # reply to something else began, and it talked on for 6 s.
+    bot, voice, _ = make()
+    bot.clock = lambda: 100.0
+    bot.claude.say("So you'd say regulating sugar is different?")
+    bot.played("So you'd say regulating sugar is different?", 6.0)
+    said_to(bot, "Yeah.", 98.0)
+    assert voice.withdrawals == 0
+    said_to(bot, "What do you think?", 98.0)
+    assert voice.withdrawals == 1 and bot.claude.interrupted_at == [98.0]
+    bot.clock = lambda: 107.0  # it had finished
+    said_to(bot, "And what about salt?", 99.0)
+    assert voice.withdrawals == 1
 
 
 def test_a_noise_is_not_transcribed():

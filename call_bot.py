@@ -369,16 +369,20 @@ class CallBot:
     def withdraw(self, at):
         """Someone said something real, from `at`: a reply still waiting to
         play, or paused for them, no longer fits. It's taken back and they get
-        one answer to all of it. For a "yeah" or a noise it stands, and the
-        tab plays it or carries on."""
+        one answer to all of it. So does one that has only just started, if
+        they were already talking by then: it was made without knowing what
+        they said. For a "yeah" or a noise it stands, and the tab plays it or
+        carries on."""
         with self.lock:
             waiting, self.waiting = self.waiting, None
             paused, self.paused = self.paused, False
-        if paused:
-            self.claude.stopped_speaking()
+            _, began, until = self.spoken[-1] if self.spoken else (None, 0.0, 0.0)
+        stopped = paused or at < began and self.clock() < until
+        if stopped:
+            self.claude.interrupted(at)
         if waiting is not None:
             self.claude.unheard(at)
-        if waiting is not None or paused:
+        if waiting is not None or stopped:
             self.voice.withdraw()
 
     def own_voice(self, utterance, text):

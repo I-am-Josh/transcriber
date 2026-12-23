@@ -93,6 +93,8 @@ FILLER = frozenset(
 DROPPED = ("[Note from Transcriber: your last \"say\" was never heard: they kept talking, "
            "so it was left out. If it answered a question that still stands, answer it "
            "now, taking in what they added. Otherwise answer only what still matters now.]")
+INTERRUPTED = ("You were interrupted: someone was talking as you said your last line, so you stopped, and "
+               "they didn't hear all of it. Answer what they said. Come back to your line only if it still fits.")
 # Parakeet hears "ClaudeBot" as any of these. Plain "Claude" must not wake it.
 # So is any "…, <word> bot?": "What do you think, Lord Bot?".
 NAME = re.compile(r"\b(claude|claud|clawed|clawd|claw|clod|clot|cloud|club|lord|quad)[ -]?bot\b"
@@ -1046,6 +1048,14 @@ class CallClaude(MeetingClaude):
     def stopped_speaking(self):
         """Its line was cut short, so it's no longer speaking."""
         self.quiet_from = min(self.quiet_from, self.clock())
+
+    def interrupted(self, at: float):
+        """Its line was stopped for what someone said from `at`: that is
+        answered now, knowing the line wasn't heard to its end."""
+        self.quiet_from = min(self.quiet_from, at)
+        with self.lock:
+            self.last_said = at if self.last_said is None else min(self.last_said, at)
+        self.hear_room(INTERRUPTED)
 
     def still_speaking(self) -> bool:
         """Speaking, or only just done: a reply to what was said over it would
