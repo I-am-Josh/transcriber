@@ -36,7 +36,7 @@ import bg_jobs
 import call_events
 import call_log
 from claude_tasks import Tasks, resume_command
-from dev_server import STARTING as DEV_STARTING, DevServer
+from dev_server import STARTING as DEV_STARTING, DevServer, TAB_RECONNECTS, open_tab
 from call_bot import LINE_SPEECH, CallBot
 from meeting_claude import ROOM_KEEP, MeetingClaude
 from meeting_task import TaskRunner
@@ -1586,7 +1586,9 @@ class Dictation:
             self.call_bot = bot
             bot.start()
             self.events.put("meeting_start")  # the worker loads the model if it must
-            if not self.dev_server.is_listening():
+            if self.dev_server.is_listening():
+                open_tab()
+            else:  # dev_status opens the tab once it's up
                 self.dev_server.ensure(lambda text: self.ui(self.dev_status, text))
         if self.tasks_window is not None:
             self.tasks_window.set_call(audience)
@@ -1615,10 +1617,13 @@ class Dictation:
         if meeting is not None:
             meeting.call_said(line)
 
-    # Main thread: from the dev server's thread. A problem stops it and is
-    # shown; that it's starting, or up (None), needs no word.
+    # Main thread: from the dev server's thread. Once it's up (None) the voice
+    # tab opens; a problem stops it and is shown.
     def dev_status(self, text):
-        if text is not None and text != DEV_STARTING:
+        if text is None:
+            if self.call_bot is not None:
+                open_tab(TAB_RECONNECTS)
+        elif text != DEV_STARTING:
             self.dev_server.stop()
             self.overlay.notice(text, 6)
 

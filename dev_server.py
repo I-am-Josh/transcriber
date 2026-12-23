@@ -14,9 +14,11 @@ from pathlib import Path
 
 FOLDER = Path.home() / "Desktop" / "convose-web"
 PORT = 3001
+TAB = f"http://localhost:{PORT}/?bot=1&voice=claude"  # ClaudeBot's voice tab
 LOG = Path.home() / "Library" / "Logs" / "Transcriber-devserver.log"
 START_TIMEOUT = 180  # seconds for the port to start listening
 STARTING = "starting dev server…"  # the note ensure() gives while it starts
+TAB_RECONNECTS = 3  # seconds an open tab gets to find a server that just started
 KILL_AFTER = 5  # seconds after SIGTERM before SIGKILL
 
 
@@ -26,6 +28,24 @@ def port_listens(port: int) -> bool:
             return True
     except OSError:
         return False
+
+
+def tab_is_open(port: int) -> bool:
+    """A browser tab is on the dev server: each keeps a connection to it open
+    (for live reload)."""
+    found = subprocess.run(["/usr/sbin/lsof", "-nP", "-t", f"-iTCP:{port}", "-sTCP:ESTABLISHED"],
+                           capture_output=True, timeout=10)
+    return bool(found.stdout.strip())
+
+
+def open_tab(wait: float = 0) -> None:
+    """Open the voice tab in the browser window used last, unless a tab is on
+    the dev server already. Returns at once."""
+    def work():
+        time.sleep(wait)
+        if not tab_is_open(PORT):
+            subprocess.run(["/usr/bin/open", TAB])
+    threading.Thread(target=work, daemon=True).start()
 
 
 def _version(path: Path):

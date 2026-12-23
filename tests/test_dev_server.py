@@ -122,3 +122,12 @@ def test_a_stopped_servers_thread_says_nothing_more(tmp_path):
     server.proc = None  # as if stopped and replaced before its thread looked
     server.wait(Proc(), statuses.append)
     assert statuses == []
+
+
+def test_a_tab_is_open_while_something_is_connected_to_the_port():
+    import socket
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        assert not ds.tab_is_open(port)  # listening is not a tab
+        with socket.create_connection(("127.0.0.1", port)):
+            assert ds.tab_is_open(port)

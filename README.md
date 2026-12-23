@@ -91,7 +91,7 @@ Click a row to open its details; tasks you've marked Done are folded away under
   window; **End meeting notes** asks whether to save them and closes them.
 
 The ClaudeBot call buttons start convose-web's dev server themselves if it isn't
-running. Who joined the call and their profile interests reach ClaudeBot even if
+running, and open ClaudeBot's tab in your browser if no tab is on it. Who joined the call and their profile interests reach ClaudeBot even if
 it's put in the call after they joined.
 
 **ClaudeBot in the call.** For people to hear it, open a second browser tab on

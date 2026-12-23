@@ -623,6 +623,7 @@ class NoticeOverlay:
 
 
 def dashboard_dictation(monkeypatch, dev_server=None):
+    monkeypatch.setattr(dictate, "open_tab", lambda wait=0: None)
     monkeypatch.setattr(dictate, "CallBot", FakeCallBot)
     dictation = dictate.Dictation(overlay=NoticeOverlay(), menu=FakeMenu())
     dictation.voice = FakeVoice()
@@ -674,6 +675,22 @@ def test_with_claudebot_in_the_call_the_notes_name_the_other_side(monkeypatch):
     assert [(l.speaker, l.name, l.text) for l in meeting.transcript.lines] == [
         ("Them", "Eapen", "We can share the load.")]
     assert dictate.format_line(meeting.transcript.lines[0]).endswith("Eapen: We can share the load.")
+
+
+def test_claudebot_opens_its_tab_once_the_dev_server_is_up(monkeypatch):
+    dictation = dashboard_dictation(monkeypatch)
+    opened = []
+    monkeypatch.setattr(dictate, "open_tab", lambda wait=0: opened.append(wait))
+    dictation.set_call_bot("Users")
+    assert opened == []  # still starting
+    status = dictation.dev_server.ensured[0]
+    status(None)
+    assert opened == [dictate.TAB_RECONNECTS]
+    dictation.set_call_bot("Team")  # already up
+    assert opened == [dictate.TAB_RECONNECTS, 0]
+    dictation.set_call_bot(None)
+    status(None)  # taken out before the server was up
+    assert len(opened) == 2
 
 
 def test_dev_server_problem_stops_it_and_is_shown(monkeypatch):
