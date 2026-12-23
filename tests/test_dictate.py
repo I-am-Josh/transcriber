@@ -323,6 +323,27 @@ def test_paste_is_command_v_only_even_while_fn_is_held(monkeypatch):
     assert keys == [(dictate.V_KEYCODE, True, cmd), (dictate.V_KEYCODE, False, cmd)]
 
 
+def test_backspace_goes_before_the_paste_without_command(monkeypatch):
+    posted = []
+    monkeypatch.setattr(dictate.Quartz, "CGEventPost", lambda tap, event: posted.append(event))
+    monkeypatch.setattr(dictate.time, "sleep", lambda s: None)
+    dictate.type_text(". Hi ", board=private_board(), backspace=True)
+    keys = [
+        (dictate.Quartz.CGEventGetIntegerValueField(e, dictate.Quartz.kCGKeyboardEventKeycode),
+         dictate.Quartz.CGEventGetFlags(e) & dictate.MODIFIER_FLAGS)
+        for e in posted
+    ]
+    cmd = dictate.Quartz.kCGEventFlagMaskCommand
+    assert keys == [(dictate.DELETE_KEYCODE, 0)] * 2 + [(dictate.V_KEYCODE, cmd)] * 2
+
+
+def test_the_next_take_gives_the_last_one_its_full_stop_back():
+    assert dictate.carries_on("I think so", unstopped_at=100, touched=90)
+    assert not dictate.carries_on("on what we do", unstopped_at=100, touched=90)  # same sentence
+    assert not dictate.carries_on("I think so", unstopped_at=100, touched=101)  # sent, typed or clicked since
+    assert not dictate.carries_on("I think so", unstopped_at=0, touched=90)  # no full stop was dropped
+
+
 def private_board():
     """A pasteboard of our own, so tests never touch your real clipboard."""
     return dictate.AppKit.NSPasteboard.pasteboardWithUniqueName()

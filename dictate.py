@@ -59,6 +59,7 @@ SETTINGS = AppKit.NSUserDefaults.alloc().initWithSuiteName_("local.transcriber.s
 FN_KEYCODE = 63  # the fn / Globe key
 FN_FLAG = AppKit.NSEventModifierFlagFunction
 V_KEYCODE = 9  # the V key, for ⌘V
+DELETE_KEYCODE = 51  # backspace
 MODIFIER_FLAGS = (
     Quartz.kCGEventFlagMaskCommand | Quartz.kCGEventFlagMaskShift | Quartz.kCGEventFlagMaskControl
     | Quartz.kCGEventFlagMaskAlternate | Quartz.kCGEventFlagMaskSecondaryFn
@@ -178,8 +179,23 @@ def is_guess(text, audio, line_speech, enough=LINE_SPEECH):
 
 
 def drop_full_stop(text):
-    """Dictation doesn't end on a full stop: it reads as curt. ? and ! stay."""
+    """Dictation doesn't end on a full stop: it reads as curt. ? and ! stay.
+    The next take puts it back if it carries straight on (carries_on)."""
     return text[:-1] if text.endswith(".") and not text.endswith("..") else text
+
+
+def touched_at():
+    """When you last pressed a real key or clicked (our own ⌘V doesn't count)."""
+    return time.time() - min(
+        Quartz.CGEventSourceSecondsSinceLastEventType(Quartz.kCGEventSourceStateHIDSystemState, kind)
+        for kind in (Quartz.kCGEventKeyDown, Quartz.kCGEventLeftMouseDown)
+    )
+
+
+def carries_on(text, unstopped_at, touched):
+    """Whether this take is a new sentence right behind the last one, which was
+    pasted at `unstopped_at` without its full stop (0 if it had none to lose)."""
+    return touched < unstopped_at and not text[0].islower()
 
 
 def transcribe(model, audio):
@@ -337,9 +353,10 @@ def restore_clipboard(board, saved):
         board.writeObjects_(items)
 
 
-def type_text(text, keep_on_clipboard=False, board=None):
+def type_text(text, keep_on_clipboard=False, board=None, backspace=False):
     """Paste text at the cursor, then put the old clipboard back unless
-    keep_on_clipboard (the text may not have landed anywhere)."""
+    keep_on_clipboard (the text may not have landed anywhere).
+    `backspace`: first take out the space the last take ended on."""
     board = board or AppKit.NSPasteboard.generalPasteboard()
     old = save_clipboard(board)
     board.clearContents()
@@ -349,10 +366,12 @@ def type_text(text, keep_on_clipboard=False, board=None):
     # take, and a keystroke that picked it up (as AppleScript's does) would be
     # fn⌘V, which apps don't treat as Paste.
     source = Quartz.CGEventSourceCreate(Quartz.kCGEventSourceStatePrivate)
-    for down in (True, False):
-        event = Quartz.CGEventCreateKeyboardEvent(source, V_KEYCODE, down)
-        Quartz.CGEventSetFlags(event, Quartz.kCGEventFlagMaskCommand)
-        Quartz.CGEventPost(Quartz.kCGSessionEventTap, event)
+    keys = [(DELETE_KEYCODE, 0)] if backspace else []
+    for key, flags in keys + [(V_KEYCODE, Quartz.kCGEventFlagMaskCommand)]:
+        for down in (True, False):
+            event = Quartz.CGEventCreateKeyboardEvent(source, key, down)
+            Quartz.CGEventSetFlags(event, flags)
+            Quartz.CGEventPost(Quartz.kCGSessionEventTap, event)
     if not keep_on_clipboard:
         # The app reads the clipboard whenever it gets round to the ⌘V; on a
         # busy Mac that was past 0.3s, so it pasted the old clipboard (an image).
@@ -1104,6 +1123,8 @@ class Dictation:
         self.line_speech = LineSpeech()  # audio -> seconds of speech in it (the worker's)
         self.recording = False
         self.to_claude = False  # Control was held as fn came up: the text goes to Claude
+        self.touched = 0.0  # when a key or the mouse was last pressed, as of fn-down
+        self.unstopped_at = 0.0  # when the last take was pasted without its full stop
         self.tasks = None  # Claude tasks and their window, from start_tasks()
         self.tasks_window = None
         self.status = "Starting Transcriber…"
@@ -1179,6 +1200,7 @@ class Dictation:
         if not self.recording:
             self.recording = True
             self.to_claude = False
+            self.touched = touched_at()
             wake_accessibility()
             self.menu.set_listening(True)
             self.overlay.listen(self.take_level)  # right away, even while the model loads
@@ -1328,7 +1350,8 @@ class Dictation:
             # One full pass over the whole recording is a little more accurate
             # than the live preview.
             start = time.time()
-            text = drop_full_stop(drop_hesitations(fix_words(transcribe(model, audio), fixes)))
+            said = drop_hesitations(fix_words(transcribe(model, audio), fixes))
+            text = drop_full_stop(said)
             if not text:
                 print(f"[gate] no words in {len(audio) / SAMPLE_RATE:.2f}s of audio", flush=True)
             if is_guess(text, audio, self.line_speech, DICTATED_SPEECH):
@@ -1358,7 +1381,12 @@ class Dictation:
                 self.ui(self.overlay.notice, "Also copied to clipboard", 2, True)
             else:
                 self.ui(self.overlay.notice, "No text field selected — copied to clipboard", 3, True)
-            type_text(text + " ", keep_on_clipboard=not landed)
+            # A new sentence behind the last take: give that one its full stop back.
+            join = landed is True and carries_on(text, self.unstopped_at, self.touched)
+            self.unstopped_at = time.time() if landed and text != said else 0.0
+            if join:
+                text = ". " + text
+            type_text(text + " ", keep_on_clipboard=not landed, backspace=join)
             tag = {True: "", None: "(unsure, copied) ", False: "(copied) "}[landed]
             print(f"[{time.time() - start:.2f}s] {tag}{text}", flush=True)
 
