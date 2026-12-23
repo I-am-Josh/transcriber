@@ -57,6 +57,37 @@ _CALLED = r"(?:claude|claud|clawed|clawd|clod|cloud)"
 _BEFORE = r"(?:hello|hi|hey|yo|so|okay|ok|well|yes|yeah|no|sorry|thanks)"
 CALLED = re.compile(rf"\b(?:hello|hi|hey),?\s+{_CALLED}\b"
                     rf"|(?:^|[.?!]\s+)(?:{_BEFORE}[,\s]+)*{_CALLED}\s*(?:[,.?!]|$)", re.IGNORECASE)
+# Its name as the transcriber hears it, accents and all: "Loth, have you ever…",
+# "Hey Lord", "a slow response, Squad." (2026-12-23). By sound, so that new ones
+# are caught too, but only where people put a name they're calling. Better to
+# answer when it wasn't called than to miss it.
+_SOUNDS = (r"(?!lots?\b|loads?\b)(?:(?:[ckgpqt]?h?l)(?:au|aw|ou|ow|oa|oo|o)(?:d|t|th|ds|ts|dt)(?:e|ie|y|ia)?"
+           r"|claw|lord|s?quad|cla(?:ud|wd)\w?|clode|glauc|cl[ao]ck)")
+SOUNDS_FIRST = re.compile(rf"((?:^|[.?!]\s+)(?:{_BEFORE}[,\s]+)*){_SOUNDS}(?=\s*(?:[,?!]|\.(?:\s|$)|$))", re.IGNORECASE)
+# "Hey Clockbot", "Hey quad bots", "Did you hear my question, Wodbot?"
+SOUNDS_BOT = re.compile(r"(\b(?:hello|hi|hey),?\s+(?:u[hm],?\s+)?|,\s*)\w{2,8}[ -]?(?:bots?|wot)(?=\s*(?:[,.?!]|$))",
+                        re.IGNORECASE)
+SOUNDS_HEY = re.compile(rf"(\b(?:hello|hi|high|hey),?\s+(?:u[hm],?\s+)?){_SOUNDS}\b(?![ -]?(?:bot|boat|box|pot))", re.IGNORECASE)
+SOUNDS_LAST = re.compile(rf"(,\s*){_SOUNDS}(?=\s*[.?!]*\s*$)", re.IGNORECASE)
+
+
+def fix_name(text: str) -> str:
+    """`text` with its misheard name put right where someone calls it."""
+    for pattern in (SOUNDS_FIRST, SOUNDS_HEY, SOUNDS_LAST):
+        text = pattern.sub(r"\1Claude", text)
+    return SOUNDS_BOT.sub(r"\1ClaudeBot", text)
+
+
+# "Oh Claude, have you…", "I'm good, thanks, Claude. How are you?", "Uh Claude can we…",
+# "Ask Claude to give a topic": all unanswered before 2026-12-23.
+_AH = r"(?:oh|ah|uh|um|hmm|please|exactly|thank you|good|right|hello|hi|high|hey|yo|so|okay|ok|well|yes|yeah|no|sorry|thanks)"
+SPOKEN_TO = re.compile(
+    rf"(?:^|[.?!,]\s+)(?:{_AH}[,\s]+)*{_CALLED}(?:[ -]?bot)?(?:\s*(?:[,.?!]|$)"
+    r"|(?:\s+but)?\s+(?:(?:can|could|do|did|have|are|will|would|is|should)\s+(?:you|we|i|it)\b"
+    r"|(?:what|why|how|when|where|who|tell|give|please|let)\b))"
+    rf"|(?:^|[.?!]\s+)(?:{_AH}[,\s]+)*ask\s+{_CALLED}\b", re.IGNORECASE)
+
+
 # "Hello?" and the like, soon after it was called or spoke.
 # "What do you think, Claude?"; with "you" in it, without the comma too, but not
 # "Do you use Claude?".
@@ -217,7 +248,8 @@ they say who is in the call, who joined or left, who is speaking and what \
 people are interested in (from their public profiles). Use them to tell who is \
 talking; never read them out. Nobody said those interests in the call, so never \
 say someone "mentioned" or "said" one: say it's on their profile. The transcript is machine-made, so words may be \
-misheard ("Cloud" or "Clod" for "Claude"); some call you ClaudeBot. When something said to you, or in answer \
+misheard ("Cloud", "Clod", "Loth", "Lord" or "Squad" for "Claude"); some call you ClaudeBot. When it could \
+be either, take it that they mean you, and answer. When something said to you, or in answer \
 to you, makes no sense, don't guess, ignore it or change the subject: ask that \
 person to say it again, with the bit you did catch ("Sorry Sam, something about \
 Samsung?").
@@ -229,11 +261,13 @@ of what you said. Otherwise speak only when it is clearly worth it, and reply \
 
 Stay on the current thread: read an ambiguous request as continuing it, and \
 change topic only when someone clearly asks for a different one or the talk has \
-died out. Answer where the talk is now: never answer something the latest \
+died out. When several things were asked of you, answer the latest, whoever asked it; an earlier one \
+only if there's room in the same line. "I want to ask you something" is a whole line, not an \
+unfinished one: tell them by name to go ahead. Answer where the talk is now: never answer something the latest \
 lines have already moved past. If the latest line is unfinished (it stops \
 mid-sentence, like "um, my question is"), they are still talking and the rest \
 will come: reply {NOTHING}, even when they are talking to you or a line of yours \
-was left out. Never tell them to go on or that you're listening: that interrupts \
+was left out. Never tell someone in mid-sentence to go on or that you're listening: that interrupts \
 them. A Room line tells you when they have stopped.
 
 You only talk: you cannot make changes, look at code or take notes from here, so \
@@ -933,11 +967,12 @@ class CallClaude(MeetingClaude):
     """The call ClaudeBot: `hear` it only what is heard in the call. It can
     only `say(text)`; there are no notes, posts or tasks."""
 
-    def __init__(self, say, talking=lambda: False, speech_at=lambda: 0.0, **kwargs):
+    def __init__(self, say, talking=lambda: False, speech_at=lambda: 0.0, behind=lambda: False, **kwargs):
         """`talking()`: someone in the call is speaking right now.
         `speech_at()`: when speech was last heard in the call, written down or not."""
         self.talking = talking
         self.speech_at = speech_at
+        self.behind = behind  # something said in the call is still being written down
         # One Claude Code kept running: it replies about a second sooner.
         kwargs.setdefault("run", Session())
         super().__init__(say, status=lambda text: None, **kwargs)
@@ -1035,7 +1070,7 @@ class CallClaude(MeetingClaude):
             return True
         latest = max(self.owed_from or 0.0, self.said_before(line) or 0.0)
         plain = CALLED_LAST.search(line.text) or YOU.search(line.text) and ENDS_WITH.search(line.text)
-        return (CALLED.search(line.text) is not None
+        return (CALLED.search(line.text) is not None or SPOKEN_TO.search(line.text) is not None
                 or plain is not None and not self.to_another(line)
                 or STILL_THERE.fullmatch(line.text) is not None and line.start - latest <= FOLLOW_UP)
 
@@ -1125,6 +1160,8 @@ class CallClaude(MeetingClaude):
             if stands:
                 self.owed_from = None
                 self.speak(text)
+        if self.behind():
+            return  # a moment: a look now would answer what was said before it
         super().step()
 
     def interests_tip(self) -> str:
@@ -1256,6 +1293,9 @@ class CallClaude(MeetingClaude):
         ahead, Josh" once he'd gone on), and replies would pile up."""
         if self.answering_chat:
             return False  # in the chat it interrupts nobody
+        with self.lock:
+            if any(self.called(l) for l in self.new if l.speaker != CHAT):
+                return True  # someone else has asked it something since: that one is answered
         if self.dropped:
             return False  # never twice in a row: someone who keeps talking still gets answered
         if self.talking():

@@ -10,7 +10,7 @@ class FakeClaude:
     def called(self, line):
         return NAME.search(line.text) is not None
 
-    def __init__(self, say, audience, talking=lambda: False, speech_at=lambda: 0.0):
+    def __init__(self, say, audience, talking=lambda: False, speech_at=lambda: 0.0, behind=None):
         self.say, self.audience, self.talking, self.speech_at = say, audience, talking, speech_at
         self.heard, self.room = [], []
         self.started = self.stopped = False

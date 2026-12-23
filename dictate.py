@@ -39,7 +39,7 @@ import call_log
 from claude_tasks import Tasks, resume_command
 from dev_server import STARTING as DEV_STARTING, DevServer, TAB_RECONNECTS, open_tab
 from call_bot import LINE_SPEECH, CallBot
-from meeting_claude import ROOM_KEEP, MeetingClaude
+from meeting_claude import ROOM_KEEP, MeetingClaude, fix_name
 from meeting_task import TaskRunner
 from meeting_voice import VOICES, LineSpeech, Voice
 from voice_log import VoiceLog
@@ -1350,6 +1350,8 @@ class Dictation:
                     stopping = self.events.get(timeout=LIVE_EVERY) == "stop"
                 except queue.Empty:
                     pass
+                if not stopping:
+                    model, loaded = self.keep_up(model, loaded)
                 # If macOS swallowed the key-up (it can, e.g. in password
                 # fields), stop anyway rather than record forever.
                 held = fn_held()
@@ -1487,6 +1489,16 @@ class Dictation:
         return model, loaded
 
     # Worker thread
+    def keep_up(self, model, loaded):
+        """While Josh dictates: write down one waiting line of the call. They
+        used to wait till he was done, up to 42 s (2026-12-23), and ClaudeBot
+        was deaf meanwhile."""
+        bot = self.call_bot
+        if bot is None or not bot.has_work():
+            return model, loaded
+        return self.call_step(model, loaded)
+
+    # Worker thread
     def call_step(self, model, loaded, starting=False):
         """Write down one line the call ClaudeBot heard, first: someone may be
         waiting for its answer. `starting`: load the model now."""
@@ -1500,7 +1512,7 @@ class Dictation:
             loaded = chosen_model()
             model = load_model(loaded)
         if utterance is not None:
-            text = fix_words(transcribe(model, utterance.audio), load_words())
+            text = fix_name(fix_words(transcribe(model, utterance.audio), load_words()))
             mx.clear_cache()
             bot.write_down(utterance, text)
         return model, loaded

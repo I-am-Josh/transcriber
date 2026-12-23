@@ -2,6 +2,7 @@
 import queue
 import threading
 import time
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -925,3 +926,15 @@ def test_cmd_r_restarts_it(monkeypatch):
     actions.restart_(item)
     [(args, kwargs)] = started
     assert args[0].endswith("/transcriber/restart.sh") and kwargs["start_new_session"]
+
+
+def test_the_call_is_written_down_while_josh_dictates():
+    # 2026-12-23: ClaudeBot heard nothing of the call while fn was held, up to 42 s.
+    steps = []
+    app = SimpleNamespace(call_bot=None, call_step=lambda model, loaded: steps.append(model) or (model, loaded))
+    assert dictate.Dictation.keep_up(app, "model", "key") == ("model", "key") and not steps
+    app.call_bot = SimpleNamespace(has_work=lambda: False)
+    dictate.Dictation.keep_up(app, "model", "key")
+    assert not steps
+    app.call_bot = SimpleNamespace(has_work=lambda: True)
+    assert dictate.Dictation.keep_up(app, "model", "key") == ("model", "key") and steps == ["model"]

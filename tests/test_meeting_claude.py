@@ -940,6 +940,66 @@ def test_its_first_hello_comes_sooner_than_a_welcome():
     assert call.is_due() and call.welcome == ["Sarah"]
 
 
+@pytest.mark.parametrize("heard, meant", [
+    ("Loth, have you ever fallen in love with someone?", "Claude, have you ever fallen in love with someone?"),
+    ("That was a very slow response, Squad.", "That was a very slow response, Claude."),
+    ("Hey Lord, can you tell me", "Hey Claude, can you tell me"),
+    ("Hey, uh cloud.", "Hey, uh Claude."),
+    ("Hey Clockbot, are you there?", "Hey ClaudeBot, are you there?"),
+    ("Did you hear my question, Wodbot?", "Did you hear my question, ClaudeBot?"),
+])
+def test_its_misheard_name_is_put_right(heard, meant):
+    assert mc.fix_name(heard) == meant
+    call, clock = group_call()
+    assert call.called(answer(clock, mc.fix_name(heard)))
+
+
+@pytest.mark.parametrize("text", [
+    "Law, oh no, that's tough.", "I know a lot of people.", "Thanks a lot.", "Hey, a lot of my friends do.",
+    "It helps to say it out loud.", "Everything is closed.", "Lots, really."])
+def test_other_words_are_left_as_they_are(text):
+    assert mc.fix_name(text) == text
+
+
+@pytest.mark.parametrize("text, called", [
+    ("Oh Claude, have you ever fallen in love with someone?", True),
+    ("Are you there, Claude? Are you still there in the voice call?", True),
+    ("Uh I'm good, thanks, Claude. How are you?", True),
+    ("Oh Claude, can we", True), ("Ask Claude to give some topic.", True),
+    ("Yes. Uh Claude But are you there?", True),
+    ("Could be that Claude also missed some of the words.", False),
+    ("Uh Claude is still under testing.", False),
+    ("Let me rephrase the question that Claude asked.", False)])
+def test_who_says_its_name_to_it(text, called):
+    call, clock = group_call()
+    assert call.called(answer(clock, text)) is called
+
+
+def test_the_latest_question_wins_over_a_reply_to_an_older_one():
+    # 2026-12-23 17:22: M. asked it something as it answered Gamer DD, and it went on with that.
+    call, clock = group_call()
+    older = answer(clock, "Give us some topics.")
+    call.dropped = True  # one reply was left out already
+    assert not call.outdated([older])
+    call.hear([answer(clock, "I like music too.", "Josh")])
+    assert not call.outdated([older])
+    call.hear([answer(clock, "Claude, I wanna ask you something.", "Josh")])
+    assert call.outdated([older])
+
+
+def test_it_waits_for_what_is_still_being_written_down():
+    call, clock = group_call()
+    looks = []
+    call.run = fake_claude(["PASS"], looks)
+    call.hear([answer(clock, "Claude, give us a topic.")])
+    call.behind = lambda: True
+    call.step()
+    assert not looks
+    call.behind = lambda: False
+    call.step()
+    assert len(looks) == 1
+
+
 def test_a_silence_is_looked_at_once():
     call, clock = group_call()
     call.hear([said(clock, "So that was my trip to Turkey.")])
@@ -1111,7 +1171,7 @@ def test_something_typed_to_it_is_answered_in_the_chat():
     call, clock = group_call()
     typed = Line(mc.CHAT, clock(), clock(), "claude what is a phrasal verb", "Jamal (typed)")
     assert call.addressed_to(typed)
-    assert not call.addressed_to(typed._replace(speaker=CALL))  # aloud, plain "Claude" isn't its name
+    assert call.addressed_to(typed._replace(speaker=CALL))  # aloud too, since 2026-12-23
     sent = []
     call.run = fake_claude(["PASS", "PASS"], [])
     call.sending = lambda batch, transcript: sent.append(transcript)

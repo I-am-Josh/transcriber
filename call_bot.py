@@ -143,7 +143,7 @@ class CallBot:
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.claude = claude(say=self.say, audience=lambda: self.audience,
-                             talking=self.talking, speech_at=lambda: self.speech_at or 0.0)
+                             talking=self.talking, behind=lambda: self.writing or bool(self.lines), speech_at=lambda: self.speech_at or 0.0)
         self.claude.on_topic = lambda topic: self.post(f"Topic: {topic}")
         self.corrector = Corrector(self.post)
 
