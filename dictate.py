@@ -8,6 +8,7 @@ Run with:  uv run dictate.py   (or open Transcriber.app, see build_app.sh)
 
 import collections
 import gc
+import os
 import pathlib
 import queue
 import re
@@ -623,6 +624,13 @@ class AppDelegate(AppKit.NSObject):
 
     def applicationShouldTerminate_(self, app):
         return self.dictation.should_quit()
+
+    def applicationWillTerminate_(self, notification):
+        # The last step before AppKit calls exit(), which takes PyTorch apart
+        # while the bot tab's audio may still be going through its speech check:
+        # that crashed ("quit unexpectedly") and held up Cmd+R (2026-12-23).
+        sys.stdout.flush()
+        os._exit(0)
 
 
 def build_main_menu(actions):

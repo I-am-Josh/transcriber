@@ -907,6 +907,14 @@ def test_a_quiet_word_is_kept():
     assert is_guess("Yeah.", np.zeros(8000, np.float32), lambda audio: 0.0, enough=0.01)
 
 
+def test_it_quits_at_once_with_no_teardown_to_crash_in(monkeypatch):
+    # 2026-12-23 15:30: Cmd+R gave "Transcriber quit unexpectedly".
+    codes = []
+    monkeypatch.setattr(dictate.os, "_exit", codes.append)
+    dictate.AppDelegate.alloc().init().applicationWillTerminate_(None)
+    assert codes == [0]
+
+
 def test_cmd_r_restarts_it(monkeypatch):
     started = []
     monkeypatch.setattr(dictate.subprocess, "Popen", lambda args, **kwargs: started.append((args, kwargs)))
