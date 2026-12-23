@@ -82,6 +82,8 @@ FEW_INTERESTS = 3
 HEARD_FROM = 3  # lines from them first: not the first thing a newcomer hears
 INTERESTS = re.compile(r"What these people are interested in \([^)]*\) — (.*?)\. Stay on whatever", re.DOTALL)
 LULL_ALONE = 3  # with one person: nobody else will answer them
+ANSWERED = 3  # the one person answering it has stopped: it's its turn
+CHAT_WAITS = 5  # seconds something typed waits at most while someone talks
 SPEAKING_NOTE = re.compile(r"[^.]+ (?:is|are) speaking right now\.")
 # A reply is dropped when it is this many seconds behind what it answers AND
 # at least NEWS_WORDS words that aren't FILLER have been said since. Noise, a
@@ -787,7 +789,7 @@ class MeetingClaude:
             if not (self.dropped and self.new) and not self.is_due():
                 return
             room, self.room = self.room, []
-            batch, self.new = sorted(self.new, key=lambda l: l.start), []
+            batch, self.new = self.take(self.new)
         self.status("thinking")
         self.problem = None
         # Only Josh's own mic can start a task; others' requests are only answered.
@@ -842,6 +844,10 @@ class MeetingClaude:
     def speak(self, text):
         self.last_said = self.clock()
         self.say(text)
+
+    def take(self, new):
+        """(the lines to look at now, those kept for the next look)"""
+        return sorted(new, key=lambda l: l.start), []
 
     def sending(self, batch, transcript):
         """`transcript` is about to go to Claude, word for word."""
@@ -960,6 +966,10 @@ class CallClaude(MeetingClaude):
         self.posted_topics = set()
         self.on_topic = lambda topic: None  # a topic it has opened aloud, for the chat
         self.topics = []  # shuffled, still to be given to it
+        self.answers = []  # what was said aloud since its last line was heard
+        self.finished = None  # who has just stopped answering it, for the look about to start
+        self.last_spoken = 0.0  # when a line spoken aloud was last heard
+        self.chat_said = None  # when it last answered in the chat; last_said is aloud
         self.unplayed = False  # that line is still being made, or waiting to play
 
     def start(self):
@@ -981,10 +991,36 @@ class CallClaude(MeetingClaude):
         in a row ("Great, so..."). Such lines go along with the next look."""
         if self.called(line):
             return True
+        if line.speaker == CHAT:
+            last_said = self.said_before(line)
         if self.alone_with and not only_filler(line.text):
             return True  # just the two of them: it's a conversation
         return (last_said is not None and 0 <= line.start - last_said <= FOLLOW_UP
                 and not only_filler(line.text))
+
+    def said_before(self, line: Line) -> float | None:
+        """When it last said something this line could be an answer to: what
+        it posts in the chat is only answered there."""
+        if line.speaker != CHAT:
+            return self.last_said
+        return max((at for at in (self.last_said, self.chat_said) if at is not None), default=None)
+
+    def answering(self) -> str | None:
+        """Who is answering its last line: the only one to have spoken since,
+        and not to someone else."""
+        names = {l.name for l in self.answers if l.name}
+        if len(names) != 1 or all(only_filler(l.text) for l in self.answers) or self.to_another(self.answers[-1]):
+            return None
+        return names.pop()
+
+    def take(self, new):
+        """Speech goes first: what was typed to it gets a look of its own, after."""
+        lines, _ = super().take(new)
+        typed = [l for l in lines if l.speaker == CHAT and self.called(l)]
+        if not typed or not any(l.speaker != CHAT and not only_filler(l.text) for l in lines):
+            return lines, []
+        self.wake.set()
+        return [l for l in lines if l not in typed], typed
 
     def called(self, line: Line) -> bool:
         """Said to it, no doubt: by name, or "Hello?" after that."""
@@ -996,7 +1032,7 @@ class CallClaude(MeetingClaude):
         if talks_to_claudebot(line) and (NAME_FIRST.search(line.text) or not self.to_another(line) and
                                          (YOU.search(line.text) or NAME_LAST.search(line.text))):
             return True
-        latest = max(self.owed_from or 0.0, self.last_said or 0.0)
+        latest = max(self.owed_from or 0.0, self.said_before(line) or 0.0)
         plain = CALLED_LAST.search(line.text) or YOU.search(line.text) and ENDS_WITH.search(line.text)
         return (CALLED.search(line.text) is not None
                 or plain is not None and not self.to_another(line)
@@ -1067,6 +1103,9 @@ class CallClaude(MeetingClaude):
                 self.owed_from, self.owed_in_chat = line.end, line.speaker == CHAT
             if line.speaker != CHAT:
                 self.lately.append((line.end, line.name, line.text))
+                self.last_spoken = self.clock()
+                if line.end > self.quiet_from:
+                    self.answers.append(line)
         self.lines_from.update(l.name.removesuffix(" (typed)") for l in lines if l.name)
         super().hear(lines)
 
@@ -1097,8 +1136,11 @@ class CallClaude(MeetingClaude):
         return ""
 
     def speak(self, text):
+        aloud = self.last_said
         super().speak(text)
         if self.answering_chat:  # posted, so read; aloud, it's heard once it plays
+            # Else what someone is saying aloud right now would count as said before it.
+            self.last_said, self.chat_said = aloud, self.last_said
             self.recent.append(f"Claude (you): {text}")
         else:  # from now, not once it plays: on a busy Mac that can take 5 s
             self.spoke_last = self.unplayed = True
@@ -1115,6 +1157,7 @@ class CallClaude(MeetingClaude):
         self.last_said = self.clock()
         self.quiet_from = self.last_said + seconds
         self.broke_silence = self.nudged
+        self.answers = []
         self.spoke_last, self.unplayed = True, False
         if text:
             self.recent.append(f"Claude (you): {text}")
@@ -1177,9 +1220,12 @@ class CallClaude(MeetingClaude):
         name: that was the rest of what it just answered ("…TV series?" then
         "Why do you think that is?") and a second reply to it is the same
         answer again. It goes along with the next look."""
-        self.lull, self.welcome = False, ()
+        self.lull, self.welcome, self.finished = False, (), None
         if self.still_speaking():
             return False
+        if self.new and self.talking() and all(l.speaker == CHAT for l in self.new) and (
+                self.clock() - self.new[0].start < CHAT_WAITS):
+            return False  # a look takes a second or two: the voice may need the next one
         newcomers = self.newcomers()
         if self.audience() == "Users" and newcomers and not self.talking() and self.clock() - max(
                 self.speech_at(), self.quiet_from, *(self.joined[n] for n in newcomers)) >= LULL_ALONE:
@@ -1188,6 +1234,11 @@ class CallClaude(MeetingClaude):
         if self.audience() == "Users" and self.people and self.last_heard and not self.talking():
             quiet = self.clock() - max(self.last_heard, self.speech_at(), self.last_asked or 0.0, self.quiet_from)
             if quiet >= QUESTION_WAIT and self.new and self.new[-1].text.rstrip().endswith("?"):
+                return True
+            # 2026-12-23 17:12: a finished answer, in pieces, waited 14 s. Typing doesn't put it off.
+            if (not self.nudged and not self.spoke_last and self.answering() and self.clock() - max(
+                    self.last_spoken, self.speech_at(), self.quiet_from) >= ANSWERED):
+                self.finished, self.lull, self.nudged = self.answering(), True, True
                 return True
             if quiet >= self.lull_wait() and not self.nudged and not self.spoke_last:
                 self.lull = self.nudged = True
@@ -1215,7 +1266,8 @@ class CallClaude(MeetingClaude):
         # More was said while it was made ("what would you" … "recommend me
         # something"): only an answer to the latest is wanted, made with it.
         with self.lock:
-            return any(not only_filler(l.text) for l in self.new)
+            # Typing holds back nothing said aloud.
+            return any(not only_filler(l.text) for l in self.new if l.speaker != CHAT)
 
     def ask(self, batch, addressed=False, room=()):
         # A new audience gets a new session: nothing carries over to them.
@@ -1231,23 +1283,37 @@ class CallClaude(MeetingClaude):
         if self.lull:
             self.lull = False  # a look after a dropped reply starts without is_due()
             now = self.clock()
-            room = [*room, Line(ROOM, now, now, f"Nobody has said anything for {self.lull_wait()} seconds. "
-                                "They have stopped, so speak now. If the last thing said was "
-                                "unclear or unfinished, ask them what they meant." + self.interests_tip())]
+            if self.finished:
+                room = [*room, Line(ROOM, now, now, f"{self.finished} has finished answering you, and it's your "
+                                    "turn: speak now. Take all they said since your last line together. "
+                                    "If you can't tell what they meant, ask them.")]
+            else:
+                room = [*room, Line(ROOM, now, now, f"Nobody has said anything for {self.lull_wait()} seconds. "
+                                    "They have stopped, so speak now. If the last thing said was "
+                                    "unclear or unfinished, ask them what they meant." + self.interests_tip())]
+            self.finished = None
+        elif len(self.answers) > 1 and self.answering() and any(l.speaker != CHAT for l in batch):
+            now = self.clock()
+            so_far = " ".join(l.text for l in self.answers if l.name)
+            room = [*room, Line(ROOM, now, now, f"{self.answering()}'s answer to you so far, its pieces put together: "
+                                f"\"{so_far}\" If it's a whole answer now, reply to it. If its end "
+                                f"stops mid-sentence, reply {NOTHING}.")]
         if self.welcome:
             now = self.clock()
             who, self.welcome = " and ".join(self.welcome), ()
             room = [*room, Line(ROOM, now, now, f"{who} has just joined, and nobody is talking. Speak now: say "
                                 "hello by name and ask how they are, nothing more. No topic until they reply.")]
-        if self.owes():
+        spoken = any(l.speaker != CHAT and not only_filler(l.text) for l in batch)
+        typed_waits = spoken and any(l.speaker == CHAT for l in self.new)  # for the next look
+        if self.owes() and not (typed_waits and self.owed_in_chat):
             now = self.clock()
             room = [*room, Line(ROOM, now, now, "Someone spoke to you and is still waiting: answer now, even if "
                                 f"only with \"Yes, I'm here.\" Reply {NOTHING} only if their latest line "
                                 "clearly stops mid-sentence.")]
         # Typed to it, even if the talk went on since: that is answered in the chat.
-        self.answering_chat = (bool(batch) and max(batch, key=lambda l: l.start).speaker == CHAT
+        self.answering_chat = (bool(batch) and not spoken and max(batch, key=lambda l: l.start).speaker == CHAT
                                or any(l.speaker == CHAT and self.called(l) for l in batch)
-                               or self.owes() and self.owed_in_chat)
+                               or self.owes() and self.owed_in_chat and not typed_waits)
         if self.looks == 0 and self.audience() == "Users":
             self.preface = "\n".join(filter(None, [self.some_topics(), self.preface]))
         self.looks += 1

@@ -821,6 +821,109 @@ def test_an_unanswered_question_is_looked_at_soon():
     assert call.is_due() and not call.lull
 
 
+def answer(clock, text, name="Ben"):
+    return Line(CALL, clock() - 1, clock(), text, name)
+
+
+def typed(clock, text, name="Josh"):
+    return Line(mc.CHAT, clock(), clock(), text, f"{name} (typed)")
+
+
+def answered_call():
+    """It asked something 5 s ago, and Ben has answered in pieces, already looked at."""
+    call, clock = group_call()
+    call.played(2.0, "What would make exams useful?")
+    clock.now += 5
+    call.hear([answer(clock, "If we also use that knowledge."), answer(clock, "uh educational system.")])
+    call.new = []
+    call.last_asked = clock()
+    return call, clock
+
+
+def test_a_finished_answer_is_replied_to_soon_also_when_someone_types():
+    # 2026-12-23 17:12: Gamer DD's finished answer waited 14 s for a reply.
+    call, clock = answered_call()
+    clock.now += 2
+    call.hear([typed(clock, "No worries")])
+    call.new, call.last_asked = [], clock()  # looked at
+    assert not call.is_due()
+    clock.now += mc.ANSWERED - 2
+    assert call.is_due() and call.finished == "Ben"
+    sent = []
+    call.sending = lambda batch, transcript: sent.append(transcript)
+    call.run = fake_claude(["PASS"], [])
+    call.ask([])
+    assert "Ben has finished answering you" in sent[0] and "Nobody has said" not in sent[0]
+    clock.now += 1
+    assert not call.is_due()  # once
+
+
+def test_others_talking_to_each_other_get_the_long_silence():
+    call, clock = answered_call()
+    call.hear([answer(clock, "I think so too.", "Josh")])
+    call.new, call.last_asked = [], clock()
+    clock.now += mc.ANSWERED + 1
+    assert not call.is_due()
+    call, clock = answered_call()
+    call.hear([answer(clock, "Josh, what about you?")])
+    call.new, call.last_asked = [], clock()
+    assert call.answering() is None
+
+
+def test_an_answer_in_pieces_is_put_together():
+    call, clock = answered_call()
+    sent = []
+    call.sending = lambda batch, transcript: sent.append(transcript)
+    call.run = fake_claude(["PASS"], [])
+    call.ask([answer(clock, "uh educational system.")])
+    assert '"If we also use that knowledge. uh educational system."' in sent[0]
+
+
+def test_what_is_typed_waits_for_someone_talking_but_not_for_long():
+    call, clock = group_call()
+    call.last_asked = None
+    call.talking = lambda: True
+    call.hear([typed(clock, "Claude, are you there?")])
+    assert not call.is_due()
+    clock.now += mc.CHAT_WAITS
+    assert call.is_due()
+
+
+def test_speech_is_answered_before_what_was_typed_to_it():
+    call, clock = group_call()
+    aloud, chat = answer(clock, "I disagree with that."), typed(clock, "Claude, are you there?")
+    now, later = call.take([aloud, chat])
+    assert now == [aloud] and later == [chat]
+    assert call.take([chat]) == ([chat], [])
+    call.hear([chat])  # waits for the next look
+    call.run = fake_claude(['{"say": "Why, Ben?"}', '{"say": "I am."}'], [])
+    spoken = []
+    call.say = lambda text: spoken.append((text, call.answering_chat))
+    call.ask([aloud])
+    assert not call.answering_chat and not call.outdated([aloud])
+    call.new = []
+    call.ask([chat])
+    assert call.answering_chat
+    aside = typed(clock, "No worries")
+    call.run = fake_claude(["PASS"], [])
+    call.owed_from = None
+    call.ask([aloud, aside])  # said aloud, so answered aloud
+    assert not call.answering_chat
+
+
+def test_a_reply_in_the_chat_does_not_hide_what_is_being_said_aloud():
+    call, clock = group_call()
+    call.last_asked = clock()
+    call.played(1.0, "What do you think?")
+    clock.now += 8
+    call.answering_chat = True
+    call.speak("You're doing well.")
+    line = Line(CALL, clock() - 2, clock(), "We use that knowledge daily.", "Ben")
+    call.hear([line])
+    assert call.is_due()
+    assert call.addressed_to(typed(clock, "thanks, that helps me"), None)
+
+
 def test_a_silence_is_looked_at_once():
     call, clock = group_call()
     call.hear([said(clock, "So that was my trip to Turkey.")])
@@ -1020,6 +1123,7 @@ def test_an_answer_in_the_chat_isnt_left_out_for_people_talking():
     call.run = fake_claude(['{"say": "Hi Ahmad!"}'], [])
     call.talking = lambda: True
     call.hear([Line(mc.CHAT, clock(), clock(), "I mean Claude @ClaudBot", "Ahmad (typed)")])
+    clock.now += mc.CHAT_WAITS
     call.step()
     assert answers == ["Hi Ahmad!"] and not call.dropped
 
