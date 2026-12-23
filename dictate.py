@@ -59,6 +59,7 @@ SETTINGS = AppKit.NSUserDefaults.alloc().initWithSuiteName_("local.transcriber.s
 FN_KEYCODE = 63  # the fn / Globe key
 FN_FLAG = AppKit.NSEventModifierFlagFunction
 V_KEYCODE = 9  # the V key, for ⌘V
+PASTE_WAIT = 8  # seconds an app gets to paste before the text is left on the clipboard
 DELETE_KEYCODE = 51  # backspace
 MODIFIER_FLAGS = (
     Quartz.kCGEventFlagMaskCommand | Quartz.kCGEventFlagMaskShift | Quartz.kCGEventFlagMaskControl
@@ -353,14 +354,36 @@ def restore_clipboard(board, saved):
         board.writeObjects_(items)
 
 
+class PastedText(AppKit.NSObject, protocols=[objc.protocolNamed("NSPasteboardItemDataProvider")]):
+    """Text on the clipboard that knows when an app has read it: macOS asks
+    for it (on the main thread) only once something pastes."""
+
+    def initWithText_(self, text):
+        self = objc.super(PastedText, self).init()
+        self.text = text
+        self.read = threading.Event()
+        return self
+
+    def pasteboard_item_provideDataForType_(self, board, item, kind):
+        item.setString_forType_(self.text, kind)
+        self.read.set()
+
+
 def type_text(text, keep_on_clipboard=False, board=None, backspace=False):
     """Paste text at the cursor, then put the old clipboard back unless
     keep_on_clipboard (the text may not have landed anywhere).
-    `backspace`: first take out the space the last take ended on."""
+    `backspace`: first take out the space the last take ended on.
+    False if no app picked the text up; it's left on the clipboard then."""
     board = board or AppKit.NSPasteboard.generalPasteboard()
     old = save_clipboard(board)
     board.clearContents()
-    board.setString_forType_(text, AppKit.NSPasteboardTypeString)
+    if keep_on_clipboard:
+        board.setString_forType_(text, AppKit.NSPasteboardTypeString)
+    else:
+        pasted = PastedText.alloc().initWithText_(text)
+        item = AppKit.NSPasteboardItem.alloc().init()
+        item.setDataProvider_forTypes_(pasted, [AppKit.NSPasteboardTypeString])
+        board.writeObjects_([item])
     ours = board.changeCount()
     # ⌘V with exactly ⌘ held. fn is often already down again for the next
     # take, and a keystroke that picked it up (as AppleScript's does) would be
@@ -372,13 +395,25 @@ def type_text(text, keep_on_clipboard=False, board=None, backspace=False):
             event = Quartz.CGEventCreateKeyboardEvent(source, key, down)
             Quartz.CGEventSetFlags(event, flags)
             Quartz.CGEventPost(Quartz.kCGSessionEventTap, event)
-    if not keep_on_clipboard:
-        # The app reads the clipboard whenever it gets round to the ⌘V; on a
-        # busy Mac that was past 0.3s, so it pasted the old clipboard (an image).
-        time.sleep(1.5)
-        # Unless you copied something else in the meantime.
-        if board.changeCount() == ours:
-            restore_clipboard(board, old)
+    if keep_on_clipboard:
+        return True
+    # The app reads the clipboard whenever it gets round to the ⌘V, seconds
+    # later on a busy Mac. Putting the old one back before that loses the text.
+    start = time.time()
+    landed = pasted.read.wait(PASTE_WAIT)
+    if landed:
+        if time.time() - start > 1:
+            print(f"[paste] the app took {time.time() - start:.1f}s to paste", flush=True)
+        time.sleep(1.5)  # it may read it more than once
+    # Unless you copied something else in the meantime.
+    if board.changeCount() != ours:
+        return True
+    if landed:
+        restore_clipboard(board, old)
+    else:
+        board.clearContents()
+        board.setString_forType_(text, AppKit.NSPasteboardTypeString)
+    return landed
 
 
 def db(rms):
@@ -1386,7 +1421,10 @@ class Dictation:
             self.unstopped_at = time.time() if landed and text != said else 0.0
             if join:
                 text = ". " + text
-            type_text(text + " ", keep_on_clipboard=not landed, backspace=join)
+            if not type_text(text + " ", keep_on_clipboard=not landed, backspace=join):
+                self.unstopped_at = 0.0
+                print("[paste] the app never pasted it; left on the clipboard", flush=True)
+                self.ui(self.overlay.notice, "Couldn't insert it — copied to clipboard", 3, True)
             tag = {True: "", None: "(unsure, copied) ", False: "(copied) "}[landed]
             print(f"[{time.time() - start:.2f}s] {tag}{text}", flush=True)
 
