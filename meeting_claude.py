@@ -884,6 +884,7 @@ class CallClaude(MeetingClaude):
         self.joined = {}  # name -> when they joined, until someone talks or they're welcomed
         self.welcome = ()  # who the look about to start is to welcome
         self.spoke_last = False  # nobody has said anything since its last line
+        self.unplayed = False  # that line is still being made, or waiting to play
 
     def start(self):
         super().start()
@@ -981,8 +982,8 @@ class CallClaude(MeetingClaude):
         if self.broke_silence or any(not only_filler(l.text) for l in lines):
             self.nudged = self.broke_silence = False
             self.joined = {}  # not a silent room: they come into the talk
-        # A "yeah" while it was still speaking isn't an answer.
-        if any(not only_filler(l.text) or l.end >= self.quiet_from for l in lines):
+        # A "yeah" before its line was over isn't an answer.
+        if any(not only_filler(l.text) or not self.unplayed and l.end >= self.quiet_from for l in lines):
             self.spoke_last = False
         for line in lines:
             # Called while it was speaking, they know it's there: no "Yes, I'm here".
@@ -1023,6 +1024,8 @@ class CallClaude(MeetingClaude):
         super().speak(text)
         if self.answering_chat:  # posted, so read; aloud, it's heard once it plays
             self.recent.append(f"Claude (you): {text}")
+        else:  # from now, not once it plays: on a busy Mac that can take 5 s
+            self.spoke_last = self.unplayed = True
 
     def newcomers(self) -> list[str]:
         """Who joined a silent room and hasn't been welcomed."""
@@ -1036,7 +1039,7 @@ class CallClaude(MeetingClaude):
         self.last_said = self.clock()
         self.quiet_from = self.last_said + seconds
         self.broke_silence = self.nudged
-        self.spoke_last = True
+        self.spoke_last, self.unplayed = True, False
         if text:
             self.recent.append(f"Claude (you): {text}")
 
@@ -1055,6 +1058,7 @@ class CallClaude(MeetingClaude):
         begun at `at`: that line is still to be answered, with what came before."""
         with self.lock:
             self.last_said = at if self.last_said is None else min(self.last_said, at)
+            self.spoke_last = self.unplayed = False
             self.dropped = True
 
     def lull_wait(self):

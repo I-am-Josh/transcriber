@@ -861,6 +861,22 @@ def test_it_doesnt_speak_twice_in_a_row_when_nobody_answers():
     assert call.is_due() and call.lull
 
 
+def test_a_reply_still_being_made_counts_as_spoken():
+    # 2026-12-23 15:33: its voice took 5 s to make, and a "Yeah." from before
+    # it played got a second reply, played straight after the first.
+    call, clock = group_call()
+    call.alone_with = True
+    call.run = fake_claude(['{"say": "Doing well, Josh."}'], [])
+    call.hear([said(clock, "Hey Claude, I'm doing good, how are you?")])
+    call.step()
+    call.hear([said(clock, "Yeah.")])
+    clock.now += mc.LULL_ALONE + 2
+    assert not call.is_due()
+    call.unheard(clock())  # never played: a silence is one again
+    clock.now += mc.LULL_ALONE
+    assert call.is_due()
+
+
 def test_it_leaves_silences_alone_with_the_team_and_with_nobody_there():
     for audience, note in (("Team", "Josh is speaking right now."), ("Users", mc.ALONE)):
         call, clock = group_call(audience)
