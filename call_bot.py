@@ -22,7 +22,7 @@ from corrections import Corrector
 from meeting import CALL, CALL_BOT, Line
 from meeting_claude import CHAT, NAME, CallClaude, only_filler
 from meeting_voice import LineSpeech
-from speech import Segmenter
+from speech import SAMPLE_RATE, Segmenter
 
 CALL_GAP = 2  # seconds without call audio that end its line (the tab sends none when alone)
 GAP_EVERY = 0.5  # seconds between checks for that
@@ -60,6 +60,15 @@ QUIETER = 8  # dB below how loud they usually are: not them talking
 LEVELS_KEEP = 480  # pieces of about 1/4 s: 2 minutes of what sounds like speech
 LEVELS_NEEDED = 12  # about 3 s of it, before anything is left out
 LEVEL_WINDOW = 512  # samples
+# A line whose loudest moment is below this is someone far off, not in the call.
+# In 703 lines heard to 2026-12-23 the quietest real one was -35; people
+# shouting in the distance came through at -50 as "Okay.".
+FAR_OFF = -42  # dBFS
+# Lines of one person this close together that are waiting to be written down
+# (a busy Mac) are written down as one: "…debatable, controversial" / "I'll
+# paint" / "Question" was one request, each piece answered by itself.
+JOIN_WITHIN = 1.5  # seconds
+JOINED_MAX = 30  # seconds
 CHAT_MAX = 1000  # characters of one chat message
 ALONE_SHARE = 0.7  # of the speaking shown: surely their line
 
@@ -122,6 +131,7 @@ class CallBot:
         self.line_speech = line_speech or LineSpeech()  # audio -> seconds of speech in it
         self.segmenter = Segmenter(CALL)
         self.lines = collections.deque()  # Utterances cut, not yet transcribed
+        self.writing = False  # one is being transcribed
         self.spoken = collections.deque(maxlen=3)  # its last lines played: [words, from, until]
         self.waiting = None  # its latest reply, while the tab hasn't started playing it
         self.paused = False  # the tab has stopped mid-line for someone talking
@@ -177,7 +187,7 @@ class CallBot:
                 elif self.speech_ended(now):
                     cut += self.segmenter.flush(now)
             for line in cut:
-                if self.only_quiet(line):
+                if self.only_quiet(line) or loudness(line.audio) < FAR_OFF:
                     call_events.add("noise", start=line.start, end=line.end, quiet=round(loudness(line.audio), 1))
                     self.claude.said_nothing()
                 else:
@@ -214,7 +224,10 @@ class CallBot:
         return now - max(self.speech_at, since) >= SPEECH_PAUSE
 
     def talking(self):
-        """Someone in the call has been talking for a while, right now."""
+        """Someone in the call has been talking for a while, right now, or what
+        they said isn't written down yet (seconds late on a busy Mac)."""
+        if self.writing or self.lines:
+            return True
         since = self.segmenter.open_since
         if since is None or self.segmenter.now - since < TALKING_AGAIN:
             return False
@@ -270,22 +283,46 @@ class CallBot:
 
     def next_utterance(self):
         """The next line someone really said; noises are left out."""
+        self.writing = False  # also when transcribing the last one failed
         while True:
             with self.lock:
                 if not self.lines:
                     return None
                 line = self.lines.popleft()
-            try:
-                speech = self.line_speech(line.audio)
-            except Exception as error:  # better a made-up "Yeah." than deaf
-                print(f"[call] speech check failed: {error}", flush=True)
-                return line
-            if speech >= LINE_SPEECH:
-                return line
-            call_events.add("noise", start=line.start, end=line.end, speech=round(speech, 2))
+                self.writing = True
+            if self.has_speech(line):
+                return self.with_the_rest(line)
+            self.writing = False
             self.claude.said_nothing()
 
+    def has_speech(self, line):
+        try:
+            speech = self.line_speech(line.audio)
+        except Exception as error:  # better a made-up "Yeah." than deaf
+            print(f"[call] speech check failed: {error}", flush=True)
+            return True
+        if speech < LINE_SPEECH:
+            call_events.add("noise", start=line.start, end=line.end, speech=round(speech, 2))
+        return speech >= LINE_SPEECH
+
+    def with_the_rest(self, line):
+        """`line`, with what the same person went on to say, if that's waiting."""
+        name = self.who_spoke(line.start, line.end, share=ALONE_SHARE)
+        while name is not None:
+            with self.lock:
+                more = self.lines[0] if self.lines else None
+            if (more is None or more.start - line.end > JOIN_WITHIN or more.end - line.start > JOINED_MAX
+                    or self.who_spoke(more.start, more.end, share=ALONE_SHARE) != name):
+                break
+            with self.lock:
+                self.lines.popleft()
+            if self.has_speech(more):
+                gap = np.zeros(max(0, int((more.start - line.end) * SAMPLE_RATE)), np.float32)
+                line = line._replace(end=more.end, audio=np.concatenate([line.audio, gap, more.audio]))
+        return line
+
     def write_down(self, utterance, text):
+        self.writing = False
         if utterance is not None and not text:
             call_events.add("no words", start=utterance.start, end=utterance.end)
             self.claude.said_nothing()

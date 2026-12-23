@@ -438,3 +438,43 @@ def test_a_line_of_only_quiet_singing_is_left_out():
     assert bot.only_quiet(line)
     bot.speech_at = 10.5  # they said something in it
     assert not bot.only_quiet(line)
+
+
+def test_a_sentence_in_pieces_waiting_together_is_written_down_as_one():
+    # 2026-12-23 15:35: "I'll paint." and "Question." were the end of a request.
+    bot, _, _ = make()
+    josh, ann = frozenset({"Josh"}), frozenset({"Ann"})
+    bot.speaking.extend([(100.0, josh), (106.5, frozenset()), (109.0, ann)])
+    for start, end in ((100.0, 102.0), (103.0, 104.0), (105.0, 106.0), (109.5, 110.5)):
+        bot.lines.append(Utterance(CALL, start, end, np.ones(int((end - start) * SAMPLE_RATE), np.float32)))
+    joined = bot.next_utterance()
+    assert (joined.start, joined.end, len(joined.audio)) == (100.0, 106.0, 6 * SAMPLE_RATE)
+    assert bot.next_utterance().start == 109.5  # someone else
+
+
+def test_a_reply_waits_for_what_isnt_written_down_yet():
+    bot, _, _ = make()
+    assert not bot.claude.talking()
+    bot.lines.append(Utterance(CALL, 1.0, 2.0, talk(1.0)))
+    assert bot.claude.talking()
+    line = bot.next_utterance()
+    assert bot.claude.talking()  # being transcribed
+    bot.write_down(line, "Opinion question.")
+    assert not bot.claude.talking()
+
+
+def test_people_far_off_are_left_out():
+    # 2026-12-23 15:35: "Okay." at -50 dBFS, someone shouting in the distance.
+    for level, heard in ((-50, False), (-36, True)):
+        bot, _, _ = make()
+        now = 100.0
+        for _ in range(8):
+            now += 0.256
+            bot.feed(piece(-75), now)
+        for _ in range(4):
+            now += 0.256
+            bot.feed(piece(level), now)
+        for _ in range(6):
+            now += 0.256
+            bot.feed(piece(-75), now)
+        assert bot.has_work() is heard
