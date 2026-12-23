@@ -1127,3 +1127,62 @@ def test_users_are_talked_with_before_josh():
     users, team = mc.call_prompt_for("Users"), mc.call_prompt_for("Team")
     assert "leave Josh out" in users and "leave Josh out" not in team
     assert "Josh is into" not in users  # an example that had it bring Josh in
+
+
+def quiet_call(people="Sarah"):
+    clock, sent = Clock(), []
+    call = mc.CallClaude(say=lambda text: None, claude="claude", clock=clock, audience=lambda: "Users",
+                         run=fake_claude(['{"say": "Hi, how are you?"}'] * 5, []))
+    call.sending = lambda batch, transcript: sent.append(transcript)
+    call.hear_room(f"People in this call with you right now: {people}.")
+    return call, clock, sent
+
+
+def test_someone_who_joins_a_silent_call_is_welcomed_once():
+    # Covo's lesson: a newcomer met by silence thinks the bot is dead.
+    call, clock, sent = quiet_call()
+    assert not call.is_due()  # they may speak first
+    clock.now += mc.LULL_ALONE
+    call.step()
+    assert "Sarah has just joined" in sent[0]
+    call.played(2.0)
+    clock.now += 60
+    assert not call.is_due()  # no answer: left be
+    call.hear_room("Ben joined the call.")
+    clock.now += mc.LULL_ALONE
+    call.step()
+    assert "Ben has just joined" in sent[1] and "Sarah has" not in sent[1]
+
+
+def test_nobody_is_welcomed_into_live_talk():
+    call, clock, _ = quiet_call()
+    call.talking = lambda: True
+    clock.now += mc.LULL_ALONE
+    assert not call.is_due()
+    call.talking = lambda: False
+    call.hear([said(clock, "So as I was saying about Turkey.")])
+    call.new.clear()
+    call.nudged = True
+    clock.now += 60
+    assert not call.is_due()
+
+
+def test_the_owner_is_not_welcomed_while_others_are_there():
+    call, clock, sent = quiet_call(f"{mc.OWNER} and Sarah")
+    clock.now += mc.LULL_ALONE
+    call.step()
+    assert "Sarah has just joined" in sent[0] and f"{mc.OWNER} has" not in sent[0]
+
+
+def test_only_what_was_heard_is_carried_into_a_fresh_session():
+    call, clock = group_call()
+    call.run = fake_claude(['{"say": "Never played."}', '{"say": "In the chat."}'], [])
+    call.hear([said(clock, "ClaudeBot, hello.")])
+    call.step()
+    assert "Claude (you): Never played." not in call.recent
+    call.played(1.0, "Heard.")
+    assert "Claude (you): Heard." in call.recent
+    clock.now += 60
+    call.hear([Line(mc.CHAT, clock(), clock(), "claude hi", "Ann (typed)")])
+    call.step()
+    assert "Claude (you): In the chat." in call.recent

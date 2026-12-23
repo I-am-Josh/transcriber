@@ -374,7 +374,7 @@ class CallBot:
             self.paused = False
             if self.waiting == text:
                 self.waiting = None
-        self.claude.played(seconds)
+        self.claude.played(seconds, text)
         call_log.write("call", CALL_BOT, text, now)
         self.on_said(Line(CALL_BOT, now, now, text))
 

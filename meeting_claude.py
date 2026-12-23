@@ -876,7 +876,9 @@ class CallClaude(MeetingClaude):
         self.lately = collections.deque(maxlen=20)  # (when, who, what) said in the call
         self.owed_from = None  # when someone last spoke to it, until it answers
         self.answering_chat = False  # the look in progress is for something typed
-        self.recent = collections.deque(maxlen=FRESH_KEEP)  # the call's latest lines, its own included
+        self.recent = collections.deque(maxlen=FRESH_KEEP)  # the call's latest lines, its own once heard
+        self.joined = {}  # name -> when they joined, until someone talks or they're welcomed
+        self.welcome = ()  # who the look about to start is to welcome
 
     def start(self):
         super().start()
@@ -935,6 +937,7 @@ class CallClaude(MeetingClaude):
         return call_command(self.claude, self.session, audience)
 
     def hear_room(self, text: str, at: float | None = None):
+        before = self.people
         people = PEOPLE.match(text)
         if people:
             names = [n for n in re.split(r",\s*|\s+and\s+", people.group(1).strip().rstrip(".")) if n]
@@ -945,6 +948,7 @@ class CallClaude(MeetingClaude):
             names = {n for n in re.split(r",\s*|\s+and\s+", names.strip()) if n}
             self.people = self.people | names if what == "joined" else self.people - names
         self.alone_with = len(self.people) == 1
+        self.joined |= dict.fromkeys(self.people - before, self.clock() if at is None else at)
         listed = INTERESTS.search(text)
         if listed:
             for name in self.people:
@@ -971,6 +975,7 @@ class CallClaude(MeetingClaude):
         # A bare "yeah" counts when it answers what it said in the silence.
         if self.broke_silence or any(not only_filler(l.text) for l in lines):
             self.nudged = self.broke_silence = False
+            self.joined = {}  # not a silent room: they come into the talk
         for line in lines:
             # Called while it was speaking, they know it's there: no "Yes, I'm here".
             if self.called(line) and (line.speaker == CHAT or line.start >= self.quiet_from):
@@ -1006,13 +1011,25 @@ class CallClaude(MeetingClaude):
                         "better conversations here, with people who share their interests.")
         return ""
 
-    def played(self, seconds=0.0):
+    def speak(self, text):
+        super().speak(text)
+        if self.answering_chat:  # posted, so read; aloud, it's heard once it plays
+            self.recent.append(f"Claude (you): {text}")
+
+    def newcomers(self) -> list[str]:
+        """Who joined a silent room and hasn't been welcomed."""
+        names = self.joined.keys() & self.people
+        return sorted(names if self.people == {OWNER} else names - {OWNER})
+
+    def played(self, seconds=0.0, text=""):
         """Its latest reply, `seconds` long, has started playing in the call. That, not when it
         was ready, is when it went out: it can wait seconds for a quiet moment,
         and what was said meanwhile isn't an answer to it."""
         self.last_said = self.clock()
         self.quiet_from = self.last_said + seconds
         self.broke_silence = self.nudged
+        if text:
+            self.recent.append(f"Claude (you): {text}")
 
     def stopped_speaking(self):
         """Its line was cut short, so it's no longer speaking."""
@@ -1041,9 +1058,14 @@ class CallClaude(MeetingClaude):
         name: that was the rest of what it just answered ("…TV series?" then
         "Why do you think that is?") and a second reply to it is the same
         answer again. It goes along with the next look."""
-        self.lull = False
+        self.lull, self.welcome = False, ()
         if self.still_speaking():
             return False
+        newcomers = self.newcomers()
+        if self.audience() == "Users" and newcomers and not self.talking() and self.clock() - max(
+                self.speech_at(), self.quiet_from, *(self.joined[n] for n in newcomers)) >= LULL_ALONE:
+            self.welcome, self.joined, self.nudged = newcomers, {}, True
+            return True
         if self.audience() == "Users" and self.people and self.last_heard and not self.talking():
             quiet = self.clock() - max(self.last_heard, self.speech_at(), self.last_asked or 0.0, self.quiet_from)
             if quiet >= QUESTION_WAIT and self.new and self.new[-1].text.rstrip().endswith("?"):
@@ -1093,6 +1115,11 @@ class CallClaude(MeetingClaude):
             room = [*room, Line(ROOM, now, now, f"Nobody has said anything for {self.lull_wait()} seconds. "
                                 "They have stopped, so speak now. If the last thing said was "
                                 "unclear or unfinished, ask them what they meant." + self.interests_tip())]
+        if self.welcome:
+            now = self.clock()
+            who, self.welcome = " and ".join(self.welcome), ()
+            room = [*room, Line(ROOM, now, now, f"{who} has just joined, and nobody is talking. Speak now: say "
+                                "hello by name and ask how they are, nothing more. No topic until they reply.")]
         if self.owes():
             now = self.clock()
             room = [*room, Line(ROOM, now, now, "Someone spoke to you and is still waiting: answer now, even if "
@@ -1117,6 +1144,4 @@ class CallClaude(MeetingClaude):
                        + (f"say {look.say!r}" if look and look.say else "nothing to say"))
         if not (look and look.say):
             call_events.add("silent")
-        if look and look.say:
-            self.recent.append(f"Claude (you): {look.say}")
         return Look(look.say, None, None, None, None) if look and look.say else None

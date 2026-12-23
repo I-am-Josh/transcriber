@@ -27,7 +27,7 @@ class FakeClaude:
     def unheard(self, at):
         self.unheard_at.append(at)
 
-    def played(self, seconds=0.0):
+    def played(self, seconds=0.0, text=""):
         self.plays += 1
 
     def hear(self, lines):
