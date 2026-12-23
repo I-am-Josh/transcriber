@@ -141,6 +141,9 @@ class CallBot:
         self.claude.start()
         self.corrector.start()
         threading.Thread(target=self.watch_gap, daemon=True).start()
+        load = getattr(self.line_speech, "load", None)
+        if load is not None:
+            threading.Thread(target=load, daemon=True).start()
 
     def stop(self):
         self.stopped.set()

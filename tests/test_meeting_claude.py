@@ -832,7 +832,10 @@ def test_a_silence_is_looked_at_once():
     call.talking = lambda: False
     call.played(3.0)  # its own line still playing isn't silence
     assert not call.is_due()
-    clock.now += 3 + mc.LULL
+    clock.now += 4
+    call.hear([said(clock, "Yeah.")])
+    call.new.clear()
+    clock.now += mc.LULL
     assert call.is_due() and call.lull
     call.step()
     clock.now += 60
@@ -840,6 +843,22 @@ def test_a_silence_is_looked_at_once():
     clock.now += mc.LULL
     call.new.clear()
     assert not call.is_due()  # asked once; they'd rather be quiet
+
+
+def test_it_doesnt_speak_twice_in_a_row_when_nobody_answers():
+    # 2026-12-23 15:19: "How about you?", 4 s of nothing, then "are you here for the chat?"
+    call, clock = group_call()
+    call.alone_with = True
+    call.hear([said(clock, "Hey Claude, how's it going?")])
+    call.new.clear()  # answered
+    call.played(4.0)
+    call.hear([said(clock, "Mm-hmm.")])  # while it was speaking: no answer
+    call.new.clear()
+    clock.now += 60
+    assert not call.is_due()
+    call.hear([said(clock, "Yeah.")])  # this is one
+    clock.now += mc.LULL_ALONE
+    assert call.is_due() and call.lull
 
 
 def test_it_leaves_silences_alone_with_the_team_and_with_nobody_there():

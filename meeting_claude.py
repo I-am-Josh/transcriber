@@ -883,6 +883,7 @@ class CallClaude(MeetingClaude):
         self.recent = collections.deque(maxlen=FRESH_KEEP)  # the call's latest lines, its own once heard
         self.joined = {}  # name -> when they joined, until someone talks or they're welcomed
         self.welcome = ()  # who the look about to start is to welcome
+        self.spoke_last = False  # nobody has said anything since its last line
 
     def start(self):
         super().start()
@@ -980,6 +981,9 @@ class CallClaude(MeetingClaude):
         if self.broke_silence or any(not only_filler(l.text) for l in lines):
             self.nudged = self.broke_silence = False
             self.joined = {}  # not a silent room: they come into the talk
+        # A "yeah" while it was still speaking isn't an answer.
+        if any(not only_filler(l.text) or l.end >= self.quiet_from for l in lines):
+            self.spoke_last = False
         for line in lines:
             # Called while it was speaking, they know it's there: no "Yes, I'm here".
             if self.called(line) and (line.speaker == CHAT or line.start >= self.quiet_from):
@@ -1032,6 +1036,7 @@ class CallClaude(MeetingClaude):
         self.last_said = self.clock()
         self.quiet_from = self.last_said + seconds
         self.broke_silence = self.nudged
+        self.spoke_last = True
         if text:
             self.recent.append(f"Claude (you): {text}")
 
@@ -1074,7 +1079,7 @@ class CallClaude(MeetingClaude):
             quiet = self.clock() - max(self.last_heard, self.speech_at(), self.last_asked or 0.0, self.quiet_from)
             if quiet >= QUESTION_WAIT and self.new and self.new[-1].text.rstrip().endswith("?"):
                 return True
-            if quiet >= self.lull_wait() and not self.nudged:
+            if quiet >= self.lull_wait() and not self.nudged and not self.spoke_last:
                 self.lull = self.nudged = True
                 return True
         if self.last_said is not None and not any(

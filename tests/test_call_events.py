@@ -83,3 +83,9 @@ def test_a_call_is_recorded_and_its_report_written_when_it_leaves():
 
 def test_a_report_of_an_empty_call_is_fine():
     assert "PROBLEMS (0)" in ce.report([])
+
+
+def test_filler_sounds_are_in_the_report():
+    events = [{"kind": "start", "at": 27.0, "version": "abc"},
+              {"kind": "tab", "at": 30.0, "text": "[bot] filler: beep-up"}]
+    assert "(filler sound: beep-up)" in ce.report(events)

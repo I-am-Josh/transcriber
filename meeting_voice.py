@@ -192,12 +192,17 @@ class LineSpeech:
     def __init__(self):
         self.model = None
 
+    def load(self):
+        """Takes a second: done as the call starts, not on someone's first line."""
+        import torch
+        from silero_vad import load_silero_vad
+        torch.set_num_threads(1)
+        self.model = load_silero_vad()
+
     def __call__(self, audio: np.ndarray) -> float:
         import torch
         if self.model is None:
-            from silero_vad import load_silero_vad
-            torch.set_num_threads(1)
-            self.model = load_silero_vad()
+            self.load()
         size = SpeechDetector.WINDOW
         self.model.reset_states()
         chances = [self.model(torch.from_numpy(audio[i:i + size]), RATE).item()

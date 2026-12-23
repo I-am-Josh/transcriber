@@ -194,6 +194,8 @@ def report(events: list[dict]) -> str:
             talk.append((e["start"], f"[{clock(e['start'])}] (ignored, the call showed nobody speaking: {e['text']})"))
         elif e["kind"] == "left out":
             talk.append((e["at"], f"[{clock(e['at'])}] (reply left out, the talk moved on: {e['text']})"))
+        elif e["kind"] == "tab" and e["text"].startswith("[bot] filler: "):
+            talk.append((e["at"], f"[{clock(e['at'])}] (filler sound: {e['text'].split(': ', 1)[1]})"))
     for r in replies:
         if r["play"]:
             how = ", ".join(f"{name} {took:.1f}s" for name, took in stages(r)) if r["lines"] else "not a reply"
