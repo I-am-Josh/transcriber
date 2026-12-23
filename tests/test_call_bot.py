@@ -306,6 +306,19 @@ def test_a_reply_that_began_as_someone_was_talking_is_stopped():
     assert voice.withdrawals == 1
 
 
+def test_the_end_of_what_they_said_before_it_does_not_cut_it_off():
+    # 2026-12-23 18:07: "Anyway, uh", begun just before its line, stopped it mid-sentence.
+    bot, voice, _ = make()
+    bot.clock = lambda: 100.0
+    bot.claude.say("Possibly, Josh. My voice may break up.")
+    bot.played("Possibly, Josh. My voice may break up.", 6.0)
+    said_to(bot, "Anyway, uh", 99.0)  # a word or two, though it ends after the start
+    said_to(bot, "It is getting a bit late here.", 98.2)  # over by 100.2
+    assert voice.withdrawals == 0
+    said_to(bot, "But listen, I was still talking to you.", 99.5)  # they went on
+    assert voice.withdrawals == 1
+
+
 def test_a_noise_is_not_transcribed():
     # 2026-12-22: Josh said nothing for a minute and "said" thirteen things.
     bot, _, _ = make()

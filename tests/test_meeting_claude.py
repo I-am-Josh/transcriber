@@ -870,6 +870,35 @@ def test_others_talking_to_each_other_get_the_long_silence():
     assert call.answering() is None
 
 
+def test_talk_with_someone_else_is_no_answer_to_it():
+    # 2026-12-23 18:08: Josh told Eapen about levels, and it kept replying in the middle.
+    call, clock = answered_call()
+    assert call.answering() == "Ben"
+    clock.now += mc.ANSWERS_WITHIN + 2
+    call.hear([answer(clock, "Anyway, you can see in the chat how it works.")])
+    assert call.answering() is None  # long after
+    for line, who in [("Thanks, Ben. Josh, what do you think?", None), ("Ben, what do you think?", "Ben"),
+                      ("What do you both think?", "Ben"), ("Josh, Ben, prove me wrong.", "Ben")]:
+        call.played(1.0, line)
+        clock.now += 3
+        call.hear([answer(clock, "I like that idea.")])
+        assert call.answering() == who, line
+
+
+def test_it_is_told_what_it_has_asked_already():
+    # 2026-12-23 18:01: "Should zoos be closed?", eight times over in eight minutes.
+    call, clock = group_call()
+    sent = []
+    call.sending = lambda batch, transcript: sent.append(transcript)
+    call.run = fake_claude(["PASS"] * 2, [])
+    call.ask([answer(clock, "Hi there.")])
+    call.played(1.0, "Should zoos be closed?")
+    call.played(1.0, "Fair enough, Ben.")
+    call.ask([answer(clock, "The sound is breaking up.")])
+    assert "asked this already" not in sent[0]
+    assert sent[1].count('"Should zoos be closed?"') == 1 and "Fair enough" not in sent[1]
+
+
 def test_an_answer_in_pieces_is_put_together():
     call, clock = answered_call()
     sent = []

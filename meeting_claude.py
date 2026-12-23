@@ -114,6 +114,7 @@ HEARD_FROM = 3  # lines from them first: not the first thing a newcomer hears
 INTERESTS = re.compile(r"What these people are interested in \([^)]*\) — (.*?)\. Stay on whatever", re.DOTALL)
 FIRST_HELLO = 1  # just in the call itself, with nobody talking: people wait for it to say something
 LULL_ALONE = 3  # with one person: nobody else will answer them
+ANSWERS_WITHIN = 10  # seconds after its question, or after their last piece, that it is still an answer
 ANSWERED = 3  # the one person answering it has stopped: it's its turn
 CHAT_WAITS = 5  # seconds something typed waits at most while someone talks
 SPEAKING_NOTE = re.compile(r"[^.]+ (?:is|are) speaking right now\.")
@@ -126,7 +127,7 @@ FILLER = frozenset(
     "yeah yes yep yup no nope okay ok alright right sure cool nice great good awesome perfect mm mmm "
     "mhm hmm hm uh um er ah oh so and but well like just thanks thank you".split())
 DROPPED = ("[Note from Transcriber: your last \"say\" was never heard: they kept talking, "
-           "so it was left out. If it answered a question that still stands, answer it "
+           "so it was left out. If it answered a question of theirs that still stands, answer it "
            "now, taking in what they added. Otherwise answer only what still matters now.]")
 INTERRUPTED = ("You were interrupted: someone was talking as you said your last line, so you stopped, and "
                "they didn't hear all of it. Answer what they said. Come back to your line only if it still fits.")
@@ -261,7 +262,9 @@ of what you said. Otherwise speak only when it is clearly worth it, and reply \
 
 Stay on the current thread: read an ambiguous request as continuing it, and \
 change topic only when someone clearly asks for a different one or the talk has \
-died out. When several things were asked of you, answer the latest, whoever asked it; an earlier one \
+died out. Ask a question once. If they don't take it up, or have gone on to something else, it's over: \
+never ask it again or bring it back, also when a line of yours was left out, unless someone asks for it. \
+Asked to say something else, say something new. When several things were asked of you, answer the latest, whoever asked it; an earlier one \
 only if there's room in the same line. "I want to ask you something" is a whole line, not an \
 unfinished one: tell them by name to go ahead. Answer where the talk is now: never answer something the latest \
 lines have already moved past. If the latest line is unfinished (it stops \
@@ -1003,6 +1006,7 @@ class CallClaude(MeetingClaude):
         self.on_topic = lambda topic: None  # a topic it has opened aloud, for the chat
         self.topics = []  # shuffled, still to be given to it
         self.answers = []  # what was said aloud since its last line was heard
+        self.asked_before = []  # its questions people have heard, not to be asked again
         self.finished = None  # who has just stopped answering it, for the look about to start
         self.last_spoken = 0.0  # when a line spoken aloud was last heard
         self.chat_said = None  # when it last answered in the chat; last_said is aloud
@@ -1043,11 +1047,28 @@ class CallClaude(MeetingClaude):
 
     def answering(self) -> str | None:
         """Who is answering its last line: the only one to have spoken since,
-        and not to someone else."""
+        soon after it, not to someone else, and not when it asked someone else.
+        Josh telling Eapen something was taken for an answer, and got replies
+        in the middle (2026-12-23 18:08)."""
+        until = self.quiet_from
+        for line in self.answers:
+            if line.start - until > ANSWERS_WITHIN:
+                return None
+            until = max(until, line.end)
         names = {l.name for l in self.answers if l.name}
         if len(names) != 1 or all(only_filler(l.text) for l in self.answers) or self.to_another(self.answers[-1]):
             return None
-        return names.pop()
+        name = names.pop()
+        asked = self.asked()
+        return name if not asked or name in asked else None
+
+    def asked(self) -> set[str]:
+        """Who its last line heard put its question to, if it named them:
+        "Thanks, Josh. Eapen, what do you think?" is for Eapen."""
+        sentences = re.split(r"(?<=[.?!])\s+(?=[A-Z])", self.heard_line or "")
+        question = next((s for s in reversed(sentences) if s.endswith("?")), sentences[-1])
+        return {name for name in self.people
+                if re.search(rf"\b{re.escape(name.split()[0].rstrip('.'))}\b", question)}
 
     def take(self, new):
         """Speech goes first: what was typed to it gets a look of its own, after."""
@@ -1200,6 +1221,8 @@ class CallClaude(MeetingClaude):
         if text:
             self.recent.append(f"Claude (you): {text}")
         self.heard_line = text
+        if "?" in text:
+            self.asked_before = [*self.asked_before, text][-3:]
         self.tell_topic()
 
     def tell_topic(self):
@@ -1345,6 +1368,11 @@ class CallClaude(MeetingClaude):
             who, self.welcome = " and ".join(self.welcome), ()
             room = [*room, Line(ROOM, now, now, f"{who} has just joined, and nobody is talking. Speak now: say "
                                 "hello by name and ask how they are, nothing more. No topic until they reply.")]
+        if batch and self.asked_before and self.audience() == "Users":
+            now = self.clock()
+            room = [*room, Line(ROOM, now, now, "You have asked this already, so don't ask or mention it again, in "
+                                "these or other words, unless they talk about it: "
+                                + " / ".join(f'"{q}"' for q in self.asked_before))]
         spoken = any(l.speaker != CHAT and not only_filler(l.text) for l in batch)
         typed_waits = spoken and any(l.speaker == CHAT for l in self.new)  # for the next look
         if self.owes() and not (typed_waits and self.owed_in_chat):

@@ -93,6 +93,10 @@ def loudness(pcm):
     return 10 * float(np.log10(power + 1e-12))
 
 
+STOP_WORDS = 3  # words, "uh" and the like aside, that stop a line that is playing
+TALKED_ON = 0.7  # seconds they must have gone on over it
+
+
 class Loudness:
     """How loud each person usually is when they talk, to tell them from the
     music behind them. Each has their own: a quiet person isn't music."""
@@ -354,7 +358,9 @@ class CallBot:
                 self.voice.hum()
             self.corrector.hear(surely, text, utterance.end - utterance.start)
             if not only_filler(text):
-                self.withdraw(utterance.start)
+                words = [w for w in WORD.findall(text.lower()) if not only_filler(w)]
+                self.withdraw(utterance.start, utterance.end, len(words),
+                              to_it=self.claude.called(line) or text.rstrip().endswith("?"))
             self.claude.hear([line])
             self.on_heard(Line("Them", utterance.start, utterance.end, text, name))
 
@@ -367,17 +373,24 @@ class CallBot:
                      if utterance.start - SHOWN_BEFORE <= at <= utterance.end + SHOWN_AFTER]
         return bool(shown) and not any(shown) and not NAME.search(text)
 
-    def withdraw(self, at):
+    def withdraw(self, at, end=None, words=STOP_WORDS, to_it=False):
         """Someone said something real, from `at`: a reply still waiting to
         play, or paused for them, no longer fits. It's taken back and they get
         one answer to all of it. So does one that has only just started, if
         they were already talking by then: it was made without knowing what
         they said. For a "yeah" or a noise it stands, and the tab plays it or
-        carries on."""
+        carries on.
+        A line already playing isn't stopped for a few words ("Anyway, uh"),
+        nor for the end of what they said before it, unless that was a question
+        or to it (`to_it`): they'd stopped talking, and it was cut off for
+        something old (2026-12-23 18:07)."""
         with self.lock:
+            _, began, until = self.spoken[-1] if self.spoken else (None, 0.0, 0.0)
+            out = self.paused or at < began and self.clock() < until
+            if out and not to_it and (words < STOP_WORDS or end is not None and end < began + TALKED_ON):
+                return
             waiting, self.waiting = self.waiting, None
             paused, self.paused = self.paused, False
-            _, began, until = self.spoken[-1] if self.spoken else (None, 0.0, 0.0)
         stopped = paused or at < began and self.clock() < until
         if stopped:
             self.claude.interrupted(at)
