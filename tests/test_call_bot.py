@@ -535,24 +535,38 @@ def chat_between(bot, who, start=0.0, text="I went there last summer.", every=8.
         bot.write_down(Line(CALL, at, at + every - 2, ""), text)
 
 
-def test_it_leaves_people_who_talk_with_each_other_and_opens_a_new_group():
+def test_it_leaves_people_who_have_not_needed_it_for_five_minutes():
     bot, voice, _ = make()
-    chat_between(bot, ["Ann", "Ben"] * 3)
-    assert voice.byes == []  # not for a minute yet
-    chat_between(bot, ["Ann", "Ben", "Ann"], 48.0)
+    chat_between(bot, ["Ann", "Ben"] * 18)
+    assert voice.byes == []  # not for five minutes yet
+    chat_between(bot, ["Ann", "Ben"] * 2, 288.0)
     assert voice.byes == [call_bot.BYE]  # and not asked again at once
 
 
-def test_it_stays_with_people_who_talk_with_it_or_not_with_each_other():
+def test_a_noisy_mic_shown_speaking_all_the_time_does_not_keep_it():
     bot, voice, _ = make()
-    chat_between(bot, ["Ann"] * 12)  # one person going on
-    chat_between(bot, ["Ann", "Ben"] * 2, 200.0)
-    chat_between(bot, ["Ann"], 232.0, "What do you think, ClaudeBot?")
-    chat_between(bot, ["Ben", "Ann"] * 2, 240.0)
+    for i in range(80):
+        # Ben's café noise shows him speaking under all Ann says.
+        names = "Ann and Ben are" if i % 2 else "Ben is"
+        bot.hear_room(f"{names} speaking right now.", i * 4 - 0.5)
+        bot.hear_room("Ben is speaking right now.", i * 4 + 2.6)
+        bot.write_down(Line(CALL, i * 4, i * 4 + 2, ""), "I went there last summer.")
+    assert voice.byes == [call_bot.BYE]
+
+
+def test_it_stays_with_people_who_need_it_or_do_not_talk_with_each_other():
+    bot, voice, _ = make()
+    chat_between(bot, ["Ann"] * 50)  # one person going on
+    bot.played("Go on.", 1.0)
+    chat_between(bot, ["Ann", "Ben"] * 15, 400.0)
+    chat_between(bot, ["Ann"], 640.0, "What do you think, ClaudeBot?")
+    chat_between(bot, ["Ben", "Ann"] * 15, 648.0)
     bot.played("Some would say so.", 2.0)  # it had a part in it
-    chat_between(bot, ["Ben", "Ann"] * 2, 280.0)
-    chat_between(bot, ["Ben", "Ann"] * 2, 400.0)  # after a silence
+    chat_between(bot, ["Ben", "Ann"] * 15, 888.0)
+    bot.hear_chat("Ann", "Claude, what do you think?")
+    chat_between(bot, ["Ben", "Ann"] * 15, 1128.0)
+    chat_between(bot, ["Ben", "Ann"] * 15, 1500.0)  # after a silence
     assert voice.byes == []
     team, voice, _ = make("Team")
-    chat_between(team, ["Josh", "Eapen"] * 8)
+    chat_between(team, ["Josh", "Eapen"] * 25)
     assert voice.byes == []

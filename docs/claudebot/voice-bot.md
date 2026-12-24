@@ -123,8 +123,8 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-24: asked to write something, it does so in the chat ("write" in its
   answer); its "Topic: …" posts are pinned, one per change of topic, in groups
   its account owns (only an owner can pin).
-- 2026-12-24: with Users, once people have talked with each other for a minute
-  without it (`TalkingTogether` in `call_bot.py`), it posts a goodbye, leaves
+- 2026-12-24: with Users, once people have talked with each other for five
+  minutes without needing it (`TalkingTogether` in `call_bot.py`), it posts a goodbye, leaves
   and opens a new group's call. A fresh Claude starts there, so nobody hears
   of the last call. The group it left is no longer moderated.
 - Next: an end-of-turn check (Smart Turn) so it can answer sooner than the

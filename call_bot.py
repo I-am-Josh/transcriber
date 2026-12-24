@@ -99,11 +99,12 @@ STOP_WORDS = 3  # words, "uh" and the like aside, that stop a line that is playi
 TALKED_ON = 0.7  # seconds they must have gone on over it
 
 
-# People talk with each other once they've gone on this long (seconds), with this many
-# changes of speaker and no longer silence, without Claude saying anything or being called.
-TOGETHER_FOR = 60
-TOGETHER_TURNS = 4
-TOGETHER_GAP = 20
+# People don't need Claude once they've talked this long (seconds) without it saying
+# anything or being called, at least two of them with this many lines each. A longer
+# silence than the gap starts it over.
+TOGETHER_FOR = 5 * 60
+TOGETHER_LINES = 3
+TOGETHER_GAP = 60
 BYE = "You're getting on well, so I'll leave you to it. Enjoy the chat! 👋"
 
 
@@ -143,9 +144,9 @@ class TalkingTogether:
         if self.lines and start - self.lines[-1][1] > TOGETHER_GAP:
             self.lines = []
         self.lines.append((start, end, name))
-        names = [who for _, _, who in self.lines]
-        turns = sum(a != b for a, b in zip(names, names[1:]))
-        return end - self.lines[0][0] >= TOGETHER_FOR and turns >= TOGETHER_TURNS
+        talkers = collections.Counter(who for _, _, who in self.lines)
+        return (end - self.lines[0][0] >= TOGETHER_FOR
+                and sum(count >= TOGETHER_LINES for count in talkers.values()) >= 2)
 
 
 class CallBot:
@@ -291,7 +292,10 @@ class CallBot:
         call_log.write("call", f"Chat ({name})", text, now)
         call_events.add("chat", name=name, text=text)
         self.moderator.hear_chat(name, text, id, [t[:CHAT_MAX] for t in earlier])
-        self.claude.hear([Line(CHAT, now, now, text, f"{name} (typed)")])
+        line = Line(CHAT, now, now, text, f"{name} (typed)")
+        if self.claude.called(line):
+            self.together.claude_in_it()
+        self.claude.hear([line])
 
     # The corrector's and the moderator's threads
     def post(self, text, pin=False):
@@ -399,17 +403,19 @@ class CallBot:
                 self.withdraw(utterance.start, utterance.end, len(words),
                               to_it=self.claude.called(line) or text.rstrip().endswith("?"))
             self.claude.hear([line])
-            self.leave_them_to_it(line)
+            self.leave_them_to_it(line, name)
             self.on_heard(Line("Them", utterance.start, utterance.end, text, name))
 
-    def leave_them_to_it(self, line):
+    def leave_them_to_it(self, line, name):
         """People are talking with each other: it goes, and opens a new group
-        for others. Not in the team's calls."""
+        for others. Not in the team's calls. `name`: who most likely said it.
+        Being sure isn't needed, and a noisy mic, shown speaking all the time,
+        left most lines without a sure name: it never went (2026-12-24 20:52)."""
         if self.audience != "Users":
             return
         if self.claude.called(line):
             self.together.claude_in_it()
-        elif line.name and not only_filler(line.text) and self.together.hear(line.name, line.start, line.end):
+        elif name and not only_filler(line.text) and self.together.hear(name, line.start, line.end):
             self.together.claude_in_it()  # if it can't go, not again at once
             self.voice.open_group(bye=BYE)
 
