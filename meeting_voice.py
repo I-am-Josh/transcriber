@@ -51,6 +51,7 @@ GIVING_WAY = {
     "[bot] quiet again — carrying on": "carried on",
     "[bot] they kept talking — giving the line up": "cut off",
 }
+DIRECT_MAX = 100_000  # bytes: a private chat's last 20 messages
 LOG_MAX = 4000  # bytes; a line of the tab's own log, for Transcriber's
 LOCAL = re.compile(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$")
 # "src/bot/elevenLabs.js:108" is better said as "elevenLabs.js".
@@ -241,6 +242,8 @@ class Voice:
         # Called with (name, text, message id, what they typed before) for what
         # someone types in the group's chat.
         self.on_chat = None
+        # Called with (name, messages) for a private chat; returns the reply or None.
+        self.on_direct = None
         # Called with the text of each of ClaudeBot's lines when the tab
         # really starts playing it (its "[bot] line N playing: …" log line).
         self.on_played = None  # with (text, seconds it lasts)
@@ -356,13 +359,15 @@ class Voice:
                 length = int(self.headers.get("Content-Length") or 0)
                 # /hear?speaking=["Josh"]: who the call shows speaking, when known.
                 path, _, query = self.path.partition("?")
-                limit = {"/room": ROOM_MAX, "/chat": ROOM_MAX, "/hear": HEAR_MAX, "/log": LOG_MAX}.get(path, 0)
+                limit = {"/room": ROOM_MAX, "/chat": ROOM_MAX, "/hear": HEAR_MAX, "/log": LOG_MAX,
+                         "/direct": DIRECT_MAX}.get(path, 0)
                 if (origin and not LOCAL.match(origin)) or not 0 < length <= limit:
                     self.send_error(404)
                     return
                 body = self.rfile.read(length)
                 # Handed on before answering, so it is in when the tab hears back.
-                answer = None  # for /hear: {"withdrawn": id, "speech": chance (when it can tell)}
+                # For /hear: {"withdrawn": id, "speech": chance (when it can tell)}; for /direct: {"text": reply}
+                answer = None
                 try:
                     if path == "/hear":
                         pcm = np.frombuffer(body[: len(body) // 2 * 2], np.int16).astype(np.float32) / 32768
@@ -384,6 +389,11 @@ class Voice:
                             earlier = said.get("earlier")
                             voice.on_chat(str(said["name"]), str(said["text"]), said.get("id"),
                                           [str(text) for text in earlier] if isinstance(earlier, list) else [])
+                    elif path == "/direct":
+                        said = json.loads(body.decode("utf-8", "replace"))
+                        if voice.on_direct is not None and said["messages"]:
+                            reply = voice.on_direct(str(said["name"]), said["messages"])
+                            answer = json.dumps({"text": reply}).encode() if reply else None
                     elif path == "/log":
                         # What the tab did with ClaudeBot's lines (spoken, held, posted, given
                         # up), so a line that was never heard can be traced afterwards.
@@ -410,7 +420,10 @@ class Voice:
                 self.send_header("Content-Length", str(len(answer or b"")))
                 self.end_headers()
                 if answer:
-                    self.wfile.write(answer)
+                    try:
+                        self.wfile.write(answer)
+                    except OSError:
+                        pass  # the tab went away
 
             def log_message(self, *args):
                 pass

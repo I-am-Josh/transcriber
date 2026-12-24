@@ -261,3 +261,8 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   block, never owners or staff. Decisions and reasons are in the voice log and
   the call's report. Design: convose-web-next
   `docs/superpowers/specs/2026-12-24-voice-bot-moderation-design.md`.
+- 2026-12-24, later: it answers private 1:1 messages (`direct.py`), in a call or
+  not, while ClaudeBot is switched on and its tab is open. The tab sends the
+  chat's last 20 messages to `/direct` and gets the reply as the answer. Only
+  messages from after the tab opened; text only. Kept simple on purpose (Josh:
+  adjust by the problems we see).

@@ -433,3 +433,15 @@ def test_a_name_in_capitals_is_said_as_a_name():
     assert mv.speakable("Hi SARA.") == "Hi Sara."
     for initials in ("Hi AJ.", "Hi AJK.", "It uses HTTPS.", "The IELTS exam."):
         assert mv.speakable(initials) == initials
+
+
+def test_a_private_message_is_answered_in_the_same_request(served):
+    def write(messages):
+        return urllib.request.urlopen(urllib.request.Request(
+            "http://127.0.0.1:8793/direct", data=json.dumps({"name": "Sam", "messages": messages}).encode(),
+            method="POST", headers={"Origin": "http://localhost:3012"}), timeout=5)
+
+    assert write([{"me": False, "text": "hi"}]).status == 204  # ClaudeBot isn't there
+    served.on_direct = lambda name, messages: f"Hi {name}, {messages[-1]['text']}!" if len(messages) == 1 else None
+    assert json.loads(write([{"me": False, "text": "hi"}]).read()) == {"text": "Hi Sam, hi!"}
+    assert write([{"me": False, "text": "hi"}] * 2).status == 204

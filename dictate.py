@@ -1181,6 +1181,7 @@ class Dictation:
         self.voice = Voice()  # Claude's, in the call; only answers while it's invited
         self.voice.on_room = self.room_note
         self.voice.on_chat = self.chat_message
+        self.voice.on_direct = self.direct_message
         self.voice.on_played = self.call_played
         self.voice.on_give_way = self.call_gave_way
         self.voice.on_call = self.call_audio
@@ -1619,6 +1620,11 @@ class Dictation:
         bot = self.call_bot
         if bot is not None:
             bot.hear_chat(name, text, id, earlier)
+
+    # The voice server's threads: someone wrote to ClaudeBot privately
+    def direct_message(self, name, messages):
+        bot = self.call_bot
+        return bot.direct.reply(name, messages) if bot is not None else None
 
     # The voice server's threads: the call's audio, for the call ClaudeBot
     def call_audio(self, pcm, speech=None, shown=None):

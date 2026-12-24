@@ -19,6 +19,7 @@ import call_events
 import call_log
 
 from corrections import Corrector
+from direct import DirectMessages
 from meeting import CALL, CALL_BOT, Line
 from meeting_claude import CHAT, NAME, CallClaude, only_filler
 from meeting_voice import LineSpeech
@@ -151,6 +152,7 @@ class CallBot:
                              talking=self.talking, behind=lambda: self.writing or bool(self.lines), speech_at=lambda: self.speech_at or 0.0)
         self.claude.on_topic = lambda topic: self.post(f"Topic: {topic}")
         self.corrector = Corrector(self.post)
+        self.direct = DirectMessages()
         self.moderator = Moderator(self.post, self.say_aloud, self.voice.remove)
 
     def start(self):
