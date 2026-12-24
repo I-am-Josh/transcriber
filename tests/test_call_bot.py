@@ -49,7 +49,7 @@ class FakeClaude:
 class FakeVoice:
     def __init__(self):
         self.said, self.forgotten, self.withdrawals, self.hums = [], 0, 0, 0
-        self.posted = []
+        self.posted, self.pinned = [], []
 
     def hum(self):
         self.hums += 1
@@ -57,8 +57,9 @@ class FakeVoice:
     def message(self, to, text):
         return True
 
-    def post(self, text):
+    def post(self, text, pin=False):
         self.posted.append(text)
+        self.pinned += [text] * pin
         return True
 
     def remove(self, *who):
@@ -413,7 +414,9 @@ def test_claude_knows_what_was_posted_for_it():
 def test_a_topic_it_opens_goes_in_the_chat():
     bot, voice, _ = make()
     bot.claude.on_topic("Should tipping be abolished?")
-    assert voice.posted == ["Topic: Should tipping be abolished?"]
+    assert voice.posted == ["Topic: Should tipping be abolished?"] == voice.pinned
+    bot.claude.on_write("Add sculpting to your profile.")
+    assert voice.posted[1:] == ["Add sculpting to your profile."] and len(voice.pinned) == 1
 
 
 def test_names_with_the_audio_replace_the_rooms_notes():

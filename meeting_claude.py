@@ -273,7 +273,15 @@ will come: reply {NOTHING}, even when they are talking to you or a line of yours
 was left out. Never tell someone in mid-sentence to go on or that you're listening: that interrupts \
 them. A Room line tells you when they have stopped.
 
-You only talk: you cannot make changes, look at code or take notes from here, so \
+You can also write in the group's chat. Asked to write, type or send something there, or to put what you \
+said in writing, do it at once, whoever asks: add "write" to your line, {{"say": "It's in the chat, Rin.", \
+"write": "You can add sculpting to the interests on your profile."}}. "write" holds the thing itself, in full \
+and in easy words, making sense to someone who missed the talk. They often ask loosely ("can you write it?", \
+"he asked you to write it"), and "write it" may be misheard as "rate it" or "right it": then it is what you, or the person they couldn't follow, said last. Also write it, \
+unasked, when someone still can't follow after you've said it a second time. Never say you can't write, and \
+never say it's in the chat without "write". Otherwise leave "write" out, also when you answer something typed: that answer is in the chat already.
+
+Beyond that you only talk: you cannot make changes, look at code or take notes from here, so \
 never claim to. Three things happen by themselves: everyone in the call is corrected \
 in the group's chat when they make a mistake in English, until they say "stop \
 correcting me", and once enough is heard from someone, their level of English is \
@@ -287,8 +295,8 @@ with exactly {NOTHING}.
 
 Whenever your line puts a different topic to the call than the one before, add it: \
 {{"say": "...", "topic": "Should tipping be abolished?"}}. That is every time: asked for, your own \
-idea, or in place of one that didn't catch on (take that from your list too). It's put in the group's chat, \
-so people who didn't catch it can read it: one short question in easy words, without names, that \
+idea, or in place of one that didn't catch on (take that from your list too). It's put in the group's chat \
+and pinned at the top, so people who didn't catch it can read it: one short question in easy words, without names, that \
 makes sense by itself. Only for a new topic: not for a hello, small talk, or a next question on the \
 same topic.
 """
@@ -488,11 +496,12 @@ class Look(NamedTuple):
     could_do: str | None
     task: str | None
     topic: str | None = None  # what the call is to talk about now, when "say" or the people open a new topic
+    write: str | None = None  # for the group's chat, when asked to put something in writing
 
 
-KEYS = {"say", "takeaways", "brain_update", "could_do", "task", "topic"}
+KEYS = {"say", "takeaways", "brain_update", "could_do", "task", "topic", "write"}
 FENCE = re.compile(r"^```[a-zA-Z]*\s*(.*?)\s*```$", re.DOTALL)
-KEY = re.compile(r'"(?:say|takeaways|brain_update|could_do|task|topic)"\s*:')
+KEY = re.compile(r'"(?:say|takeaways|brain_update|could_do|task|topic|write)"\s*:')
 SAY = re.compile(r'"say"\s*:\s*("(?:[^"\\\n]|\\.)*")')
 
 
@@ -555,9 +564,10 @@ def parse_look(result: str | None, addressed: bool) -> Look | None:
     if task and not addressed:
         could_do, task = " ".join(x for x in (could_do, task) if x), None
     topic = _text(data.get("topic"))
-    if not any((say, takeaways, brain, could_do, task, topic)):
+    write = _text(data.get("write"))
+    if not any((say, takeaways, brain, could_do, task, topic, write)):
         return None
-    return Look(say, takeaways, brain, could_do, task, topic)
+    return Look(say, takeaways, brain, could_do, task, topic, write)
 
 
 def find_claude() -> str | None:
@@ -1013,6 +1023,7 @@ class CallClaude(MeetingClaude):
         self.heard_line = None  # its latest line that started playing
         self.posted_topic = None  # the latest one: what the chat says the call is about
         self.on_topic = lambda topic: None  # a topic it has opened aloud, for the chat
+        self.on_write = lambda text: None  # something it was asked to write in the chat
         self.topics = []  # shuffled, still to be given to it
         self.answers = []  # what was said aloud since its last line was heard
         self.asked_before = []  # its questions people have heard, not to be asked again
@@ -1411,7 +1422,9 @@ class CallClaude(MeetingClaude):
         self.heard_nothing = False
         started = self.asked_at = self.clock()
         look = super().ask(batch, False, room)
-        if look and look.say and not self.withheld:
+        if look and look.write:  # also when its line is held back: writing interrupts nobody
+            self.on_write(look.write)
+        if look and (look.write or look.say and not self.withheld):
             self.owed_from = None
         if look and look.say and look.topic and not self.answering_chat:  # there it's in writing already
             self.topic = (look.say, look.topic)
@@ -1424,6 +1437,6 @@ class CallClaude(MeetingClaude):
         call_log.write("call", f"{CALL_BOT} (thinking)",
                        f"looked at {len(batch)} line(s) in {self.clock() - started:.1f}s: "
                        + (f"say {look.say!r}" if look and look.say else "nothing to say"))
-        if not (look and look.say):
+        if not (look and (look.say or look.write)):
             call_events.add("silent")
         return Look(look.say, None, None, None, None) if look and look.say else None

@@ -481,7 +481,7 @@ class Voice:
                 print(f"[voice] line {item['id']} kept: the tab that asked has gone", flush=True)
                 break
             if self.fresh(item):
-                body = json.dumps({key: item[key] for key in ("id", "kind", "text", "pcm", "to", "typed", "wipe")}).encode()
+                body = json.dumps({key: item[key] for key in ("id", "kind", "text", "pcm", "to", "typed", "wipe", "pin")}).encode()
                 print(f"[voice] line {item['id']} handed to the tab", flush=True)
                 call_events.add("handed", id=item["id"])
             else:
@@ -496,10 +496,10 @@ class Voice:
         Returns at once; the audio is made on the voice's own thread."""
         return self.add("say", text)
 
-    def post(self, text: str) -> bool:
-        """Put `text` in the call's chat. False if no tab is there to post it.
+    def post(self, text: str, pin: bool = False) -> bool:
+        """Put `text` in the call's chat, and with `pin` at its top. False if no tab is there to post it.
         Like a message, not taken back by withdraw() or forget()."""
-        return self.add("post", text)
+        return self.add("post", text, pin=pin)
 
     def open_group(self) -> None:
         """Have the tab create a group, with one of the English icons, and start
@@ -531,7 +531,7 @@ class Voice:
         return self.add("remove", reason, name, typed, wipe)
 
     def add(self, kind: str, text: str, to: str | None = None, typed: str | None = None,
-            wipe: bool = False) -> bool:
+            wipe: bool = False, pin: bool = False) -> bool:
         if self.server is None or not self.connected():
             return False
         number = self.last_id = next(self.ids)
@@ -550,6 +550,7 @@ class Voice:
                 "to": to,
                 "typed": typed,
                 "wipe": wipe,
+                "pin": pin,
                 "generation": self.generation if kind == "say" else None,
             }
         )

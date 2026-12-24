@@ -1151,6 +1151,21 @@ def test_a_topic_can_arrive_after_its_line_started():
     assert len(told) == 1
 
 
+def test_what_it_is_asked_to_write_goes_in_the_chat():
+    call, clock = group_call()
+    written = []
+    call.on_write = written.append
+    call.run = fake_claude(['{"say": "It\'s in the chat, Rin.", "write": "Add sculpting to your profile."}',
+                            '{"write": "Demon Slayer"}', '{"say": "Hi"}'], [])
+    call.owed_from = clock()
+    assert call.ask([said(clock, "He asked you to write it, Claude.")]).say == "It's in the chat, Rin."
+    call.owed_from = clock()
+    assert call.ask([said(clock, "Write the film's name, Claude.")]) is None
+    assert call.owed_from is None  # that was the answer
+    call.ask([said(clock, "Hi Claude.")])
+    assert written == ["Add sculpting to your profile.", "Demon Slayer"]
+
+
 def test_a_topic_the_people_moved_on_to_is_passed_on_without_a_word():
     # 2026-12-23 21:30: from an AI judge to whether AI is safe with secrets; the chat never said.
     for audience, expected in (("Users", ["Is AI safe?", "Is luck real?", "Is AI safe?"]), ("Team", [])):

@@ -94,7 +94,7 @@ def test_post_item_has_no_audio(voice_with_tab):
     voice_with_tab.post("Takeaways: x")
     item = json.loads(get_speech(voice_with_tab))
     assert item == {"id": ANY, "kind": "post", "text": "Takeaways: x", "pcm": None, "to": None,
-                    "typed": None, "wipe": False}
+                    "typed": None, "wipe": False, "pin": False}
 
 
 def test_items_keep_their_order_and_ids_grow(voice_with_tab):

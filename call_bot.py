@@ -150,7 +150,8 @@ class CallBot:
         self.stopped = threading.Event()
         self.claude = claude(say=self.say, audience=lambda: self.audience,
                              talking=self.talking, behind=lambda: self.writing or bool(self.lines), speech_at=lambda: self.speech_at or 0.0)
-        self.claude.on_topic = lambda topic: self.post(f"Topic: {topic}")
+        self.claude.on_topic = lambda topic: self.post(f"Topic: {topic}", pin=True)
+        self.claude.on_write = self.post
         self.corrector = Corrector(self.post)
         self.direct = DirectMessages()
         self.moderator = Moderator(self.post, self.say_aloud, self.voice.remove)
@@ -265,8 +266,8 @@ class CallBot:
         self.claude.hear([Line(CHAT, now, now, text, f"{name} (typed)")])
 
     # The corrector's and the moderator's threads
-    def post(self, text):
-        self.voice.post(text)
+    def post(self, text, pin=False):
+        self.voice.post(text, pin)
         # Someone may ask about it.
         self.claude.hear_room("You posted in the group's chat: " + " ".join(text.split()), self.clock())
 
