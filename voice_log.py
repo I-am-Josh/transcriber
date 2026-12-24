@@ -43,6 +43,10 @@ def entry(event: dict) -> tuple[str, str] | None:
         return "claude", f"Claude: {text}"
     if kind == "message":
         return "claude", f"Message to {event['to']}:\n{text}"
+    if kind == "moderated":
+        what = {"leave": "Left alone", "warn": "Warning"}.get(event["action"], "Removing")
+        return ("dim" if event["action"] == "leave" else "claude",
+                f"{what}: {event.get('name') or 'someone'} ({event['reason']}): {text}")
     if kind == "post":
         return "claude", f"Message to the group chat:\n{text}"
     if kind == "left out":
@@ -54,7 +58,7 @@ def entry(event: dict) -> tuple[str, str] | None:
             return "dim", f"Filler sound: {text[len('[bot] filler: '):]}"
         if "giving the line up" in text:
             return "dim", "Stopped, someone talked over it"
-        if text.startswith("[bot] message not sent"):
+        if text.startswith(("[bot] message not sent", "[bot] removed ", "[bot] not removed")):
             return "dim", text[len("[bot] "):].capitalize()
         found = re.match(r"\[bot\] line \d+ (too late|replaced)", text)
         if found:

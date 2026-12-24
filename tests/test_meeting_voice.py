@@ -93,7 +93,8 @@ def test_say_uses_the_chosen_voice(voice_with_tab):
 def test_post_item_has_no_audio(voice_with_tab):
     voice_with_tab.post("Takeaways: x")
     item = json.loads(get_speech(voice_with_tab))
-    assert item == {"id": ANY, "kind": "post", "text": "Takeaways: x", "pcm": None, "to": None}
+    assert item == {"id": ANY, "kind": "post", "text": "Takeaways: x", "pcm": None, "to": None,
+                    "typed": None, "wipe": False}
 
 
 def test_items_keep_their_order_and_ids_grow(voice_with_tab):
@@ -383,11 +384,19 @@ def test_call_audio_says_who_the_call_shows_speaking(served):
 
 def test_what_is_typed_in_the_chat_arrives(served):
     typed = []
-    served.on_chat = lambda name, text: typed.append((name, text))
+    served.on_chat = lambda *said: typed.append(said)
     urllib.request.urlopen(urllib.request.Request(
-        "http://127.0.0.1:8793/chat", data=json.dumps({"name": "Jamal", "text": "Hi 👋"}).encode(), method="POST",
+        "http://127.0.0.1:8793/chat", data=json.dumps({"name": "Jamal", "text": "Hi 👋", "id": "m1", "earlier": ["Yo"]}).encode(), method="POST",
         headers={"Origin": "http://localhost:3001"}), timeout=5)
-    assert typed == [("Jamal", "Hi 👋")]
+    assert typed == [("Jamal", "Hi 👋", "m1", ["Yo"])]
+
+
+def test_a_removal_outlives_a_withdrawn_reply(voice_with_tab):
+    assert voice_with_tab.remove("Sam", "an ad", "m1", True)
+    voice_with_tab.work.join()
+    voice_with_tab.withdraw()
+    item = json.loads(voice_with_tab.next_speech(5))
+    assert [item[k] for k in ("kind", "to", "text", "typed", "wipe")] == ["remove", "Sam", "an ad", "m1", True]
 
 
 def test_a_gap_before_it_turns_to_someone():

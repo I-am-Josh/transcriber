@@ -238,7 +238,8 @@ class Voice:
         # Called with each room note the tab sends (who is in the call, who
         # is speaking, their interests): set by dictate.py. From the server's threads.
         self.on_room = None
-        # Called with (name, text) for what someone types in the group's chat.
+        # Called with (name, text, message id, what they typed before) for what
+        # someone types in the group's chat.
         self.on_chat = None
         # Called with the text of each of ClaudeBot's lines when the tab
         # really starts playing it (its "[bot] line N playing: …" log line).
@@ -380,7 +381,9 @@ class Voice:
                     elif path == "/chat":
                         said = json.loads(body.decode("utf-8", "replace"))
                         if voice.on_chat is not None:
-                            voice.on_chat(str(said["name"]), str(said["text"]))
+                            earlier = said.get("earlier")
+                            voice.on_chat(str(said["name"]), str(said["text"]), said.get("id"),
+                                          [str(text) for text in earlier] if isinstance(earlier, list) else [])
                     elif path == "/log":
                         # What the tab did with ClaudeBot's lines (spoken, held, posted, given
                         # up), so a line that was never heard can be traced afterwards.
@@ -452,7 +455,7 @@ class Voice:
                 print(f"[voice] line {item['id']} kept: the tab that asked has gone", flush=True)
                 break
             if self.fresh(item):
-                body = json.dumps({key: item[key] for key in ("id", "kind", "text", "pcm", "to")}).encode()
+                body = json.dumps({key: item[key] for key in ("id", "kind", "text", "pcm", "to", "typed", "wipe")}).encode()
                 print(f"[voice] line {item['id']} handed to the tab", flush=True)
                 call_events.add("handed", id=item["id"])
             else:
@@ -477,7 +480,14 @@ class Voice:
         is there to send it. Not taken back by withdraw() or forget()."""
         return self.add("message", text, to)
 
-    def add(self, kind: str, text: str, to: str | None = None) -> bool:
+    def remove(self, name: str, reason: str, typed: str | None, wipe: bool) -> bool:
+        """Take someone out of the group: the sender of the message with id
+        `typed`, or `name` in the call. `wipe` deletes all they posted too.
+        False if no tab is there. Not taken back by withdraw() or forget()."""
+        return self.add("remove", reason, name, typed, wipe)
+
+    def add(self, kind: str, text: str, to: str | None = None, typed: str | None = None,
+            wipe: bool = False) -> bool:
         if self.server is None or not self.connected():
             return False
         number = self.last_id = next(self.ids)
@@ -494,6 +504,8 @@ class Voice:
                 "voice": VOICES[self.voice_name],
                 "made": self.clock(),
                 "to": to,
+                "typed": typed,
+                "wipe": wipe,
                 "generation": self.generation if kind == "say" else None,
             }
         )

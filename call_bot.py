@@ -22,6 +22,7 @@ from corrections import Corrector
 from meeting import CALL, CALL_BOT, Line
 from meeting_claude import CHAT, NAME, CallClaude, only_filler
 from meeting_voice import LineSpeech
+from moderation import Moderator
 from speech import SAMPLE_RATE, Segmenter
 
 CALL_GAP = 2  # seconds without call audio that end its line (the tab sends none when alone)
@@ -150,11 +151,13 @@ class CallBot:
                              talking=self.talking, behind=lambda: self.writing or bool(self.lines), speech_at=lambda: self.speech_at or 0.0)
         self.claude.on_topic = lambda topic: self.post(f"Topic: {topic}")
         self.corrector = Corrector(self.post)
+        self.moderator = Moderator(self.post, self.say_aloud, self.voice.remove)
 
     def start(self):
         call_events.start()
         self.claude.start()
         self.corrector.start()
+        self.moderator.start()
         threading.Thread(target=self.watch_gap, daemon=True).start()
         load = getattr(self.line_speech, "load", None)
         if load is not None:
@@ -164,6 +167,7 @@ class CallBot:
         self.stopped.set()
         self.claude.stop()
         self.corrector.stop()
+        self.moderator.stop()
         self.voice.forget()  # what it hasn't said yet is no longer wanted
         call_events.stop()
 
@@ -246,7 +250,7 @@ class CallBot:
         self.claude.hear_room(text, at)
 
     # The voice server's threads
-    def hear_chat(self, name, text):
+    def hear_chat(self, name, text, id=None, earlier=()):
         """Someone typed in the group's chat: the same talk as the call's."""
         # On one line, so it can't pass for lines of its own.
         name, text = " ".join(name.split()), " ".join(text.split())[:CHAT_MAX]
@@ -255,9 +259,10 @@ class CallBot:
         now = self.clock()
         call_log.write("call", f"Chat ({name})", text, now)
         call_events.add("chat", name=name, text=text)
+        self.moderator.hear_chat(name, text, id, [t[:CHAT_MAX] for t in earlier])
         self.claude.hear([Line(CHAT, now, now, text, f"{name} (typed)")])
 
-    # The corrector's thread
+    # The corrector's and the moderator's threads
     def post(self, text):
         self.voice.post(text)
         # Someone may ask about it.
@@ -356,6 +361,7 @@ class CallBot:
             line = Line(utterance.speaker, utterance.start, utterance.end, text, surely)
             if self.claude.called(line):
                 self.voice.hum()
+            self.moderator.hear_voice(self.who_spoke(utterance.start, utterance.end, share=1.0), text)
             self.corrector.hear(surely, text, utterance.end - utterance.start)
             if not only_filler(text):
                 words = [w for w in WORD.findall(text.lower()) if not only_filler(w)]
@@ -416,6 +422,10 @@ class CallBot:
         if self.claude.answering_chat:  # who typed is answered in writing, not aloud
             self.voice.post(text)
             return
+        self.say_aloud(text)
+
+    # The moderator's thread too
+    def say_aloud(self, text):
         with self.lock:
             self.waiting = text
         self.voice.say(text)
@@ -433,6 +443,7 @@ class CallBot:
             if self.waiting == text:
                 self.waiting = None
         self.claude.played(seconds, text)
+        self.moderator.played(text)
         call_log.write("call", CALL_BOT, text, now)
         self.on_said(Line(CALL_BOT, now, now, text))
 

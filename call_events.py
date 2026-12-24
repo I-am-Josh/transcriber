@@ -192,6 +192,11 @@ def report(events: list[dict]) -> str:
             talk.append((e["start"], f"[{clock(e['start'])}-{clock(e['end'])}] {who}: {e['text']}"))
         elif e["kind"] == "background":
             talk.append((e["start"], f"[{clock(e['start'])}] (ignored, the call showed nobody speaking: {e['text']})"))
+        elif e["kind"] == "moderated":
+            talk.append((e["at"], f"[{clock(e['at'])}] (moderation, {e['action']}: {e.get('name') or 'someone'}, "
+                                  f"{e['reason']}: {e['text']})"))
+        elif e["kind"] == "tab" and e["text"].startswith(("[bot] removed ", "[bot] not removed")):
+            talk.append((e["at"], f"[{clock(e['at'])}] ({e['text'][len('[bot] '):]})"))
         elif e["kind"] == "left out":
             talk.append((e["at"], f"[{clock(e['at'])}] (reply left out, the talk moved on: {e['text']})"))
         elif e["kind"] == "tab" and e["text"].startswith("[bot] filler: "):

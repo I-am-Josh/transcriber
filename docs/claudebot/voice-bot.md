@@ -254,3 +254,10 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-22 23:45 call: a faster model to answer first was considered and not
   built: a look took about 1 s; what felt slow was looks that chose silence
   though someone had called it. See F33 (`called`, `owes`).
+- 2026-12-24: it keeps the group free of spam and abuse by itself
+  (`moderation.py`, an experiment Josh watches): its own Claude (Sonnet) judges
+  each typed message at once and what's said every 15 s; ads out of the blue are
+  removed, abuse gets one warning first. The tab removes people with the group's
+  block, never owners or staff. Decisions and reasons are in the voice log and
+  the call's report. Design: convose-web-next
+  `docs/superpowers/specs/2026-12-24-voice-bot-moderation-design.md`.

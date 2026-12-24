@@ -1615,10 +1615,10 @@ class Dictation:
             bot.hear_room(text, time.time())
 
     # The voice server's threads: someone typed in the group's chat
-    def chat_message(self, name, text):
+    def chat_message(self, name, text, id=None, earlier=()):
         bot = self.call_bot
         if bot is not None:
-            bot.hear_chat(name, text)
+            bot.hear_chat(name, text, id, earlier)
 
     # The voice server's threads: the call's audio, for the call ClaudeBot
     def call_audio(self, pcm, speech=None, shown=None):

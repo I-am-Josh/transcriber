@@ -61,6 +61,9 @@ class FakeVoice:
         self.posted.append(text)
         return True
 
+    def remove(self, *who):
+        return True
+
     def withdraw(self):
         self.withdrawals += 1
 
