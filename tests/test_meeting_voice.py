@@ -442,7 +442,7 @@ def test_a_private_message_is_answered_in_the_same_request(served):
             method="POST", headers={"Origin": "http://localhost:3012"}), timeout=5)
 
     assert write([{"me": False, "text": "hi"}]).status == 204  # ClaudeBot isn't there
-    served.on_direct = lambda name, messages: f"Hi {name}, {messages[-1]['text']}!" if len(messages) == 1 else None
+    served.on_direct = lambda name, messages, call: f"Hi {name}, {messages[-1]['text']}!" if len(messages) == 1 else None
     assert json.loads(write([{"me": False, "text": "hi"}]).read()) == {"text": "Hi Sam, hi!"}
     assert write([{"me": False, "text": "hi"}] * 2).status == 204
 
@@ -454,7 +454,7 @@ def test_a_group_waits_for_the_tab_and_is_handed_over_once(tmp_path, clock, monk
     clock.advance(60)
     assert voice.next_speech(5, alive=lambda: False) is None  # a page that's gone doesn't use it up
     item = json.loads(voice.next_speech(5))
-    assert [item[k] for k in ("kind", "text", "icon")] == ["group", "English speaking group", "cG5n"]
+    assert [item[k] for k in ("kind", "text", "icon")] == ["group", "English group", "cG5n"]
     assert voice.next_speech(0.1) is None  # a reload opens no second one
     assert voice.saved()["icon"] == "sheet-01/05.png"
     voice.open_group()

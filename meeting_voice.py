@@ -52,7 +52,7 @@ GIVING_WAY = {
     "[bot] quiet again — carrying on": "carried on",
     "[bot] they kept talking — giving the line up": "cut off",
 }
-GROUP_NAME = "English speaking group"
+GROUP_NAME = "English group"
 GROUP_WAIT = 300  # seconds the tab gets to come and open it: the dev server may have to start first
 # The tab's log line when Chrome keeps it silent (claude-runtime.ts)
 READY = "[bot] ready"  # and when its page has loaded
@@ -249,7 +249,7 @@ class Voice:
         # Called with (name, text, message id, what they typed before) for what
         # someone types in the group's chat.
         self.on_chat = None
-        # Called with (name, messages) for a private chat; returns the reply or None.
+        # Called with (name, messages, link of the call's group or None) for a private chat; returns the reply or None.
         self.on_direct = None
         # Called when the tab can't make a sound before someone clicks in it.
         self.on_needs_click = None
@@ -405,7 +405,7 @@ class Voice:
                     elif path == "/direct":
                         said = json.loads(body.decode("utf-8", "replace"))
                         if voice.on_direct is not None and said["messages"]:
-                            reply = voice.on_direct(str(said["name"]), said["messages"])
+                            reply = voice.on_direct(str(said["name"]), said["messages"], said.get("call"))
                             answer = json.dumps({"text": reply}).encode() if reply else None
                     elif path == "/log":
                         # What the tab did with ClaudeBot's lines (spoken, held, posted, given

@@ -117,7 +117,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-18: the Claude tasks window is the dashboard; ClaudeBot joins the
   call from its bar, for Users or Team, without meeting notes (`call_bot.py`).
 - 2026-12-24: the Users button also has the tab create a new group, "English
-  speaking group", with one of the icons marked "keep" in convose-animations
+  group", with one of the icons marked "keep" in convose-animations
   (`group_icon.py`), start its call and unmute. Once per click, not on a reload;
   Claude owns the group, so it can remove spammers there. Team opens none.
 - 2026-12-24: asked to write something, it does so in the chat ("write" in its

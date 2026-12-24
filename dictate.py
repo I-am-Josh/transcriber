@@ -1625,9 +1625,12 @@ class Dictation:
             bot.hear_chat(name, text, id, earlier)
 
     # The voice server's threads: someone wrote to ClaudeBot privately
-    def direct_message(self, name, messages):
+    def direct_message(self, name, messages, call=None):
         bot = self.call_bot
-        return bot.direct.reply(name, messages) if bot is not None else None
+        if bot is None:
+            return None
+        # The team's call isn't for users.
+        return bot.direct.reply(name, messages, call if bot.audience == "Users" else None)
 
     # The voice server's threads: the call's audio, for the call ClaudeBot
     def call_audio(self, pcm, speech=None, shown=None):
