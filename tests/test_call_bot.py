@@ -51,12 +51,16 @@ class FakeVoice:
     def __init__(self):
         self.said, self.forgotten, self.withdrawals, self.hums = [], 0, 0, 0
         self.posted, self.pinned, self.byes = [], [], []
+        self.warmed = 0
 
     def open_group(self, bye=None):
         self.byes.append(bye)
 
     def hum(self):
         self.hums += 1
+
+    def warm(self):
+        self.warmed += 1
 
     def message(self, to, text):
         return True
@@ -570,3 +574,20 @@ def test_it_stays_with_people_who_need_it_or_do_not_talk_with_each_other():
     team, voice, _ = make("Team")
     chat_between(team, ["Josh", "Eapen"] * 25)
     assert voice.byes == []
+
+
+def test_it_warms_up_as_someone_joins_or_talks_after_a_silence():
+    bot, voice, woken = make()
+    now = 100.0
+    bot.clock = lambda: now
+    bot.hear_room("Ann joined the call. No one is speaking right now.")
+    assert bot.take_warm() and not bot.take_warm() and voice.warmed == 1 and woken
+    now = 110.0
+    bot.hear_room("Ben joined the call.")
+    assert voice.warmed == 1  # still warm
+    for i in range(8):
+        bot.feed(piece(-75), 160 + i * 0.256)
+    assert voice.warmed == 1
+    for i in range(4):
+        bot.feed(piece(-20), 163 + i * 0.256)
+    assert voice.warmed == 2 and bot.take_warm()

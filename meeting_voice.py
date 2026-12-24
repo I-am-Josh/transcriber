@@ -69,6 +69,12 @@ PATH = re.compile(r"(?:[\w.-]+/)+([\w-]+\.\w+)(?::\d+)?")
 # two together (0.4 s), as if the name belonged to the sentence before.
 TURN_TO = re.compile(r"(?<=[.?!])\s+(?=[A-Z]\w*, )")
 TURN_GAP = 0.75  # seconds
+# A line's first sentence is made and sent first, so it's heard while the rest is
+# made (2026-12-25: 0.3 s sooner). One shorter than FIRST_MIN takes the next along:
+# there'd be no time to make the rest.
+SENTENCE = re.compile(r"(?<!\bMr\.)(?<!\bMs\.)(?<!\bDr\.)(?<!\bMrs\.)(?<=[.?!])\s+(?=[A-Z])")
+FIRST_MIN = 12  # characters
+SENTENCE_GAP = 0.4  # seconds of quiet, as Kokoro leaves between two sentences
 # Kokoro rushes through commas ("That could be, Josh."): 0 to 60 ms of quiet.
 # This much more is put in at each.
 COMMA_GAP = 0.18  # seconds
@@ -82,6 +88,24 @@ CAPITALS = re.compile(r"\b(?!(?:IELTS|UEFA|ASMR)\b)(?=[A-Z]*[AEIOUY])[A-Z]{4,}\b
 
 def speakable(text: str) -> str:
     return CAPITALS.sub(lambda name: name[0].capitalize(), PATH.sub(r"\1", text))
+
+
+def first_and_rest(text: str) -> tuple[str, str]:
+    """`text` cut after its first sentence; the rest is "" when there's only that."""
+    for cut in SENTENCE.finditer(text):
+        if cut.start() >= FIRST_MIN:
+            return text[:cut.start()], text[cut.end():]
+    return text, ""
+
+
+def trimmed(pcm: bytes, start: bool) -> bytes:
+    """Speech for the tab without the quiet at its start, or at its end."""
+    audio = np.frombuffer(pcm[: len(pcm) // 2 * 2], np.int16)
+    loud = np.flatnonzero(np.abs(audio.astype(np.int32)) > 330)
+    if not len(loud):
+        return pcm
+    soft = RATE // 20  # 50 ms kept: a word's soft start or end
+    return (audio[max(0, loud[0] - soft):] if start else audio[:loud[-1] + soft]).tobytes()
 
 
 def with_gap(before: np.ndarray, after: np.ndarray) -> np.ndarray:
@@ -490,9 +514,10 @@ class Voice:
                 print(f"[voice] line {item['id']} kept: the tab that asked has gone", flush=True)
                 break
             if self.fresh(item):
-                body = json.dumps({key: item[key] for key in ("id", "kind", "text", "pcm", "to", "typed", "wipe", "pin")}).encode()
-                print(f"[voice] line {item['id']} handed to the tab", flush=True)
-                call_events.add("handed", id=item["id"])
+                body = json.dumps({key: item[key] for key in ("id", "kind", "text", "pcm", "to", "typed", "wipe", "pin", "more")}).encode()
+                if item["kind"] != "more":
+                    print(f"[voice] line {item['id']} handed to the tab", flush=True)
+                    call_events.add("handed", id=item["id"])
             else:
                 print(f"[voice] line {item['id']} dropped, too old or ClaudeBot left: "
                       f"{item['text'][:60]!r}", flush=True)
@@ -566,6 +591,7 @@ class Voice:
                 "typed": typed,
                 "wipe": wipe,
                 "pin": pin,
+                "more": False,  # for a "say": only its first sentence; the rest follows as a "more"
                 "generation": self.generation if kind == "say" else None,
             }
         )
@@ -576,24 +602,50 @@ class Voice:
         while True:
             item = self.work.get()
             try:
+                if item["kind"] == "warm":
+                    self.synthesize("Hi.", VOICES[self.voice_name])
+                    continue
                 if not self.fresh(item):
                     continue
                 if item["kind"] == "say":
+                    first, rest = first_and_rest(item["text"])
                     started = time.monotonic()
-                    pcm = self.synthesize(item["text"], item["voice"])
+                    pcm = self.synthesize(first, item["voice"])
+                    if rest:
+                        pcm = trimmed(pcm, start=False)
                     print(f"[voice] made {len(pcm) / (2 * RATE):.1f}s of speech in "
                           f"{time.monotonic() - started:.1f}s", flush=True)
-                    item["pcm"] = base64.b64encode(pcm).decode()
-                    self.lengths[item["id"]] = len(pcm) / (2 * RATE)
+                    item["pcm"], item["more"] = base64.b64encode(pcm).decode(), bool(rest)
+                    # With a rest, about as long as it will be: it isn't made yet.
+                    self.lengths[item["id"]] = len(pcm) / (2 * RATE) * len(item["text"]) / len(first)
                     call_events.add("made", id=item["id"], seconds=self.lengths[item["id"]])
                     if len(self.lengths) > 50:  # ones never played
                         self.lengths.pop(next(iter(self.lengths)))
                 if item["generation"] in (None, self.generation):
                     self.speech.put(item)
+                    if item["more"]:
+                        self.speech.put(self.rest_of(item, rest))
             except Exception as error:
                 print(f"[voice] couldn't make speech: {error}", flush=True)
             finally:
                 self.work.task_done()
+
+    def rest_of(self, item, rest: str) -> dict:
+        """What follows a line's first sentence. Without speech if that can't
+        be made, so the tab doesn't wait for it."""
+        pcm = b""
+        try:
+            gap = TURN_GAP if TURN_TO.match(". " + rest, 1) else SENTENCE_GAP
+            quiet = bytes(2 * int((gap - 0.1) * RATE))  # and the 50 ms each side keeps
+            pcm = quiet + trimmed(self.synthesize(rest, item["voice"]), start=True)
+        except Exception as error:
+            print(f"[voice] couldn't make the rest of line {item['id']}: {error}", flush=True)
+        return {**item, "kind": "more", "text": "", "pcm": base64.b64encode(pcm).decode(), "more": False}
+
+    def warm(self):
+        """Someone may need an answer soon: after a minute unused the voice
+        takes twice as long, so it's used once now."""
+        self.work.put({"kind": "warm"})
 
     def hum(self):
         """Someone said its name: a quiet "mm" in the call till its reply."""

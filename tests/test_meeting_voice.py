@@ -56,6 +56,49 @@ def voice_with_tab(tmp_path, clock):
     return voice
 
 
+def tone(seconds, quiet=0.3):
+    """Speech for the tab: a tone with `quiet` seconds of silence on each side."""
+    silence = np.zeros(int(quiet * mv.RATE), np.int16)
+    return np.concatenate([silence, np.full(int(seconds * mv.RATE), 9000, np.int16), silence]).tobytes()
+
+
+def seconds(item):
+    return len(base64.b64decode(item["pcm"])) / 2 / mv.RATE
+
+
+def test_a_reply_is_sent_from_its_first_sentence_on(voice_with_tab):
+    made = []
+    voice_with_tab.synthesize = lambda text, v: made.append(text) or tone(1)
+    voice_with_tab.say("Good to hear you, Ann. What do you do? I'm curious.")
+    first, rest = (json.loads(get_speech(voice_with_tab)) for _ in range(2))
+    assert made == ["Good to hear you, Ann.", "What do you do? I'm curious."]
+    assert (first["kind"], first["more"], first["text"]) == ("say", True, "Good to hear you, Ann. What do you do? I'm curious.")
+    assert (rest["kind"], rest["more"], rest["id"]) == ("more", False, first["id"])
+    assert seconds(first) == pytest.approx(1.35) and seconds(rest) == pytest.approx(0.3 + 0.05 + 1.3)
+    # Its length, for when it's over, counts the rest too.
+    assert voice_with_tab.lengths[first["id"]] == pytest.approx(1.35 * 51 / 22)
+
+
+def test_a_rest_that_cannot_be_made_is_sent_empty(voice_with_tab):
+    def synthesize(text, v):
+        if text == "How are you?":
+            raise RuntimeError
+        return tone(1)
+    voice_with_tab.synthesize = synthesize
+    voice_with_tab.say("Hi Ann, welcome! How are you?")
+    assert json.loads(get_speech(voice_with_tab))["more"]
+    assert json.loads(get_speech(voice_with_tab))["pcm"] == ""
+
+
+@pytest.mark.parametrize("text, first", [
+    ("Hello! Good to hear you. Who's there?", "Hello! Good to hear you."),  # too short to go alone
+    ("That was good old Mr. Smith again.", "That was good old Mr. Smith again."),
+    ("It costs 3.50 in U.S. dollars.", "It costs 3.50 in U.S. dollars."),
+])
+def test_where_a_reply_is_cut(text, first):
+    assert mv.first_and_rest(text)[0] == first
+
+
 def get_speech(voice, wait=5):
     voice.work.join()  # whatever was said has been made into audio
     return voice.next_speech(wait)
@@ -93,7 +136,7 @@ def test_say_uses_the_chosen_voice(voice_with_tab):
 def test_post_item_has_no_audio(voice_with_tab):
     voice_with_tab.post("Takeaways: x")
     item = json.loads(get_speech(voice_with_tab))
-    assert item == {"id": ANY, "kind": "post", "text": "Takeaways: x", "pcm": None, "to": None,
+    assert item == {"id": ANY, "kind": "post", "text": "Takeaways: x", "pcm": None, "more": False, "to": None,
                     "typed": None, "wipe": False, "pin": False}
 
 

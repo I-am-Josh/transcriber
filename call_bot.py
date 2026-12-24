@@ -38,6 +38,7 @@ WORD = re.compile(r"[\w']+")
 ECHO_AFTER = 0.5  # seconds: its voice takes up to 0.7 s to come back, its last word included
 # The tab's notes on who is speaking ("Eapen and Josh are speaking right now.")
 SPEAKING = re.compile(r"(?:^|\. )(No one|[^.]+?) (?:is|are) speaking right now\.")
+JOINED = re.compile(r" joined the call\.|^People in this call")
 SPEAKING_KEEP = 2000  # changes kept, enough for a long call's recent lines
 SPEAKING_SLACK = 0.5  # seconds: the call shows someone speaking a little late
 # In a noisy room (a café's music, clatter, chatter) the level never falls far
@@ -93,6 +94,12 @@ def loudness(pcm):
         return -120.0
     power = np.mean(np.square(pcm[:whole].reshape(-1, LEVEL_WINDOW)), axis=1).max()
     return 10 * float(np.log10(power + 1e-12))
+
+
+# Unused for a minute, writing a line down takes 0.4 s instead of 0.1 and its voice
+# twice as long, so the start of a call was slow (2026-12-25). Both are used once
+# as someone joins, or starts talking after this many seconds of nobody talking.
+COLD = 30
 
 
 STOP_WORDS = 3  # words, "uh" and the like aside, that stop a line that is playing
@@ -166,6 +173,8 @@ class CallBot:
         self.segmenter = Segmenter(CALL)
         self.lines = collections.deque()  # Utterances cut, not yet transcribed
         self.writing = False  # one is being transcribed
+        self.used_at = None  # when the transcriber and the voice last had work, or were warmed up
+        self.warm_due = False  # the worker is to warm the transcriber up
         self.spoken = collections.deque(maxlen=3)  # its last lines played: [words, from, until]
         self.waiting = None  # its latest reply, while the tab hasn't started playing it
         self.paused = False  # the tab has stopped mid-line for someone talking
@@ -222,6 +231,8 @@ class CallBot:
             if speech is not None and speech >= SPEECH_CHANCE and self.loudness.too_quiet(pcm, shown):
                 speech, self.quiet_at = 0.0, now
             cut = self.segmenter.feed(pcm, now)
+            if self.segmenter.talking:
+                self.warm_up(now)
             if speech is not None:
                 if speech >= SPEECH_CHANCE:
                     self.speech_at = now
@@ -236,6 +247,21 @@ class CallBot:
         if cut:
             self.wake()
         return speech
+
+    def warm_up(self, now, joined=False):
+        """Get ready for an answer that may be wanted soon."""
+        cold = self.used_at is None or now - self.used_at >= COLD
+        if not joined or cold:
+            self.used_at = now  # someone talking keeps it in use
+        if cold:
+            self.warm_due = True
+            self.voice.warm()
+            self.wake()
+
+    # Worker thread
+    def take_warm(self):
+        due, self.warm_due = self.warm_due, False
+        return due
 
     def only_quiet(self, line):
         """All the speech in it was too quiet to be theirs: a song's words."""
@@ -279,6 +305,8 @@ class CallBot:
         if names is not None and not self.told_names:
             with self.lock:
                 self.speaking.append((self.clock() if at is None else at, names))
+        if JOINED.search(text):
+            self.warm_up(self.clock(), joined=True)
         self.claude.hear_room(text, at)
 
     # The voice server's threads

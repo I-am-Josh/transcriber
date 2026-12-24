@@ -1537,6 +1537,7 @@ class Dictation:
         bot = self.call_bot
         if bot is None:
             return model, loaded
+        warm = bot.take_warm()
         utterance = bot.next_utterance()
         if (utterance is not None or starting) and (model is None or loaded != chosen_model()):
             model = None
@@ -1547,6 +1548,9 @@ class Dictation:
             text = fix_name(fix_words(transcribe(model, utterance.audio), load_words()))
             mx.clear_cache()
             bot.write_down(utterance, text)
+        elif warm and model is not None:
+            transcribe(model, np.zeros(SAMPLE_RATE, dtype=np.float32))
+            mx.clear_cache()
         return model, loaded
 
     def prepare(self, key):
