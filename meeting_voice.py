@@ -242,6 +242,34 @@ class LineSpeech:
         return sum(chance >= 0.5 for chance in chances) * size / RATE
 
 
+class TurnEnd:
+    """How likely someone has finished what they were saying (0 to 1), by how it
+    sounds: Smart Turn, on this Mac, in about 10 ms. None till it has loaded."""
+
+    MODEL = "mlx-community/smart-turn-v3"
+
+    def __init__(self):
+        self.model = None
+
+    def load(self):
+        try:
+            from mlx_audio.vad import load
+            model = load(self.MODEL)
+            model.predict_endpoint(np.zeros(RATE, np.float32))  # the first takes a second
+            self.model = model
+        except Exception as error:  # then a fixed pause ends each line
+            print(f"[call] couldn't load the end-of-turn check: {error}", flush=True)
+
+    def __call__(self, audio: np.ndarray) -> float | None:
+        if self.model is None:
+            return None
+        try:
+            return self.model.predict_endpoint(audio).probability
+        except Exception as error:
+            print(f"[call] end-of-turn check failed: {error}", flush=True)
+            return None
+
+
 def speaking_in(query: str) -> frozenset | None:
     """The names in `speaking=["Josh"]`, or None when it doesn't say."""
     try:

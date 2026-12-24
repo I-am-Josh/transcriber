@@ -22,7 +22,7 @@ from corrections import Corrector
 from direct import DirectMessages
 from meeting import CALL, CALL_BOT, Line
 from meeting_claude import CHAT, NAME, CallClaude, only_filler
-from meeting_voice import LineSpeech
+from meeting_voice import LineSpeech, TurnEnd
 from moderation import Moderator
 from speech import SAMPLE_RATE, Segmenter
 
@@ -158,7 +158,7 @@ class TalkingTogether:
 
 class CallBot:
     def __init__(self, audience, voice, wake, claude=CallClaude, on_said=None, on_heard=None,
-                 clock=time.time, line_speech=None):
+                 clock=time.time, line_speech=None, turn_end=None):
         """`wake()` tells the worker a line is waiting; `on_said(line)` gets
         each line it says and `on_heard(line)` each it hears, a Them line
         named by who was speaking (for the meeting notes, when they're running)."""
@@ -170,7 +170,8 @@ class CallBot:
         self.speaking = collections.deque(maxlen=SPEAKING_KEEP)  # (time, names) as they change
         self.clock = clock
         self.line_speech = line_speech or LineSpeech()  # audio -> seconds of speech in it
-        self.segmenter = Segmenter(CALL)
+        self.turn_end = turn_end or TurnEnd()  # audio -> how likely they've finished
+        self.segmenter = Segmenter(CALL, ended=self.turn_end)
         self.lines = collections.deque()  # Utterances cut, not yet transcribed
         self.writing = False  # one is being transcribed
         self.used_at = None  # when the transcriber and the voice last had work, or were warmed up
@@ -200,9 +201,10 @@ class CallBot:
         self.corrector.start()
         self.moderator.start()
         threading.Thread(target=self.watch_gap, daemon=True).start()
-        load = getattr(self.line_speech, "load", None)
-        if load is not None:
-            threading.Thread(target=load, daemon=True).start()
+        for model in (self.line_speech, self.turn_end):
+            load = getattr(model, "load", None)
+            if load is not None:
+                threading.Thread(target=load, daemon=True).start()
 
     def stop(self):
         self.stopped.set()
@@ -236,7 +238,7 @@ class CallBot:
             if speech is not None:
                 if speech >= SPEECH_CHANCE:
                     self.speech_at = now
-                elif self.speech_ended(now):
+                elif self.speech_ended(now, max(SPEECH_PAUSE, self.segmenter.pause)):
                     cut += self.segmenter.flush(now)
             for line in cut:
                 if self.only_quiet(line) or loudness(line.audio) < FAR_OFF:
@@ -282,13 +284,13 @@ class CallBot:
         if cut:
             self.wake()
 
-    def speech_ended(self, now):
+    def speech_ended(self, now, pause=SPEECH_PAUSE):
         """A line is open, but the speech check has heard nobody talking for a
         while: only noise is keeping it open."""
         since = self.segmenter.open_since
         if since is None or self.speech_at is None:
             return False
-        return now - max(self.speech_at, since) >= SPEECH_PAUSE
+        return now - max(self.speech_at, since) >= pause
 
     def talking(self):
         """Someone in the call has been talking for a while, right now, or what

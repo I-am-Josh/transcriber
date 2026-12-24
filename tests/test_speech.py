@@ -18,10 +18,10 @@ def talk(seconds):
     return (0.1 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
 
 
-def run(*parts, flush=False):
+def run(*parts, flush=False, ended=None):
     """Feed the audio in 10 ms chunks; return (segmenter, utterances)."""
     audio = np.concatenate(parts)
-    seg = Segmenter("Me")
+    seg = Segmenter("Me", ended=ended)
     out = []
     step = SAMPLE_RATE // 100
     for i in range(0, len(audio), step):
@@ -39,6 +39,19 @@ def test_one_utterance_after_pause():
     assert u.speaker == "Me"
     assert abs(u.start - (T0 + 2)) < 0.2
     assert 0.9 < len(u.audio) / SAMPLE_RATE < 1.6
+
+
+def test_how_someone_sounds_decides_how_long_a_pause_ends_their_line():
+    def lines(gap, chance):
+        return len(run(quiet(2), talk(1), quiet(gap), ended=lambda audio: chance)[1])
+
+    assert lines(0.4, 0.95) == 1  # surely finished
+    assert lines(0.6, 0.7) == 0 and lines(0.8, 0.7) == 1  # may be
+    assert lines(1.2, 0.1) == 0 and lines(1.5, 0.1) == 1  # stopped mid-sentence
+    assert lines(0.6, None) == 0 and lines(0.8, None) == 1  # can't be told
+    # Each pause is judged by itself.
+    assert len(run(quiet(2), talk(1), quiet(1), talk(1), quiet(0.5),
+                   ended=lambda audio: 0.95 if len(audio) > 2.5 * SAMPLE_RATE else 0.1)[1]) == 1
 
 
 def test_short_gap_keeps_one_line():
