@@ -563,7 +563,7 @@ def test_it_stays_with_people_who_need_it_or_do_not_talk_with_each_other():
     chat_between(bot, ["Ben", "Ann"] * 15, 648.0)
     bot.played("Some would say so.", 2.0)  # it had a part in it
     chat_between(bot, ["Ben", "Ann"] * 15, 888.0)
-    bot.hear_chat("Ann", "Claude, what do you think?")
+    bot.hear_chat("Ann", "What do you think, ClaudeBot?")
     chat_between(bot, ["Ben", "Ann"] * 15, 1128.0)
     chat_between(bot, ["Ben", "Ann"] * 15, 1500.0)  # after a silence
     assert voice.byes == []
