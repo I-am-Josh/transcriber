@@ -36,7 +36,8 @@ from meeting import BOT, OWNER, Line, format_line, SilenceWatch, Transcript, def
 import bg_jobs
 import call_events
 import call_log
-from claude_tasks import Tasks, resume_command
+import convose_app
+from claude_tasks import FOLDER, Tasks, only_a_server, resume_command
 from dev_server import STARTING as DEV_STARTING, DevServer, TAB_RECONNECTS, open_tab
 from call_bot import LINE_SPEECH, CallBot
 from meeting_claude import ROOM_KEEP, MeetingClaude, fix_name
@@ -1601,7 +1602,8 @@ class Dictation:
 
     # Main thread
     def start_tasks(self):
-        self.tasks = Tasks(lambda: self.ui(self.tasks_window.refresh), on_running=self.watch_task)
+        self.tasks = Tasks(lambda: self.ui(self.tasks_window.refresh), on_running=lambda *started: threading.Thread(
+            target=self.watch_task, args=started, daemon=True).start())
         self.tasks_window = TasksWindow(self.tasks.items, self.task_checked, self.open_task,
                                         bg_jobs.everything, bg_jobs.stop, self.tasks.undo,
                                         self.tasks.cancel,
@@ -1630,13 +1632,24 @@ class Dictation:
 
     # Main thread
     def open_task(self, task):
-        """Resume the task's conversation in a new Terminal window."""
-        open_terminal(resume_command(task, self.tasks.claude))
+        """Resume the task's conversation, to reply or fix something."""
+        command = resume_command(task, self.tasks.claude)
+        threading.Thread(target=self.show_claude, args=(task, command, command), daemon=True).start()
 
-    # The task's thread
-    def watch_task(self, log, pid):
-        """Show a task that has just started in a Terminal window of its own."""
-        self.ui(open_terminal, task_terminal.command(log, pid, self.tasks.claude))
+    # Its own thread
+    def watch_task(self, task, log, pid):
+        """Show a task that has just started at work."""
+        if only_a_server(task["said"]):
+            return  # it's listed under Running
+        self.show_claude(task, *(task_terminal.command(log, pid, self.tasks.claude, task["cwd"], carry_on)
+                                 for carry_on in (True, False)))
+
+    # Its own thread
+    def show_claude(self, task, in_convose, in_terminal):
+        """Run a command in an agent chat in the Convose app, in the task's
+        folder, or the other in a Terminal window if the app can't."""
+        if not convose_app.open_agent_chat(task["said"][:60], task.get("cwd") or str(FOLDER), in_convose):
+            self.ui(open_terminal, in_terminal)
 
     # The voice server's threads: a note from the call, for both ClaudeBots
     def room_note(self, text):

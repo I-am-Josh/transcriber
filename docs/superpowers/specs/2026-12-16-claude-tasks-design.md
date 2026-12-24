@@ -19,12 +19,18 @@ Standing rule: **add complexity only when we see the need for it.**
   instead of being typed. Control may be pressed at any time while Fn is held;
   only the keys held at the moment Fn comes up count. The box at the bottom
   says "Sent to Claude".
-- Each task runs **in the background** as `claude -p` in `~/Desktop`,
+- Each task runs **in the background** as `claude -p`,
   with **full access** (`bypassPermissions`). Several can run at once.
-- A **Terminal window** opens for each task as well as its card (added
-  2026-12-24), thin and as tall as the screen, showing live what it does. It only reads the task's log
-  (`task_terminal.py`), so closing it doesn't stop the task. When the task is
-  over, Return carries on the conversation there.
+- As well as its card, each task opens **somewhere to watch it** (added
+  2026-12-24): a Claude agent chat in the Convose desktop app if that's open,
+  else a Terminal window, thin and as tall as the screen. It only reads the
+  task's log (`task_terminal.py`), so closing it doesn't stop the task. When the
+  task is over, its conversation carries on there. Not for a request that only
+  starts or stops a dev server (`only_a_server`).
+- Convose is asked over a socket only this user can reach (`convose_app.py`;
+  the app's side is `public/agentRequests.js` in convose-web). Never by faked
+  key presses: they could land in a chat with a real person.
+- A task starts in the project it names (`folder_for`), else `~/Desktop`.
 - It never stops to ask questions: when something is unclear it picks the
   sensible option and says what it chose in its summary.
 - **Claude tasks window** (like the meeting notes window): opens when the app
@@ -49,11 +55,11 @@ Standing rule: **add complexity only when we see the need for it.**
 - Claude cloud sessions: can't touch files on the Mac.
 - Visible terminal per task: rejected by Josh at first (a window pops up every
   time), then asked for on 2026-12-24, in addition to the dashboard, not
-  instead of it.
+  instead of it. Later that day: in the Convose app when it is open.
 
 ## Decisions (Josh)
 
-Background with a Terminal window to watch (2026-12-24), full access, several at once, cards with folder + branch, choices
+Background with a Convose chat or Terminal window to watch (2026-12-24), full access, several at once, cards with folder + branch, choices
 in the summary, no "Esc to cancel" step (add later if needed).
 
 ## Builder's calls

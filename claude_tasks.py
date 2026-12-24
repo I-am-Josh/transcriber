@@ -1,15 +1,16 @@
 """Claude tasks: hold Fn, hold Control when you let go, and what you said goes
 to Claude as a job instead of being typed.
 
-Each task is a `claude -p` run in ~/Desktop, on its own thread, with full
-access. It never stops to ask: it decides and says what it chose. A Terminal
-window shows it at work (task_terminal.py). The cards
+Each task is a `claude -p` run in the project it names (or ~/Desktop), on its own thread, with full
+access. It never stops to ask: it decides and says what it chose. A chat
+in the Convose app or a Terminal window shows it at work (task_terminal.py). The cards
 (not the conversations) are saved, so the Claude tasks window still lists them
 after a restart. No AppKit here: `on_change` is called from the task's thread,
 and the window hops to the main thread itself.
 """
 import json
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -48,7 +49,7 @@ words may be misheard):
 
 Do it. You run in the background: nobody is watching and you can't ask questions. \
 Where something is unclear, make the sensible choice yourself, carry on, and report \
-the choice. Your projects are in this folder (~/Desktop): convose-web-next, \
+the choice. Your projects are in ~/Desktop: convose-web-next, \
 convose-web, convose-native, convose-mobile-latest, transcriber, meta-ads and \
 others; work anywhere on the Mac the task needs. "The web app" (or "Convose web") \
 means convose-web-next, the current one; convose-web is the old one: only use it \
@@ -86,6 +87,41 @@ undid; in "choices" anything you couldn't undo or chose to leave; "folder" as be
 """
 
 
+# How Josh names his projects, as the transcription hears them. In this order: a
+# name is taken out once found, so "convose web next" isn't also "convose web".
+PROJECTS = [
+    (r"(convo\W?s\w* )?web ?ne\w+", "convose-web-next"),
+    (r"old (convose )?web( ?app)?", "convose-web"),
+    (r"(convo\W?s\w* )?web ?app|convo\W?s\w* web", "convose-web-next"),
+    (r"(convo\W?s\w* )?mobile( app| latest)", "convose-mobile-latest"),
+    (r"convo\W?s\w* native", "convose-native"),
+    (r"(convo\W?s\w* )?animations", "convose-animations"),
+    (r"meta ads", "meta-ads"),
+    (r"transcriber", "transcriber"),
+]
+
+
+def folder_for(said: str, desktop: Path = FOLDER) -> Path:
+    """The project a request names, to start in; the Desktop if that's none,
+    or more than one. Claude can still work anywhere."""
+    text, found = said.lower(), set()
+    for name, folder in PROJECTS:
+        text, times = re.subn(rf"\b({name})\b", "|", text)
+        if times:
+            found.add(desktop / folder)
+    if len(found) == 1 and (folder := found.pop()).is_dir():
+        return folder
+    return desktop
+
+
+def only_a_server(said: str) -> bool:
+    """Whether a request is only to start or stop a dev server: nothing to watch."""
+    text = said.lower()
+    return bool(re.search(r"\b(run|start|restart|stop|open|launch|kill|turn (on|off))\b.*\bserver\b", text)
+                and not re.search(r"\b(add|fix|change|make|build|create|check|find|why|update|remove|push|commit|"
+                                  r"test|write|button)\b", text))
+
+
 def login_env() -> dict:
     """The environment with the PATH Josh's terminal has. Opened from Finder,
     Transcriber gets macOS's bare one, without nvm's node and npm, so a task's
@@ -103,7 +139,7 @@ def login_env() -> dict:
 
 def resume_command(task: dict, claude: str = "claude") -> str:
     """Shell command that opens the task's conversation again."""
-    return f"cd {shlex.quote(str(FOLDER))} && {claude} --resume {shlex.quote(task['session_id'])}"
+    return f"cd {shlex.quote(task.get('cwd') or str(FOLDER))} && {claude} --resume {shlex.quote(task['session_id'])}"
 
 
 def run_process(args, input=None, timeout=None, on_start=None, capture_output=True, log: Path | None = None,
@@ -152,9 +188,9 @@ def read_result(output: str) -> dict:
 class Tasks:
     def __init__(self, on_change: Callable[[], None], path: Path = SAVE_FILE,
                  run=run_process, claude: str | None = None, env: dict | None = None,
-                 on_running: Callable[[Path, int], None] | None = None):
-        """`on_running` gets the log of a started task's events and the id of
-        its process, to show it in Terminal. Called from the task's thread."""
+                 on_running: Callable[[dict, Path, int], None] | None = None):
+        """`on_running` gets a started task, the log of its events and the id of
+        its process, to show it at work. Called from the task's thread."""
         self.on_change = on_change
         self.on_running = on_running
         self.env = env  # found on the first task, not at launch: an interactive zsh takes a moment
@@ -179,8 +215,8 @@ class Tasks:
             return None
         task = {"id": uuid.uuid4().hex[:12], "said": said, "started": datetime.now().isoformat(timespec="seconds"),
                 "state": "running", "folder": None, "branch": None, "summary": "", "choices": "",
-                "session_id": None, "checked": False}
-        thread = threading.Thread(target=self._work, args=(task["id"], said), daemon=True)
+                "session_id": None, "checked": False, "cwd": str(folder_for(said))}
+        thread = threading.Thread(target=self._work, args=(dict(task),), daemon=True)
         with self.lock:
             self.tasks.append(task)
             self.threads[task["id"]] = thread
@@ -247,7 +283,7 @@ class Tasks:
                 return False
             before = task["state"]
             task["state"] = "undoing"
-            thread = threading.Thread(target=self._undo_work, args=(task_id, task["session_id"], before),
+            thread = threading.Thread(target=self._undo_work, args=(task_id, task["session_id"], before, task.get("cwd")),
                                       daemon=True)
             self.threads[task_id] = thread
         self._changed()
@@ -260,10 +296,11 @@ class Tasks:
             thread.join(timeout)
 
     # Its own thread
-    def _work(self, task_id: str, said: str):
+    def _work(self, task: dict):
+        task_id, said = task["id"], task["said"]
         try:
             fields = self._run(PROMPT.format(said=said, start=START), "Task: " + said[:60],
-                               task_id=task_id, log=self._new_log(said))
+                               task=task, log=self._new_log(said))
         except Exception as error:
             traceback.print_exc()
             fields = {"state": "failed", "summary": f"Something went wrong: {error!r}"}
@@ -274,9 +311,9 @@ class Tasks:
         self._update(task_id, **fields)
 
     # Its own thread
-    def _undo_work(self, task_id: str, session_id: str, before: str):
+    def _undo_work(self, task_id: str, session_id: str, before: str, cwd: str | None):
         try:
-            fields = self._run(UNDO_PROMPT, None, resume=session_id)
+            fields = self._run(UNDO_PROMPT, None, resume=session_id, cwd=cwd)
         except Exception as error:
             traceback.print_exc()
             fields = {"state": "failed", "summary": f"Something went wrong: {error!r}"}
@@ -298,22 +335,26 @@ class Tasks:
             file.write(json.dumps({"type": "said", "text": said}) + "\n")
         return Path(path)
 
-    def _started(self, task_id: str | None, process, log: Path | None = None) -> None:
-        if task_id is None:
-            return
+    def _started(self, task_id: str, process) -> bool:
+        """False if it was cancelled before it started."""
         with self.lock:
             self.processes[task_id] = process
             cancelled = task_id in self.cancelled
         if cancelled:  # Cancel came before claude started
             kill(process)
-        elif log is not None:
+        return not cancelled
+
+    def _show(self, task: dict, log: Path | None, process) -> None:
+        """Hand a started task over to be watched."""
+        if self._started(task["id"], process) and log is not None:
             try:
-                self.on_running(log, process.pid)
-            except Exception:  # no window: the task goes on, and has its card
+                self.on_running(task, log, process.pid)
+            except Exception:  # nowhere to watch: the task goes on, and has its card
                 traceback.print_exc()
 
     def _run(self, prompt: str, name: str | None, resume: str | None = None,
-             task_id: str | None = None, log: Path | None = None) -> dict:
+             cwd: str | None = None, task: dict | None = None, log: Path | None = None) -> dict:
+        cwd = task["cwd"] if task else cwd or str(FOLDER)
         print(f"[claude task] starting: {name or 'undo ' + str(resume)}", flush=True)
         command = [
             self.claude, "-p",
@@ -329,8 +370,8 @@ class Tasks:
         command += ["--resume", resume] if resume else []
         try:
             done = self.run(command, input=prompt, capture_output=True,
-                            text=True, timeout=TIMEOUT, cwd=FOLDER, env=self._env(), log=log,
-                            on_start=lambda process: self._started(task_id, process, log))
+                            text=True, timeout=TIMEOUT, cwd=cwd, env=self._env(), log=log,
+                            on_start=(lambda process: self._show(task, log, process)) if task else None)
         except subprocess.TimeoutExpired:
             return {"state": "failed", "summary": "Ran past 30 minutes, so it was stopped. "
                                                   "Check git log for anything it committed."}

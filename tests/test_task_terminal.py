@@ -54,7 +54,21 @@ def test_the_command_runs_and_says_when_a_task_stopped_early(tmp_path):
     log.write_text(json.dumps({"type": "said", "text": "hello there"}) + "\n")
     gone = subprocess.Popen([sys.executable, "-c", ""])
     gone.wait()
-    done = subprocess.run(["/bin/zsh", "-fc", tt.command(log, gone.pid, "claude")], capture_output=True,
+    done = subprocess.run(["/bin/zsh", "-fc", tt.command(log, gone.pid, "claude", tmp_path)], capture_output=True,
                           text=True, timeout=20, stdin=subprocess.DEVNULL, env=dict(os.environ))
     assert done.returncode == 0, done.stderr
     assert "hello there" in done.stdout and "Stopped" in done.stdout
+
+
+def test_carries_on_as_claude_in_the_tasks_folder(tmp_path, monkeypatch):
+    log = tmp_path / "log"
+    log.write_text(json.dumps({"type": "result", "session_id": "s1", "result": "ok"}) + "\n")
+    ran = []
+    gone = subprocess.Popen([sys.executable, "-c", ""])
+    gone.wait()
+    monkeypatch.setattr(tt.os, "chdir", lambda folder: ran.append(folder))
+    monkeypatch.setattr(tt.os, "execvp", lambda name, args: ran.append(args))
+    monkeypatch.setattr(tt.sys, "stdin", type("Tty", (), {"isatty": lambda self: True})())
+    monkeypatch.setattr(tt.termios, "tcflush", lambda *args: None)
+    tt.main(str(log), str(gone.pid), "claude", "/x", "carry-on")
+    assert ran == ["/x", ["claude", "--resume", "s1"]]

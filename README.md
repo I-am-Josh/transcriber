@@ -27,15 +27,20 @@ go; letting go of Control first is fine): instead of being typed, it goes to
 Claude and the box says *Sent to Claude*. Claude Code (`claude`) must be
 installed and signed in.
 
-Each task runs in the background in your Desktop folder, with **full
+Each task runs in the background, in the project you name (your Desktop folder
+if you name none, or several), with **full
 access** (it can run anything, edit any file and push), on your Claude plan.
 Several can run at once. It never stops to ask: where something is unclear it
 picks, and says what it chose. In a git repo it commits its work on the
 checked-out branch and only pushes when asked.
 
-A thin Terminal window, as tall as the screen, also opens for each task and shows what it does as it does it.
-Closing it doesn't stop the task (**Cancel** in the Claude tasks window does).
-When the task is over, press Return there to carry on its conversation.
+Each task also opens somewhere you can watch it work: a Claude agent chat in the
+Convose desktop app, in the task's folder, if the app is open; otherwise a thin
+Terminal window as tall as the screen. (An older Convose app can't be asked, so
+that means Terminal too.) Closing it doesn't stop the task; **Cancel** in the
+Claude tasks window does. When the task is over its conversation carries on
+there: at once in Convose, when you press Return in Terminal. Asking only to
+start or stop a dev server opens nothing.
 
 Anything a task leaves running, like a dev server, is listed at the top of the
 window under **Running**, with **Stop**, which ends it and everything it started.
@@ -57,7 +62,7 @@ and takes it off the list. **Undo**
 continues the task's own conversation, asking Claude to undo everything it did:
 it reverts its commits with new revert commits (history isn't rewritten), puts
 back other changes and stops what it started; the row then shows ↩ Undone and
-what it reverted. **Open** opens that conversation again in Terminal to reply or fix
+what it reverted. **Open** opens that conversation again, in Convose or Terminal, to reply or fix
 something. The rows (not the
 conversations) are kept in
 `~/Library/Application Support/Transcriber/claude-tasks.json`. A task still

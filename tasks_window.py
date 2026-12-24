@@ -43,7 +43,7 @@ BUTTON_TIPS = {
     "Stop": "Shuts down this thing a task left running",
     "Cancel": "Stops this task and removes it from the list. Changes it has already made stay.",
     "Undo": "Asks Claude to put back everything this task changed",
-    "Open": "Carries on this task's conversation in a Terminal window",
+    "Open": "Carries on this task's conversation in the Convose app, or in Terminal if that's closed",
     "Done": "Marks this as looked at and moves it to Checked. Nothing in your code changes.",
 }
 CALL_TITLES = {"Users": "Claude → call · Users", "Team": "Claude → call · Team"}

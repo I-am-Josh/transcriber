@@ -1,8 +1,10 @@
-"""The Terminal window opened for a Claude task: what it does, as it does it.
+"""A Claude task in a terminal (an agent chat in the Convose app, or a Terminal
+window): what it does, as it does it.
 
 The task itself runs in Transcriber (claude_tasks.py), which fills in its card;
 this only reads the log of its events, so closing the window doesn't stop it.
-Once the task is over, Return carries on its conversation here.
+Once the task is over its conversation carries on here: at once with "carry-on"
+(in Convose, whose agent chats are Claude's), else when Return is pressed.
 """
 import json
 import os
@@ -13,15 +15,15 @@ import time
 from pathlib import Path
 
 from bg_jobs import HERE, alive
-from claude_tasks import FOLDER
 
 BOLD, DIM, PLAIN = "\033[1m", "\033[2m", "\033[0m"
 WAIT = 0.3  # seconds between looks at the log
 
 
-def command(log: Path, pid: int, claude: str) -> str:
-    """Shell command that shows the task whose claude is process `pid`."""
-    return shlex.join([str(HERE / ".venv/bin/python"), str(HERE / "task_terminal.py"), str(log), str(pid), claude])
+def command(log: Path, pid: int, claude: str, cwd: str, carry_on=False) -> str:
+    """Shell command that shows the task whose claude is process `pid`, in `cwd`."""
+    return shlex.join([str(HERE / ".venv/bin/python"), str(HERE / "task_terminal.py"), str(log), str(pid), claude,
+                       str(cwd), *(["carry-on"] if carry_on else [])])
 
 
 def clean(text) -> str:
@@ -71,7 +73,7 @@ def events(log: Path, pid: int, alive=alive, wait=WAIT):
                 time.sleep(wait)
 
 
-def main(log: str, pid: str, claude: str) -> None:
+def main(log: str, pid: str, claude: str, cwd: str, carry_on: str = "") -> None:
     session = result = None
     for event in events(Path(log), int(pid)):
         print(show(event), end="", flush=True)
@@ -88,8 +90,9 @@ def main(log: str, pid: str, claude: str) -> None:
     if session is None or not sys.stdin.isatty():
         return
     termios.tcflush(sys.stdin, termios.TCIFLUSH)  # a Return typed while it worked doesn't count
-    input("Press Return to carry on this conversation, or close the window. ")
-    os.chdir(FOLDER)
+    if not carry_on:
+        input("Press Return to carry on this conversation, or close the window. ")
+    os.chdir(cwd)
     os.execvp(claude, [claude, "--resume", session])
 
 

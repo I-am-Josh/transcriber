@@ -55,7 +55,7 @@ def test_start_runs_claude_in_desktop_with_full_access(tmp_path):
     assert args[args.index("--setting-sources") + 1] == "project,local"
     assert "--strict-mcp-config" in args and "--json-schema" in args
     assert args[args.index("--output-format") + 1] == "stream-json" and "--verbose" in args
-    assert call["cwd"] == ct.FOLDER and call["timeout"] == ct.TIMEOUT == 1800
+    assert call["cwd"] == str(ct.FOLDER) and call["timeout"] == ct.TIMEOUT == 1800
     assert "fix the badge" in call["input"]
     assert call["env"]["PATH"] == "/login/bin"
 
@@ -282,7 +282,7 @@ class Process:
 def watched(tmp_path, run):
     seen = []
     tasks = ct.Tasks(lambda: None, path=tmp_path / "tasks.json", run=run, claude="claude", env={},
-                     on_running=lambda log, pid: seen.append((log, pid)))
+                     on_running=lambda task, log, pid: seen.append((task, log, pid)))
     return tasks, seen
 
 
@@ -297,8 +297,8 @@ def starting(stdout):
 def test_a_started_task_is_handed_over_to_watch_and_still_gets_its_card(tmp_path):
     tasks, seen = watched(tmp_path, starting(answer(result="Did it.")))
     t = finish(tasks, tasks.start("fix the badge"))
-    (log, pid), = seen
-    assert pid == 4242
+    (task, log, pid), = seen
+    assert pid == 4242 and task["said"] == "fix the badge" and task["cwd"] == str(ct.FOLDER)
     assert json.loads(log.read_text().split("\n")[0]) == {"type": "said", "text": "fix the badge"}
     assert t["state"] == "done" and t["summary"] == "Did it."
 
@@ -311,8 +311,58 @@ def test_undo_opens_nothing_to_watch(tmp_path):
 
 
 def test_a_task_goes_on_if_its_window_cant_open(tmp_path):
-    def broken(log, pid):
+    def broken(task, log, pid):
         raise OSError("no Terminal")
     tasks = ct.Tasks(lambda: None, path=tmp_path / "tasks.json", run=starting(answer(result="ok")),
                      claude="claude", env={}, on_running=broken)
     assert finish(tasks, tasks.start("a"))["state"] == "done"
+
+
+@pytest.mark.parametrize("said, name", [
+    ("On the Convose Web Next project on the current branch, can you change it", "convose-web-next"),
+    ("In the WebNext project, uh I can't see the smart messages", "convose-web-next"),
+    ("Can you push any unpushed changes from Convo's web next?", "convose-web-next"),
+    ("Start it for the Convose Web project. Oh no, the Convose Web Next project.", "convose-web-next"),
+    ("why are they not there on this uh on the web app", "convose-web-next"),
+    ("fix this in the old web app", "convose-web"),
+    ("In the Convose mobile app I can see my name", "convose-mobile-latest"),
+    ("Restart the Convose animations dev server", "convose-animations"),
+    ("open the transcriber folder", "transcriber"),
+    ("in the web app and the mobile app, can we add a feature", None),  # two: from the Desktop
+    ("Who can see my YouTube comments?", None),
+])
+def test_a_task_starts_in_the_folder_it_is_about(tmp_path, said, name):
+    for folder in ("convose-web-next", "convose-web", "convose-mobile-latest", "convose-animations", "transcriber"):
+        (tmp_path / folder).mkdir()
+    assert ct.folder_for(said, tmp_path) == (tmp_path / name if name else tmp_path)
+
+
+def test_a_project_that_isnt_there_means_the_desktop(tmp_path):
+    assert ct.folder_for("in the transcriber", tmp_path) == tmp_path
+
+
+def test_the_task_its_undo_and_open_all_use_its_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(ct, "folder_for", lambda said: tmp_path)
+    run = fake(answer(result="ok"))
+    tasks, _ = make(tmp_path, run)
+    a = finish(tasks, tasks.start("a"))
+    tasks.undo(a["id"])
+    finish(tasks, a)
+    assert [c["cwd"] for c in run.calls if c["args"][0] == "claude"] == [str(tmp_path)] * 2
+    assert ct.resume_command(a, "claude") == f"cd {tmp_path} && claude --resume s1"
+
+
+@pytest.mark.parametrize("said, only", [
+    ("Start the dev server for Convose Web next.", True),
+    ("Uh run the dev server for the web app and open the tab.", True),
+    ("I want you to open the Convose Web Next dev server and switch to that tab on my Open Chrome browser window.", True),
+    ("Start the dev server for the Convose Web project. Oh no, the Convose Web Next project.", True),
+    ("stop the dev server for the animations", True),
+    ("Restart the Convose animations dev server", True),
+    ("Can you add a button for me to see so the the dev server is running so that I can turn it off?", False),
+    ("Start the dev server and fix the header", False),
+    ("The dev server is slow, find out why", False),
+    ("make the badge blue", False),
+])
+def test_only_a_dev_server(said, only):
+    assert ct.only_a_server(said) is only

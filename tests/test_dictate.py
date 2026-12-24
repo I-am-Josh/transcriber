@@ -966,3 +966,34 @@ def test_a_terminal_window_is_thin_as_tall_as_the_screen_and_stays_on_it():
     assert 'do script "say \\"hi\\""' in script
     assert "set bounds of front window to {x, 37, x + 600, 1047}" in script
     assert "if x > 1110 then set x to 1110" in script and "if x < 0 then set x to 0" in script
+
+
+def watching(monkeypatch, in_convose):
+    """What a started task opens: (in Convose, in Terminal)."""
+    convose, terminal = [], []
+    monkeypatch.setattr(dictate.convose_app, "open_agent_chat",
+                        lambda title, cwd, command: convose.append((title, cwd, command)) or in_convose)
+    monkeypatch.setattr(dictate, "open_terminal", terminal.append)
+    dictation = dictate.Dictation(overlay=None, menu=FakeMenu())
+    dictation.ui = lambda method, *args: method(*args)
+    dictation.tasks = SimpleNamespace(claude="claude")
+    return dictation, convose, terminal
+
+
+def test_a_task_shows_in_convose_when_it_can(monkeypatch):
+    dictation, convose, terminal = watching(monkeypatch, True)
+    dictation.watch_task({"said": "fix the badge", "cwd": "/x"}, "/log", 7)
+    (title, cwd, command), = convose
+    assert title == "fix the badge" and cwd == "/x" and command.endswith("carry-on") and not terminal
+
+
+def test_a_task_shows_in_terminal_when_convose_cant(monkeypatch):
+    dictation, _, terminal = watching(monkeypatch, False)
+    dictation.watch_task({"said": "fix the badge", "cwd": "/x"}, "/log", 7)
+    assert len(terminal) == 1 and "carry-on" not in terminal[0]
+
+
+def test_just_a_dev_server_opens_nothing(monkeypatch):
+    dictation, convose, terminal = watching(monkeypatch, True)
+    dictation.watch_task({"said": "Start the dev server for Convose Web next.", "cwd": "/x"}, "/log", 7)
+    assert not convose and not terminal
