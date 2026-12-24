@@ -1646,8 +1646,8 @@ class Dictation:
 
     # Its own thread
     def show_claude(self, task, in_convose, in_terminal):
-        """Run a command in an agent chat in the Convose app, in the task's
-        folder, or the other in a Terminal window if the app can't."""
+        """Run a command in a Claude chat in Convose Terminal, in the task's
+        folder, or the other in a Terminal window if it can't."""
         if not convose_app.open_agent_chat(task["said"][:60], task.get("cwd") or str(FOLDER), in_convose):
             self.ui(open_terminal, in_terminal)
 

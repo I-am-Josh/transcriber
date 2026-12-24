@@ -22,8 +22,8 @@ Standing rule: **add complexity only when we see the need for it.**
 - Each task runs **in the background** as `claude -p`,
   with **full access** (`bypassPermissions`). Several can run at once.
 - As well as its card, each task opens **somewhere to watch it** (added
-  2026-12-24): a Claude agent chat in the Convose desktop app if that's open,
-  else a Terminal window, thin and as tall as the screen. It only reads the
+  2026-12-24): a Claude chat in Convose Terminal (since 2026-12-25), or if it can't,
+  a Terminal window, thin and as tall as the screen. It only reads the
   task's log (`task_terminal.py`), so closing it doesn't stop the task. When the
   task is over, its conversation carries on there. Not for a request that only
   starts or stops a dev server (`only_a_server`).
@@ -55,7 +55,7 @@ Standing rule: **add complexity only when we see the need for it.**
 - Claude cloud sessions: can't touch files on the Mac.
 - Visible terminal per task: rejected by Josh at first (a window pops up every
   time), then asked for on 2026-12-24, in addition to the dashboard, not
-  instead of it. Later that day: in the Convose app when it is open.
+  instead of it. Later that day: in the Convose app when it is open; since 2026-12-25 in Convose Terminal.
 
 ## Decisions (Josh)
 

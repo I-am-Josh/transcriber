@@ -34,12 +34,12 @@ Several can run at once. It never stops to ask: where something is unclear it
 picks, and says what it chose. In a git repo it commits its work on the
 checked-out branch and only pushes when asked.
 
-Each task also opens somewhere you can watch it work: a Claude agent chat in the
-Convose desktop app, in the task's folder, if the app is open; otherwise a thin
-Terminal window as tall as the screen. (An older Convose app can't be asked, so
-that means Terminal too.) Closing it doesn't stop the task; **Cancel** in the
+Each task also opens somewhere you can watch it work: a Claude chat in
+Convose Terminal (`~/Desktop/convose-terminal`), in the task's folder, opening
+the app if needed; if it can't (its page is full, say), a thin Terminal window
+as tall as the screen. Closing it doesn't stop the task; **Cancel** in the
 Claude tasks window does. When the task is over its conversation carries on
-there: at once in Convose, when you press Return in Terminal. Asking only to
+there: at once in Convose Terminal, when you press Return in Terminal. Asking only to
 start or stop a dev server opens nothing.
 
 Anything a task leaves running, like a dev server, is listed at the top of the
