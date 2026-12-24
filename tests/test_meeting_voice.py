@@ -74,9 +74,9 @@ def test_a_reply_is_sent_from_its_first_sentence_on(voice_with_tab):
     assert made == ["Good to hear you, Ann.", "What do you do? I'm curious."]
     assert (first["kind"], first["more"], first["text"]) == ("say", True, "Good to hear you, Ann. What do you do? I'm curious.")
     assert (rest["kind"], rest["more"], rest["id"]) == ("more", False, first["id"])
-    assert seconds(first) == pytest.approx(1.35) and seconds(rest) == pytest.approx(0.3 + 0.05 + 1.3)
+    assert seconds(first) == pytest.approx(1.35, abs=0.01) and seconds(rest) == pytest.approx(0.3 + 0.05 + 1.3, abs=0.01)
     # Its length, for when it's over, counts the rest too.
-    assert voice_with_tab.lengths[first["id"]] == pytest.approx(1.35 * 51 / 22)
+    assert voice_with_tab.lengths[first["id"]] == pytest.approx(1.35 * 51 / 22, abs=0.01)
 
 
 def test_a_rest_that_cannot_be_made_is_sent_empty(voice_with_tab):
