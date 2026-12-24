@@ -55,6 +55,10 @@ class FakeVoice:
         self.said = []
         self.posted = []
         self.audience = "Team"
+        self.group = None
+
+    def open_group(self):
+        self.group = "asked"
 
     def start(self):
         return True
@@ -678,7 +682,10 @@ def test_claudebot_joins_the_call_for_an_audience_without_meeting_notes(monkeypa
     dictation.room_note("Sarah joined the call.")
     assert len(bot.fed) == 1 and bot.room == ["Sarah joined the call."]
 
+    assert dictation.voice.group == "asked"  # a group of its own, for users
+
     dictation.set_call_bot("Team")  # the other button: a fresh ClaudeBot for the team
+    assert dictation.voice.group is None  # the team has one
     assert bot.stopped and dictation.call_bot.audience == "Team"
     assert len(dictation.dev_server.ensured) == 1  # already running
     dictation.set_call_bot(None)

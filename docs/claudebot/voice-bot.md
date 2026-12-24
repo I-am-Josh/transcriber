@@ -116,6 +116,10 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   for its first /speech answer, so ClaudeBot was deaf at first).
 - 2026-12-18: the Claude tasks window is the dashboard; ClaudeBot joins the
   call from its bar, for Users or Team, without meeting notes (`call_bot.py`).
+- 2026-12-24: the Users button also has the tab create a new group, "English
+  speaking group", with one of the icons marked "keep" in convose-animations
+  (`group_icon.py`), start its call and unmute. Once per click, not on a reload;
+  Claude owns the group, so it can remove spammers there. Team opens none.
 - Next: an end-of-turn check (Smart Turn) so it can answer sooner than the
   0.7 s pause when a turn is clearly over, and wait through mid-sentence
   pauses; then start speaking on the first sentence; then check it live in

@@ -445,3 +445,18 @@ def test_a_private_message_is_answered_in_the_same_request(served):
     served.on_direct = lambda name, messages: f"Hi {name}, {messages[-1]['text']}!" if len(messages) == 1 else None
     assert json.loads(write([{"me": False, "text": "hi"}]).read()) == {"text": "Hi Sam, hi!"}
     assert write([{"me": False, "text": "hi"}] * 2).status == 204
+
+
+def test_a_group_waits_for_the_tab_and_is_handed_over_once(tmp_path, clock, monkeypatch):
+    voice = mv.Voice(synthesize=fake_synthesize, clock=clock, settings=tmp_path / "c.json")
+    monkeypatch.setattr(mv.group_icon, "pick", lambda last: ("sheet-01/05.png", b"png"))
+    voice.open_group()  # no tab yet
+    clock.advance(60)
+    assert voice.next_speech(5, alive=lambda: False) is None  # a page that's gone doesn't use it up
+    item = json.loads(voice.next_speech(5))
+    assert [item[k] for k in ("kind", "text", "icon")] == ["group", "English speaking group", "cG5n"]
+    assert voice.next_speech(0.1) is None  # a reload opens no second one
+    assert voice.saved()["icon"] == "sheet-01/05.png"
+    voice.open_group()
+    clock.advance(mv.GROUP_WAIT + 1)
+    assert voice.next_speech(0.1) is None  # a tab opened much later doesn't either

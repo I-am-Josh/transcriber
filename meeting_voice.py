@@ -25,6 +25,7 @@ from typing import Callable
 import numpy as np
 
 import call_events
+import group_icon
 
 PORT = 8791  # the bot tab looks here; keep in step with convose-web-next's features/voice-bot/claude-voice.ts
 MODEL = "mlx-community/Kokoro-82M-bf16"
@@ -51,6 +52,10 @@ GIVING_WAY = {
     "[bot] quiet again — carrying on": "carried on",
     "[bot] they kept talking — giving the line up": "cut off",
 }
+GROUP_NAME = "English speaking group"
+GROUP_WAIT = 300  # seconds the tab gets to come and open it: the dev server may have to start first
+# The tab's log line when Chrome keeps it silent (claude-runtime.ts)
+NEEDS_CLICK = "[bot] no sound yet: click once in this tab"
 DIRECT_MAX = 100_000  # bytes: a private chat's last 20 messages
 LOG_MAX = 4000  # bytes; a line of the tab's own log, for Transcriber's
 LOCAL = re.compile(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$")
@@ -244,6 +249,9 @@ class Voice:
         self.on_chat = None
         # Called with (name, messages) for a private chat; returns the reply or None.
         self.on_direct = None
+        # Called when the tab can't make a sound before someone clicks in it.
+        self.on_needs_click = None
+        self.group = None  # one for the tab to open: (when asked, its item), handed over once
         # Called with the text of each of ClaudeBot's lines when the tab
         # really starts playing it (its "[bot] line N playing: …" log line).
         self.on_played = None  # with (text, seconds it lasts)
@@ -400,6 +408,8 @@ class Voice:
                         text = body.decode("utf-8", "replace").strip()
                         print(f"[tab] {text}", flush=True)
                         call_events.add("tab", text=text)
+                        if text == NEEDS_CLICK and voice.on_needs_click is not None:
+                            voice.on_needs_click()
                         playing = PLAYING.match(text)
                         if playing and voice.on_played is not None:
                             seconds = voice.lengths.pop(int(playing.group(1)), 0.0)
@@ -457,6 +467,9 @@ class Voice:
             left = deadline - time.monotonic()
             if left <= 0 or not alive():
                 break
+            body = self.take_group()
+            if body is not None:
+                break
             try:
                 item = self.speech.get(timeout=min(left, ALIVE_CHECK))
             except queue.Empty:
@@ -487,6 +500,24 @@ class Voice:
         """Put `text` in the call's chat. False if no tab is there to post it.
         Like a message, not taken back by withdraw() or forget()."""
         return self.add("post", text)
+
+    def open_group(self) -> None:
+        """Have the tab create a group, with one of the English icons, and start
+        a call in it: when it next asks, even if it's still to be opened."""
+        icon = group_icon.pick(self.saved().get("icon"))
+        if icon is not None:
+            self.save("icon", icon[0])
+        self.group = (self.clock(), {
+            "id": next(self.ids), "kind": "group", "text": GROUP_NAME, "pcm": None,
+            "icon": base64.b64encode(icon[1]).decode() if icon else None})
+
+    def take_group(self) -> bytes | None:
+        with self.lock:
+            group, self.group = self.group, None
+        if group is None or self.clock() - group[0] > GROUP_WAIT:
+            return None
+        print("[voice] group handed to the tab", flush=True)
+        return json.dumps(group[1]).encode()
 
     def message(self, to: str, text: str) -> bool:
         """Send `text` privately to `to`, someone in the call. False if no tab

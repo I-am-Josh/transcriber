@@ -1182,6 +1182,8 @@ class Dictation:
         self.voice.on_room = self.room_note
         self.voice.on_chat = self.chat_message
         self.voice.on_direct = self.direct_message
+        self.voice.on_needs_click = lambda: self.ui(
+            self.overlay.notice, "Click once in Claude's tab, so it can talk", 10)
         self.voice.on_played = self.call_played
         self.voice.on_give_way = self.call_gave_way
         self.voice.on_call = self.call_audio
@@ -1639,6 +1641,7 @@ class Dictation:
         if self.call_bot is not None:
             self.call_bot.stop()
             self.call_bot = None
+        self.voice.group = None
         if audience is not None:
             self.voice.set_audience(audience)  # the notes ClaudeBot follows it too
             self.voice.start()
@@ -1649,6 +1652,8 @@ class Dictation:
                 bot.hear_room(text, at)
             self.call_bot = bot
             bot.start()
+            if audience == "Users":  # the team has its own group
+                self.voice.open_group()
             self.events.put("meeting_start")  # the worker loads the model if it must
             if self.dev_server.is_listening():
                 open_tab()
