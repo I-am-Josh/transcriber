@@ -135,16 +135,16 @@ class TalkingTogether:
     Claude: then it leaves them to it."""
 
     def __init__(self):
-        self.lines = []  # (when it began, when it ended, who) since Claude last had a part in it
+        self.lines = []  # (when it began, when it ended, names shown speaking) since Claude last had a part in it
 
     def claude_in_it(self):
         self.lines = []
 
-    def hear(self, name, start, end) -> bool:
+    def hear(self, names, start, end) -> bool:
         if self.lines and start - self.lines[-1][1] > TOGETHER_GAP:
             self.lines = []
-        self.lines.append((start, end, name))
-        talkers = collections.Counter(who for _, _, who in self.lines)
+        self.lines.append((start, end, names))
+        talkers = collections.Counter(name for _, _, names in self.lines for name in names)
         return (end - self.lines[0][0] >= TOGETHER_FOR
                 and sum(count >= TOGETHER_LINES for count in talkers.values()) >= 2)
 
@@ -303,9 +303,8 @@ class CallBot:
         # Someone may ask about it.
         self.claude.hear_room("You posted in the group's chat: " + " ".join(text.split()), self.clock())
 
-    def who_spoke(self, start, end, share=0.0):
-        """Who the call showed speaking for most of start..end, or None: also
-        when they were less than `share` of all the speaking it showed."""
+    def shown_speaking(self, start, end):
+        """How long the call showed each person speaking in start..end."""
         start, end = start - SPEAKING_SLACK, end + SPEAKING_SLACK
         with self.lock:
             changes = list(self.speaking)
@@ -316,6 +315,12 @@ class CallBot:
             if overlap > 0:
                 for name in names:
                     spoke[name] += overlap
+        return spoke
+
+    def who_spoke(self, start, end, share=0.0):
+        """Who the call showed speaking for most of start..end, or None: also
+        when they were less than `share` of all the speaking it showed."""
+        spoke = self.shown_speaking(start, end)
         if not spoke:
             return None
         name, spent = spoke.most_common(1)[0]
@@ -403,19 +408,21 @@ class CallBot:
                 self.withdraw(utterance.start, utterance.end, len(words),
                               to_it=self.claude.called(line) or text.rstrip().endswith("?"))
             self.claude.hear([line])
-            self.leave_them_to_it(line, name)
+            self.leave_them_to_it(line)
             self.on_heard(Line("Them", utterance.start, utterance.end, text, name))
 
-    def leave_them_to_it(self, line, name):
+    def leave_them_to_it(self, line):
         """People are talking with each other: it goes, and opens a new group
-        for others. Not in the team's calls. `name`: who most likely said it.
-        Being sure isn't needed, and a noisy mic, shown speaking all the time,
-        left most lines without a sure name: it never went (2026-12-24 20:52)."""
+        for others. Not in the team's calls. Everyone shown speaking counts: a
+        noisy mic, shown all the time, left most lines without a sure name, and
+        it never went (2026-12-24 20:52)."""
         if self.audience != "Users":
             return
         if self.claude.called(line):
             self.together.claude_in_it()
-        elif name and not only_filler(line.text) and self.together.hear(name, line.start, line.end):
+            return
+        names = set(self.shown_speaking(line.start, line.end))
+        if names and not only_filler(line.text) and self.together.hear(names, line.start, line.end):
             self.together.claude_in_it()  # if it can't go, not again at once
             self.voice.open_group(bye=BYE)
 
