@@ -44,6 +44,7 @@ from meeting_task import TaskRunner
 from meeting_voice import VOICES, LineSpeech, Voice
 from voice_log import VoiceLog
 from meeting_window import MeetingWindow
+import task_terminal
 from tasks_window import BAR_SPACE, TITLE as TASKS_TITLE, TasksWindow
 from speech import (
     DICTATION_ABOVE_NOISE, MIN_SECONDS, SAMPLE_RATE, Segmenter, loudest_run, speech_level, speech_start,
@@ -215,6 +216,32 @@ def control_held():
 
 def applescript_string(text):
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+TERMINAL_WIDTH = 600  # pt, about 80 columns
+
+
+def terminal_script(command, visible, screen_height):
+    """AppleScript running a shell command in a new Terminal window: thin, as
+    tall as the screen's `visible` frame and within it. AppleScript measures
+    from the top of the main screen (`screen_height` tall), AppKit from its bottom."""
+    (left, bottom), (width, height) = visible
+    top, last = screen_height - bottom - height, left + width - TERMINAL_WIDTH
+    return f"""tell application "Terminal"
+ do script {applescript_string(command)}
+ set x to item 1 of (get bounds of front window)
+ if x > {last:.0f} then set x to {last:.0f}
+ if x < {left:.0f} then set x to {left:.0f}
+ set bounds of front window to {{x, {top:.0f}, x + {TERMINAL_WIDTH}, {screen_height - bottom:.0f}}}
+ activate
+end tell"""
+
+
+# Main thread
+def open_terminal(command):
+    visible = AppKit.NSScreen.mainScreen().visibleFrame()
+    whole = AppKit.NSScreen.screens()[0].frame().size.height
+    subprocess.Popen(["osascript", "-e", terminal_script(command, visible, whole)])
 
 
 def fn_held():
@@ -1574,7 +1601,7 @@ class Dictation:
 
     # Main thread
     def start_tasks(self):
-        self.tasks = Tasks(lambda: self.ui(self.tasks_window.refresh))
+        self.tasks = Tasks(lambda: self.ui(self.tasks_window.refresh), on_running=self.watch_task)
         self.tasks_window = TasksWindow(self.tasks.items, self.task_checked, self.open_task,
                                         bg_jobs.everything, bg_jobs.stop, self.tasks.undo,
                                         self.tasks.cancel,
@@ -1604,9 +1631,12 @@ class Dictation:
     # Main thread
     def open_task(self, task):
         """Resume the task's conversation in a new Terminal window."""
-        command = resume_command(task, self.tasks.claude)
-        script = f'tell application "Terminal"\n do script {applescript_string(command)}\n activate\nend tell'
-        subprocess.Popen(["osascript", "-e", script])
+        open_terminal(resume_command(task, self.tasks.claude))
+
+    # The task's thread
+    def watch_task(self, log, pid):
+        """Show a task that has just started in a Terminal window of its own."""
+        self.ui(open_terminal, task_terminal.command(log, pid, self.tasks.claude))
 
     # The voice server's threads: a note from the call, for both ClaudeBots
     def room_note(self, text):

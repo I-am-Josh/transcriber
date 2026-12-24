@@ -19,8 +19,12 @@ Standing rule: **add complexity only when we see the need for it.**
   instead of being typed. Control may be pressed at any time while Fn is held;
   only the keys held at the moment Fn comes up count. The box at the bottom
   says "Sent to Claude".
-- Each task runs **hidden in the background** as `claude -p` in `~/Desktop`,
+- Each task runs **in the background** as `claude -p` in `~/Desktop`,
   with **full access** (`bypassPermissions`). Several can run at once.
+- A **Terminal window** opens for each task as well as its card (added
+  2026-12-24), thin and as tall as the screen, showing live what it does. It only reads the task's log
+  (`task_terminal.py`), so closing it doesn't stop the task. When the task is
+  over, Return carries on the conversation there.
 - It never stops to ask questions: when something is unclear it picks the
   sensible option and says what it chose in its summary.
 - **Claude tasks window** (like the meeting notes window): opens when the app
@@ -43,11 +47,13 @@ Standing rule: **add complexity only when we see the need for it.**
   model, the overlay, a window pattern and a background `claude -p` runner.
 - A separate app: would fight Transcriber for Fn and load the model twice.
 - Claude cloud sessions: can't touch files on the Mac.
-- Visible terminal per task (rejected by Josh): a window pops up every time.
+- Visible terminal per task: rejected by Josh at first (a window pops up every
+  time), then asked for on 2026-12-24, in addition to the dashboard, not
+  instead of it.
 
 ## Decisions (Josh)
 
-Background, full access, several at once, cards with folder + branch, choices
+Background with a Terminal window to watch (2026-12-24), full access, several at once, cards with folder + branch, choices
 in the summary, no "Esc to cancel" step (add later if needed).
 
 ## Builder's calls

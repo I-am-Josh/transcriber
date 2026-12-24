@@ -2,7 +2,8 @@
 to Claude as a job instead of being typed.
 
 Each task is a `claude -p` run in ~/Desktop, on its own thread, with full
-access. It never stops to ask: it decides and says what it chose. The cards
+access. It never stops to ask: it decides and says what it chose. A Terminal
+window shows it at work (task_terminal.py). The cards
 (not the conversations) are saved, so the Claude tasks window still lists them
 after a restart. No AppKit here: `on_change` is called from the task's thread,
 and the window hops to the main thread itself.
@@ -12,6 +13,7 @@ import os
 import shlex
 import signal
 import subprocess
+import tempfile
 import threading
 import traceback
 import uuid
@@ -104,11 +106,19 @@ def resume_command(task: dict, claude: str = "claude") -> str:
     return f"cd {shlex.quote(str(FOLDER))} && {claude} --resume {shlex.quote(task['session_id'])}"
 
 
-def run_process(args, input=None, timeout=None, on_start=None, capture_output=True, **kwargs):
+def run_process(args, input=None, timeout=None, on_start=None, capture_output=True, log: Path | None = None,
+                **kwargs):
     """subprocess.run, but in its own process group, handed to `on_start` so
-    Cancel can stop it (and whatever it started) while it works."""
-    process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, start_new_session=True, **kwargs)
+    Cancel can stop it (and whatever it started) while it works. Its output is
+    added to the file `log`, if given, as it comes."""
+    if log is not None:
+        with open(log, "ab") as file:
+            begin = file.seek(0, os.SEEK_END)
+            process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=file,
+                                       stderr=subprocess.PIPE, start_new_session=True, **kwargs)
+    else:
+        process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, start_new_session=True, **kwargs)
     if on_start is not None:
         on_start(process)
     try:
@@ -117,6 +127,8 @@ def run_process(args, input=None, timeout=None, on_start=None, capture_output=Tr
         kill(process)
         process.communicate()
         raise
+    if log is not None:
+        out = log.read_bytes()[begin:].decode("utf-8", "replace")
     return subprocess.CompletedProcess(args, process.returncode, out, err)
 
 
@@ -127,10 +139,24 @@ def kill(process) -> None:
         pass
 
 
+def read_result(output: str) -> dict:
+    """The result event, the last of claude's stream-json lines. ValueError if
+    there is none. (Not splitlines: JSON may hold other line breaks as they are.)"""
+    for line in reversed((output or "").strip().split("\n")):
+        event = json.loads(line)
+        if isinstance(event, dict) and event.get("type") == "result":
+            return event
+    raise ValueError("no result")
+
+
 class Tasks:
     def __init__(self, on_change: Callable[[], None], path: Path = SAVE_FILE,
-                 run=run_process, claude: str | None = None, env: dict | None = None):
+                 run=run_process, claude: str | None = None, env: dict | None = None,
+                 on_running: Callable[[Path, int], None] | None = None):
+        """`on_running` gets the log of a started task's events and the id of
+        its process, to show it in Terminal. Called from the task's thread."""
         self.on_change = on_change
+        self.on_running = on_running
         self.env = env  # found on the first task, not at launch: an interactive zsh takes a moment
         self.path = path
         self.run = run
@@ -236,7 +262,8 @@ class Tasks:
     # Its own thread
     def _work(self, task_id: str, said: str):
         try:
-            fields = self._run(PROMPT.format(said=said, start=START), "Task: " + said[:60], task_id=task_id)
+            fields = self._run(PROMPT.format(said=said, start=START), "Task: " + said[:60],
+                               task_id=task_id, log=self._new_log(said))
         except Exception as error:
             traceback.print_exc()
             fields = {"state": "failed", "summary": f"Something went wrong: {error!r}"}
@@ -261,7 +288,17 @@ class Tasks:
             update["session_id"] = fields["session_id"]  # so Open continues after the undo
         self._update(task_id, **update)
 
-    def _started(self, task_id: str | None, process) -> None:
+    def _new_log(self, said: str) -> Path | None:
+        """The file a task's events go to, for its Terminal window. A temporary
+        one: Claude Code keeps the conversation itself."""
+        if self.on_running is None:
+            return None
+        handle, path = tempfile.mkstemp(prefix="claude-task-", suffix=".jsonl")
+        with open(handle, "w", encoding="utf-8") as file:
+            file.write(json.dumps({"type": "said", "text": said}) + "\n")
+        return Path(path)
+
+    def _started(self, task_id: str | None, process, log: Path | None = None) -> None:
         if task_id is None:
             return
         with self.lock:
@@ -269,13 +306,18 @@ class Tasks:
             cancelled = task_id in self.cancelled
         if cancelled:  # Cancel came before claude started
             kill(process)
+        elif log is not None:
+            try:
+                self.on_running(log, process.pid)
+            except Exception:  # no window: the task goes on, and has its card
+                traceback.print_exc()
 
     def _run(self, prompt: str, name: str | None, resume: str | None = None,
-             task_id: str | None = None) -> dict:
+             task_id: str | None = None, log: Path | None = None) -> dict:
         print(f"[claude task] starting: {name or 'undo ' + str(resume)}", flush=True)
         command = [
             self.claude, "-p",
-            "--output-format", "json",
+            "--output-format", "stream-json", "--verbose",  # each event as it happens
             "--json-schema", json.dumps(SCHEMA),
             "--permission-mode", "bypassPermissions",
             # No plugins, user hooks or MCP servers: a skill that wants a
@@ -287,15 +329,13 @@ class Tasks:
         command += ["--resume", resume] if resume else []
         try:
             done = self.run(command, input=prompt, capture_output=True,
-                            text=True, timeout=TIMEOUT, cwd=FOLDER, env=self._env(),
-                            on_start=lambda process: self._started(task_id, process))
+                            text=True, timeout=TIMEOUT, cwd=FOLDER, env=self._env(), log=log,
+                            on_start=lambda process: self._started(task_id, process, log))
         except subprocess.TimeoutExpired:
             return {"state": "failed", "summary": "Ran past 30 minutes, so it was stopped. "
                                                   "Check git log for anything it committed."}
         try:
-            answer = json.loads(done.stdout)
-            if not isinstance(answer, dict):
-                raise ValueError("not an object")
+            answer = read_result(done.stdout)
         except ValueError:
             print(f"[claude task] unreadable output: {done.stdout[-2000:]!r} {done.stderr[-2000:]!r}", flush=True)
             return {"state": "failed", "summary": "Claude's answer couldn't be read; see "

@@ -8,10 +8,11 @@ import claude_tasks as ct
 
 
 def answer(structured=None, result="", is_error=False):
-    out = {"result": result, "is_error": is_error, "session_id": "s1"}
+    out = {"type": "result", "result": result, "is_error": is_error, "session_id": "s1"}
     if structured is not None:
         out["structured_output"] = structured
-    return json.dumps(out)
+    # As stream-json gives it: a line per event, the result last.
+    return json.dumps({"type": "system", "subtype": "init", "session_id": "s1"}) + "\n" + json.dumps(out) + "\n"
 
 
 def fake(stdout=None, raise_=None, branch="main"):
@@ -53,7 +54,7 @@ def test_start_runs_claude_in_desktop_with_full_access(tmp_path):
     assert args[args.index("--permission-mode") + 1] == "bypassPermissions"
     assert args[args.index("--setting-sources") + 1] == "project,local"
     assert "--strict-mcp-config" in args and "--json-schema" in args
-    assert args[args.index("--output-format") + 1] == "json"
+    assert args[args.index("--output-format") + 1] == "stream-json" and "--verbose" in args
     assert call["cwd"] == ct.FOLDER and call["timeout"] == ct.TIMEOUT == 1800
     assert "fix the badge" in call["input"]
     assert call["env"]["PATH"] == "/login/bin"
@@ -265,3 +266,53 @@ def test_run_process_hands_over_a_process_cancel_can_kill():
     seen = []
     done = ct.run_process(["sh", "-c", "cat"], input="hi", timeout=5, on_start=seen.append, text=True)
     assert done.stdout == "hi" and seen[0].pid
+
+
+def test_run_process_writes_its_output_to_the_log_as_it_comes(tmp_path):
+    log = tmp_path / "log"
+    log.write_text("before\n")
+    done = ct.run_process(["sh", "-c", "cat; echo é"], input="hi ", timeout=5, text=True, log=log)
+    assert done.stdout == "hi é\n" and log.read_text() == "before\nhi é\n"
+
+
+class Process:
+    pid = 4242
+
+
+def watched(tmp_path, run):
+    seen = []
+    tasks = ct.Tasks(lambda: None, path=tmp_path / "tasks.json", run=run, claude="claude", env={},
+                     on_running=lambda log, pid: seen.append((log, pid)))
+    return tasks, seen
+
+
+def starting(stdout):
+    def run(args, on_start=None, **kwargs):
+        if on_start is not None:
+            on_start(Process())
+        return subprocess.CompletedProcess(args, 0, stdout, "")
+    return run
+
+
+def test_a_started_task_is_handed_over_to_watch_and_still_gets_its_card(tmp_path):
+    tasks, seen = watched(tmp_path, starting(answer(result="Did it.")))
+    t = finish(tasks, tasks.start("fix the badge"))
+    (log, pid), = seen
+    assert pid == 4242
+    assert json.loads(log.read_text().split("\n")[0]) == {"type": "said", "text": "fix the badge"}
+    assert t["state"] == "done" and t["summary"] == "Did it."
+
+
+def test_undo_opens_nothing_to_watch(tmp_path):
+    tasks, seen = watched(tmp_path, starting(answer(result="ok")))
+    a = finish(tasks, tasks.start("a"))
+    tasks.undo(a["id"])
+    assert finish(tasks, a)["state"] == "undone" and len(seen) == 1
+
+
+def test_a_task_goes_on_if_its_window_cant_open(tmp_path):
+    def broken(log, pid):
+        raise OSError("no Terminal")
+    tasks = ct.Tasks(lambda: None, path=tmp_path / "tasks.json", run=starting(answer(result="ok")),
+                     claude="claude", env={}, on_running=broken)
+    assert finish(tasks, tasks.start("a"))["state"] == "done"

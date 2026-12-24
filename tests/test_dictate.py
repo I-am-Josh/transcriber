@@ -958,3 +958,11 @@ def test_the_call_is_written_down_while_josh_dictates():
     assert not steps
     app.call_bot = SimpleNamespace(has_work=lambda: True)
     assert dictate.Dictation.keep_up(app, "model", "key") == ("model", "key") and steps == ["model"]
+
+
+def test_a_terminal_window_is_thin_as_tall_as_the_screen_and_stays_on_it():
+    # The screen: below a 37 pt menu bar, above a 60 pt Dock, 1710 x 1107 in all.
+    script = dictate.terminal_script('say "hi"', ((0, 60), (1710, 1010)), 1107)
+    assert 'do script "say \\"hi\\""' in script
+    assert "set bounds of front window to {x, 37, x + 600, 1047}" in script
+    assert "if x > 1110 then set x to 1110" in script and "if x < 0 then set x to 0" in script

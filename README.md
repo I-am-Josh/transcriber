@@ -27,11 +27,15 @@ go; letting go of Control first is fine): instead of being typed, it goes to
 Claude and the box says *Sent to Claude*. Claude Code (`claude`) must be
 installed and signed in.
 
-Each task runs hidden in the background in your Desktop folder, with **full
+Each task runs in the background in your Desktop folder, with **full
 access** (it can run anything, edit any file and push), on your Claude plan.
 Several can run at once. It never stops to ask: where something is unclear it
 picks, and says what it chose. In a git repo it commits its work on the
 checked-out branch and only pushes when asked.
+
+A thin Terminal window, as tall as the screen, also opens for each task and shows what it does as it does it.
+Closing it doesn't stop the task (**Cancel** in the Claude tasks window does).
+When the task is over, press Return there to carry on its conversation.
 
 Anything a task leaves running, like a dev server, is listed at the top of the
 window under **Running**, with **Stop**, which ends it and everything it started.
