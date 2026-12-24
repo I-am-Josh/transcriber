@@ -120,6 +120,13 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   speaking group", with one of the icons marked "keep" in convose-animations
   (`group_icon.py`), start its call and unmute. Once per click, not on a reload;
   Claude owns the group, so it can remove spammers there. Team opens none.
+- 2026-12-24: asked to write something, it does so in the chat ("write" in its
+  answer); its "Topic: …" posts are pinned, one per change of topic, in groups
+  its account owns (only an owner can pin).
+- 2026-12-24: with Users, once people have talked with each other for a minute
+  without it (`TalkingTogether` in `call_bot.py`), it posts a goodbye, leaves
+  and opens a new group's call. A fresh Claude starts there, so nobody hears
+  of the last call. The group it left is no longer moderated.
 - Next: an end-of-turn check (Smart Turn) so it can answer sooner than the
   0.7 s pause when a turn is clearly over, and wait through mid-sentence
   pauses; then start speaking on the first sentence; then check it live in

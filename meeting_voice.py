@@ -55,6 +55,7 @@ GIVING_WAY = {
 GROUP_NAME = "English speaking group"
 GROUP_WAIT = 300  # seconds the tab gets to come and open it: the dev server may have to start first
 # The tab's log line when Chrome keeps it silent (claude-runtime.ts)
+MOVED = "[bot] left the call for a new group"  # and its line when it has (also claude-runtime.ts)
 NEEDS_CLICK = "[bot] no sound yet: click once in this tab"
 DIRECT_MAX = 100_000  # bytes: a private chat's last 20 messages
 LOG_MAX = 4000  # bytes; a line of the tab's own log, for Transcriber's
@@ -251,6 +252,8 @@ class Voice:
         self.on_direct = None
         # Called when the tab can't make a sound before someone clicks in it.
         self.on_needs_click = None
+        # Called when the tab has left a call for a new group's.
+        self.on_moved = None
         self.group = None  # one for the tab to open: (when asked, its item), handed over once
         # Called with the text of each of ClaudeBot's lines when the tab
         # really starts playing it (its "[bot] line N playing: …" log line).
@@ -410,6 +413,8 @@ class Voice:
                         call_events.add("tab", text=text)
                         if text == NEEDS_CLICK and voice.on_needs_click is not None:
                             voice.on_needs_click()
+                        if text.startswith(MOVED) and voice.on_moved is not None:
+                            voice.on_moved()
                         playing = PLAYING.match(text)
                         if playing and voice.on_played is not None:
                             seconds = voice.lengths.pop(int(playing.group(1)), 0.0)
@@ -501,14 +506,15 @@ class Voice:
         Like a message, not taken back by withdraw() or forget()."""
         return self.add("post", text, pin=pin)
 
-    def open_group(self) -> None:
+    def open_group(self, bye: str | None = None) -> None:
         """Have the tab create a group, with one of the English icons, and start
-        a call in it: when it next asks, even if it's still to be opened."""
+        a call in it: when it next asks, even if it's still to be opened.
+        With `bye` it leaves the call it's in for it, posting that in its chat."""
         icon = group_icon.pick(self.saved().get("icon"))
         if icon is not None:
             self.save("icon", icon[0])
         self.group = (self.clock(), {
-            "id": next(self.ids), "kind": "group", "text": GROUP_NAME, "pcm": None,
+            "id": next(self.ids), "kind": "group", "text": GROUP_NAME, "pcm": None, "bye": bye,
             "icon": base64.b64encode(icon[1]).decode() if icon else None})
 
     def take_group(self) -> bytes | None:

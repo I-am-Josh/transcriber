@@ -693,6 +693,19 @@ def test_claudebot_joins_the_call_for_an_audience_without_meeting_notes(monkeypa
     assert dictation.dev_server.stops == 0  # the dev server stays up for the bot tab
 
 
+def test_a_new_call_gets_a_claude_that_knows_nothing_of_the_last(monkeypatch):
+    dictation = dashboard_dictation(monkeypatch)
+    dictation.call_moved()  # taken out meanwhile: nothing to do
+    dictation.set_call_bot("Users")
+    dictation.voice.group = None
+    dictation.room_note("Sarah joined the call.")
+    old = dictation.call_bot
+    dictation.call_moved()
+    new = dictation.call_bot
+    assert old.stopped and new is not old and new.started and new.audience == "Users"
+    assert new.room == [] and dictation.voice.group is None  # nor another group
+
+
 def test_what_the_call_claudebot_says_reaches_running_meeting_notes(monkeypatch):
     dictation = dashboard_dictation(monkeypatch)
     dictation.call_bot_said(dictate.Line(CALL_BOT, 1.0, 1.0, "Hi!"))  # no meeting: nothing to do

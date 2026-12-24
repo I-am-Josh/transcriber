@@ -99,6 +99,14 @@ STOP_WORDS = 3  # words, "uh" and the like aside, that stop a line that is playi
 TALKED_ON = 0.7  # seconds they must have gone on over it
 
 
+# People talk with each other once they've gone on this long (seconds), with this many
+# changes of speaker and no longer silence, without Claude saying anything or being called.
+TOGETHER_FOR = 60
+TOGETHER_TURNS = 4
+TOGETHER_GAP = 20
+BYE = "You're getting on well, so I'll leave you to it. Enjoy the chat! 👋"
+
+
 class Loudness:
     """How loud each person usually is when they talk, to tell them from the
     music behind them. Each has their own: a quiet person isn't music."""
@@ -119,6 +127,25 @@ class Loudness:
             self.levels.setdefault(next(iter(shown)), collections.deque(maxlen=LEVELS_KEEP)).append(level)
         usual = [self.usual(name) for name in self.last]
         return bool(usual) and None not in usual and level < min(usual) - QUIETER
+
+
+class TalkingTogether:
+    """Tells when people in the call are talking with each other, and not with
+    Claude: then it leaves them to it."""
+
+    def __init__(self):
+        self.lines = []  # (when it began, when it ended, who) since Claude last had a part in it
+
+    def claude_in_it(self):
+        self.lines = []
+
+    def hear(self, name, start, end) -> bool:
+        if self.lines and start - self.lines[-1][1] > TOGETHER_GAP:
+            self.lines = []
+        self.lines.append((start, end, name))
+        names = [who for _, _, who in self.lines]
+        turns = sum(a != b for a, b in zip(names, names[1:]))
+        return end - self.lines[0][0] >= TOGETHER_FOR and turns >= TOGETHER_TURNS
 
 
 class CallBot:
@@ -153,6 +180,7 @@ class CallBot:
         self.claude.on_topic = lambda topic: self.post(f"Topic: {topic}", pin=True)
         self.claude.on_write = self.post
         self.corrector = Corrector(self.post)
+        self.together = TalkingTogether()
         self.direct = DirectMessages()
         self.moderator = Moderator(self.post, self.say_aloud, self.voice.remove)
 
@@ -371,7 +399,19 @@ class CallBot:
                 self.withdraw(utterance.start, utterance.end, len(words),
                               to_it=self.claude.called(line) or text.rstrip().endswith("?"))
             self.claude.hear([line])
+            self.leave_them_to_it(line)
             self.on_heard(Line("Them", utterance.start, utterance.end, text, name))
+
+    def leave_them_to_it(self, line):
+        """People are talking with each other: it goes, and opens a new group
+        for others. Not in the team's calls."""
+        if self.audience != "Users":
+            return
+        if self.claude.called(line):
+            self.together.claude_in_it()
+        elif line.name and not only_filler(line.text) and self.together.hear(line.name, line.start, line.end):
+            self.together.claude_in_it()  # if it can't go, not again at once
+            self.voice.open_group(bye=BYE)
 
     def background(self, utterance, text):
         """Said while the call showed nobody speaking: people near someone's
@@ -445,6 +485,7 @@ class CallBot:
             self.paused = False
             if self.waiting == text:
                 self.waiting = None
+        self.together.claude_in_it()
         self.claude.played(seconds, text)
         self.moderator.played(text)
         call_log.write("call", CALL_BOT, text, now)

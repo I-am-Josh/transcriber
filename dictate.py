@@ -1184,6 +1184,7 @@ class Dictation:
         self.voice.on_direct = self.direct_message
         self.voice.on_needs_click = lambda: self.ui(
             self.overlay.notice, "Click once in Claude's tab, so it can talk", 10)
+        self.voice.on_moved = self.call_moved
         self.voice.on_played = self.call_played
         self.voice.on_give_way = self.call_gave_way
         self.voice.on_call = self.call_audio
@@ -1646,12 +1647,7 @@ class Dictation:
             self.voice.set_audience(audience)  # the notes ClaudeBot follows it too
             self.voice.start()
             self.voice.load()
-            bot = CallBot(audience, self.voice, wake=lambda: self.events.put("meeting"),
-                          on_said=self.call_bot_said, on_heard=self.call_bot_heard)
-            for at, text in list(self.room_heard):  # who's in the call, and their interests
-                bot.hear_room(text, at)
-            self.call_bot = bot
-            bot.start()
+            self.start_call_bot(audience)
             if audience == "Users":  # the team has its own group
                 self.voice.open_group()
             self.events.put("meeting_start")  # the worker loads the model if it must
@@ -1661,6 +1657,25 @@ class Dictation:
                 self.dev_server.ensure(lambda text: self.ui(self.dev_status, text))
         if self.tasks_window is not None:
             self.tasks_window.set_call(audience)
+
+    def start_call_bot(self, audience):
+        bot = CallBot(audience, self.voice, wake=lambda: self.events.put("meeting"),
+                      on_said=self.call_bot_said, on_heard=self.call_bot_heard)
+        for at, text in list(self.room_heard):  # who's in the call, and their interests
+            bot.hear_room(text, at)
+        self.call_bot = bot
+        bot.start()
+
+    # The voice server's threads: the tab left the call for a new group's
+    def call_moved(self):
+        self.room_heard.clear()  # the tab tells who is in the new one
+        self.ui(self.fresh_call_bot)
+
+    # Main thread: whoever comes to the new call mustn't hear of the last one
+    def fresh_call_bot(self):
+        if self.call_bot is not None:
+            self.call_bot.stop()
+            self.start_call_bot(self.call_bot.audience)
 
     # The voice server's threads: the tab started playing one of its lines
     def call_played(self, text, seconds=0.0):

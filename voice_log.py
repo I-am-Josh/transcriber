@@ -60,7 +60,7 @@ def entry(event: dict) -> tuple[str, str] | None:
             return "dim", f"Filler sound: {text[len('[bot] filler: '):]}"
         if "giving the line up" in text:
             return "dim", "Stopped, someone talked over it"
-        if text.startswith(("[bot] message not sent", "[bot] removed ", "[bot] not removed", "[bot] not pinned", "[bot] opened a group",
+        if text.startswith(("[bot] message not sent", "[bot] removed ", "[bot] not removed", "[bot] not pinned", "[bot] opened a group", "[bot] left the call",
                             "[bot] group not opened", "[bot] no sound yet")):
             return "dim", text[len("[bot] "):].capitalize()
         found = re.match(r"\[bot\] line \d+ (too late|replaced)", text)

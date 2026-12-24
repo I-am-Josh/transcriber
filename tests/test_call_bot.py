@@ -1,5 +1,6 @@
 import numpy as np
 
+import call_bot
 from call_bot import CALL_GAP, CallBot, speaking_names
 from meeting_claude import NAME
 from meeting import CALL, CALL_BOT, Line
@@ -49,7 +50,10 @@ class FakeClaude:
 class FakeVoice:
     def __init__(self):
         self.said, self.forgotten, self.withdrawals, self.hums = [], 0, 0, 0
-        self.posted, self.pinned = [], []
+        self.posted, self.pinned, self.byes = [], [], []
+
+    def open_group(self, bye=None):
+        self.byes.append(bye)
 
     def hum(self):
         self.hums += 1
@@ -522,3 +526,33 @@ def test_people_far_off_are_left_out():
             now += 0.256
             bot.feed(piece(-75), now)
         assert bot.has_work() is heard
+
+
+def chat_between(bot, who, start=0.0, text="I went there last summer.", every=8.0):
+    for i, name in enumerate(who):
+        at = start + i * every
+        bot.hear_room(f"{name} is speaking right now.", at - 0.5)
+        bot.write_down(Line(CALL, at, at + every - 2, ""), text)
+
+
+def test_it_leaves_people_who_talk_with_each_other_and_opens_a_new_group():
+    bot, voice, _ = make()
+    chat_between(bot, ["Ann", "Ben"] * 3)
+    assert voice.byes == []  # not for a minute yet
+    chat_between(bot, ["Ann", "Ben", "Ann"], 48.0)
+    assert voice.byes == [call_bot.BYE]  # and not asked again at once
+
+
+def test_it_stays_with_people_who_talk_with_it_or_not_with_each_other():
+    bot, voice, _ = make()
+    chat_between(bot, ["Ann"] * 12)  # one person going on
+    chat_between(bot, ["Ann", "Ben"] * 2, 200.0)
+    chat_between(bot, ["Ann"], 232.0, "What do you think, ClaudeBot?")
+    chat_between(bot, ["Ben", "Ann"] * 2, 240.0)
+    bot.played("Some would say so.", 2.0)  # it had a part in it
+    chat_between(bot, ["Ben", "Ann"] * 2, 280.0)
+    chat_between(bot, ["Ben", "Ann"] * 2, 400.0)  # after a silence
+    assert voice.byes == []
+    team, voice, _ = make("Team")
+    chat_between(team, ["Josh", "Eapen"] * 8)
+    assert voice.byes == []
