@@ -57,8 +57,8 @@ class FakeVoice:
         self.audience = "Team"
         self.group = None
 
-    def open_group(self):
-        self.group = "asked"
+    def open_group(self, after_load=False):
+        self.group = "after load" if after_load else "asked"
 
     def start(self):
         return True
@@ -682,7 +682,7 @@ def test_claudebot_joins_the_call_for_an_audience_without_meeting_notes(monkeypa
     dictation.room_note("Sarah joined the call.")
     assert len(bot.fed) == 1 and bot.room == ["Sarah joined the call."]
 
-    assert dictation.voice.group == "asked"  # a group of its own, for users
+    assert dictation.voice.group == "after load"  # a group of its own, for users
 
     dictation.set_call_bot("Team")  # the other button: a fresh ClaudeBot for the team
     assert dictation.voice.group is None  # the team has one

@@ -1648,10 +1648,11 @@ class Dictation:
             self.voice.start()
             self.voice.load()
             self.start_call_bot(audience)
-            if audience == "Users":  # the team has its own group
-                self.voice.open_group()
             self.events.put("meeting_start")  # the worker loads the model if it must
-            if self.dev_server.is_listening():
+            running = self.dev_server.is_listening()
+            if audience == "Users":  # the team has its own group
+                self.voice.open_group(after_load=not running)
+            if running:
                 open_tab()
             else:  # dev_status opens the tab once it's up
                 self.dev_server.ensure(lambda text: self.ui(self.dev_status, text))

@@ -460,3 +460,14 @@ def test_a_group_waits_for_the_tab_and_is_handed_over_once(tmp_path, clock, monk
     voice.open_group()
     clock.advance(mv.GROUP_WAIT + 1)
     assert voice.next_speech(0.1) is None  # a tab opened much later doesn't either
+
+
+def test_a_group_waits_for_the_page_when_the_dev_server_is_starting(served, monkeypatch):
+    # 2026-12-24 18:48: it was opened, then the page reloaded and dropped its call.
+    monkeypatch.setattr(mv.group_icon, "pick", lambda last: None)
+    served.open_group(after_load=True)
+    assert served.next_speech(0.1) is None
+    urllib.request.urlopen(urllib.request.Request(
+        "http://127.0.0.1:8793/log", data="[bot] ready — speaking for Claude".encode(), method="POST",
+        headers={"Origin": "http://localhost:3012"}))
+    assert json.loads(served.next_speech(5))["kind"] == "group"
