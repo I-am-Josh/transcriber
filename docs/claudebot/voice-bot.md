@@ -266,3 +266,6 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   chat's last 20 messages to `/direct` and gets the reply as the answer. Only
   messages from after the tab opened; text only. Kept simple on purpose (Josh:
   adjust by the problems we see).
+- 2026-12-24, later still: it reads voice messages by their transcript, private
+  and in the group's chat, marked "(voice message)". One without a transcript
+  gets no reply. In moderation it counts as speech: a warning always comes first.

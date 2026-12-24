@@ -71,6 +71,12 @@ def test_a_threat_in_the_chat_needs_no_warning(group):
     assert group.removed == [("Sam", "why", "m1", False)]
 
 
+def test_a_voice_message_may_be_misheard_so_it_gets_a_warning_first(group):
+    group.moderator.hear_chat("Sam", "(voice message) …", "m1")
+    group.decide("remove", "conduct")
+    assert group.removed == [] and group.posted == [chat_warning("Sam")]
+
+
 def test_aloud_nobody_is_removed_before_a_warning_they_heard(group):
     for _ in range(2):  # the first warning was talked over, never played
         group.moderator.hear_voice("Sam", "…")
