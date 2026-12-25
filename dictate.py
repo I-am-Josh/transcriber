@@ -37,7 +37,7 @@ import bg_jobs
 import call_events
 import call_log
 import convose_app
-from claude_tasks import FOLDER, Tasks, only_a_server, resume_command
+from claude_tasks import FOLDER, Tasks, resume_command
 from dev_server import STARTING as DEV_STARTING, DevServer, TAB_RECONNECTS, open_tab
 from call_bot import LINE_SPEECH, CallBot
 from meeting_claude import ROOM_KEEP, MeetingClaude, fix_name
@@ -45,7 +45,6 @@ from meeting_task import TaskRunner
 from meeting_voice import VOICES, LineSpeech, Voice
 from voice_log import VoiceLog
 from meeting_window import MeetingWindow
-import task_terminal
 from tasks_window import BAR_SPACE, TITLE as TASKS_TITLE, TasksWindow
 from speech import (
     DICTATION_ABOVE_NOISE, MIN_SECONDS, SAMPLE_RATE, Segmenter, loudest_run, speech_level, speech_start,
@@ -1437,7 +1436,8 @@ class Dictation:
                 self.ui(self.overlay.hide)
                 continue
             if self.to_claude:
-                self.ui(self.send_to_claude, text)
+                self.ui(self.overlay.notice, "Sending to Claude…", 60)  # till it's there
+                threading.Thread(target=self.send_to_claude, args=(text,), daemon=True).start()
                 print(f"[{time.time() - start:.2f}s] (to Claude) {text}", flush=True)
                 continue
             # Unless we know it's going into a text field, paste anyway (in case
@@ -1606,8 +1606,7 @@ class Dictation:
 
     # Main thread
     def start_tasks(self):
-        self.tasks = Tasks(lambda: self.ui(self.tasks_window.refresh), on_running=lambda *started: threading.Thread(
-            target=self.watch_task, args=started, daemon=True).start())
+        self.tasks = Tasks(lambda: self.ui(self.tasks_window.refresh))
         self.tasks_window = TasksWindow(self.tasks.items, self.task_checked, self.open_task,
                                         bg_jobs.everything, bg_jobs.stop, self.tasks.undo,
                                         self.tasks.cancel,
@@ -1623,12 +1622,17 @@ class Dictation:
         if self.tasks_window is not None:
             self.tasks_window.show()
 
-    # Main thread
-    def send_to_claude(self, text):
-        if self.tasks.start(text) is None:
-            self.overlay.notice("Claude Code isn't installed, so it can't do tasks", 4)
-        else:
-            self.overlay.notice("Sent to Claude", 2)
+    # Its own thread: Convose Terminal may have to open first
+    def send_to_claude(self, said, board=None):
+        if convose_app.ask_claude(said):
+            print("[claude] opened in Convose Terminal", flush=True)
+            self.ui(lambda: self.recording or self.overlay.notice("Sent to Claude", 2))
+            return
+        print("[claude] couldn't open a chat in Convose Terminal; left on the clipboard", flush=True)
+        board = board or AppKit.NSPasteboard.generalPasteboard()
+        board.clearContents()
+        board.setString_forType_(said, AppKit.NSPasteboardTypeString)
+        self.ui(self.overlay.notice, "Couldn't open a Claude chat — copied to clipboard", 6)
 
     # Main thread
     def task_checked(self, task_id):
@@ -1639,14 +1643,6 @@ class Dictation:
         """Resume the task's conversation, to reply or fix something."""
         command = resume_command(task, self.tasks.claude)
         threading.Thread(target=self.show_claude, args=(task, command, command), daemon=True).start()
-
-    # Its own thread
-    def watch_task(self, task, log, pid):
-        """Show a task that has just started at work."""
-        if only_a_server(task["said"]):
-            return  # it's listed under Running
-        self.show_claude(task, *(task_terminal.command(log, pid, self.tasks.claude, task["cwd"], carry_on)
-                                 for carry_on in (True, False)))
 
     # Its own thread
     def show_claude(self, task, in_convose, in_terminal):

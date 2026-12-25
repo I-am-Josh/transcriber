@@ -781,10 +781,6 @@ def test_fn_released_alone_is_typed(monkeypatch):
     assert not dictation.to_claude and dictation.events.get_nowait() == "stop"
 
 
-def test_applescript_string_escapes_quotes_and_backslashes():
-    assert dictate.applescript_string('cd "a\\b"') == '"cd \\"a\\\\b\\""'
-
-
 class FakeEvent:
     def __init__(self, key, flags):
         self._key, self._flags = key, flags
@@ -960,40 +956,24 @@ def test_the_call_is_written_down_while_josh_dictates():
     assert dictate.Dictation.keep_up(app, "model", "key") == ("model", "key") and steps == ["model"]
 
 
-def test_a_terminal_window_is_thin_as_tall_as_the_screen_and_stays_on_it():
-    # The screen: below a 37 pt menu bar, above a 60 pt Dock, 1710 x 1107 in all.
-    script = dictate.terminal_script('say "hi"', ((0, 60), (1710, 1010)), 1107)
-    assert 'do script "say \\"hi\\""' in script
-    assert "set bounds of front window to {x, 37, x + 600, 1047}" in script
-    assert "if x > 1110 then set x to 1110" in script and "if x < 0 then set x to 0" in script
-
-
-def watching(monkeypatch, in_convose):
-    """What a started task opens: (in Convose, in Terminal)."""
-    convose, terminal = [], []
-    monkeypatch.setattr(dictate.convose_app, "open_agent_chat",
-                        lambda title, cwd, command: convose.append((title, cwd, command)) or in_convose)
-    monkeypatch.setattr(dictate, "open_terminal", terminal.append)
-    dictation = dictate.Dictation(overlay=None, menu=FakeMenu())
+def test_what_is_said_with_control_goes_to_claude_in_convose_terminal(monkeypatch):
+    asked = []
+    monkeypatch.setattr(dictate.convose_app, "ask_claude", lambda said: asked.append(said) or True)
+    dictation = dictate.Dictation(overlay=NoticeOverlay(), menu=FakeMenu())
     dictation.ui = lambda method, *args: method(*args)
-    dictation.tasks = SimpleNamespace(claude="claude")
-    return dictation, convose, terminal
+    dictation.send_to_claude("Start the dev server.")
+    assert asked == ["Start the dev server."] and dictation.overlay.notices[-1] == "Sent to Claude"
+    dictation.recording = True  # the box shows the next thing being said
+    dictation.overlay.notices.clear()
+    dictation.send_to_claude("Fix the badge.")
+    assert "Sent to Claude" not in dictation.overlay.notices
 
 
-def test_a_task_shows_in_convose_when_it_can(monkeypatch):
-    dictation, convose, terminal = watching(monkeypatch, True)
-    dictation.watch_task({"said": "fix the badge", "cwd": "/x"}, "/log", 7)
-    (title, cwd, command), = convose
-    assert title == "fix the badge" and cwd == "/x" and command.endswith("carry-on") and not terminal
-
-
-def test_a_task_shows_in_terminal_when_convose_cant(monkeypatch):
-    dictation, _, terminal = watching(monkeypatch, False)
-    dictation.watch_task({"said": "fix the badge", "cwd": "/x"}, "/log", 7)
-    assert len(terminal) == 1 and "carry-on" not in terminal[0]
-
-
-def test_just_a_dev_server_opens_nothing(monkeypatch):
-    dictation, convose, terminal = watching(monkeypatch, True)
-    dictation.watch_task({"said": "Start the dev server for Convose Web next.", "cwd": "/x"}, "/log", 7)
-    assert not convose and not terminal
+def test_what_claude_couldnt_get_is_kept_on_the_clipboard(monkeypatch):
+    board = private_board()
+    monkeypatch.setattr(dictate.convose_app, "ask_claude", lambda said: False)
+    dictation = dictate.Dictation(overlay=NoticeOverlay(), menu=FakeMenu())
+    dictation.ui = lambda method, *args: method(*args)
+    dictation.send_to_claude("Fix the badge.", board=board)
+    assert read_text(board) == "Fix the badge."
+    assert "copied to clipboard" in dictation.overlay.notices[-1]

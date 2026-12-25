@@ -1,18 +1,63 @@
 """Opens Claude chats in Convose Terminal (~/Desktop/convose-terminal), starting
-it if it isn't open.
+it if it isn't open: what's said while holding Fn and Control goes to one.
 
 The app listens on a socket that only this Mac user can reach: one JSON line
 in, one back.
 """
 import json
+import os
+import re
+import shlex
 import socket
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
+DESKTOP = Path.home() / "Desktop"
 SOCKET = Path.home() / "Library/Application Support/Convose Terminal/tasks.sock"
 START_WAIT = 15  # seconds for the app to start listening
 TIMEOUT = 15  # seconds for its answer; a page that is still loading comes first
+
+# How Josh names his projects, as the transcription hears them. In this order: a
+# name is taken out once found, so "convose web next" isn't also "convose web".
+PROJECTS = [
+    (r"(convo\W?s\w* )?web ?ne\w+", "convose-web-next"),
+    (r"old (convose )?web( ?app)?", "convose-web"),
+    (r"(convo\W?s\w* )?web ?app|convo\W?s\w* web", "convose-web-next"),
+    (r"(convo\W?s\w* )?mobile( app| latest)", "convose-mobile-latest"),
+    (r"convo\W?s\w* native", "convose-native"),
+    (r"(convo\W?s\w* )?animations", "convose-animations"),
+    (r"meta ads", "meta-ads"),
+    (r"transcriber", "transcriber"),
+]
+
+
+def folder_for(said: str, desktop: Path = DESKTOP) -> Path:
+    """The project a request names, to start in; the Desktop if that's none,
+    or more than one. Claude can still work anywhere."""
+    text, found = said.lower(), set()
+    for name, folder in PROJECTS:
+        text, times = re.subn(rf"\b({name})\b", "|", text)
+        if times:
+            found.add(desktop / folder)
+    if len(found) == 1 and (folder := found.pop()).is_dir():
+        return folder
+    return desktop
+
+
+def ask_claude(said: str, **app) -> bool:
+    """Start Claude on what Josh said, word for word, in a chat of its own.
+    False if it couldn't be. The command is typed into a shell, which cuts a
+    line off at 1024 bytes, so the words go through a file only he can read
+    (macOS clears it away in time)."""
+    try:
+        handle, path = tempfile.mkstemp(prefix="to-claude-", suffix=".txt")
+        with os.fdopen(handle, "w", encoding="utf-8") as file:
+            file.write(said)
+    except OSError:
+        return False
+    return open_agent_chat(said[:60], str(folder_for(said)), f'claude -- "$(<{shlex.quote(path)})"', **app)
 
 
 def start_app() -> None:
