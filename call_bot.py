@@ -1,5 +1,5 @@
-"""ClaudeBot in the Convose call, on its own: added from the Claude tasks
-window's bar, with or without meeting notes.
+"""ClaudeBot in the Convose call, on its own: added from the bar in
+Transcriber's window, with or without meeting notes.
 
 The bot tab in the call sends what it hears (meeting_voice's /hear); this cuts
 it into lines, the dictation worker transcribes them (has_work /

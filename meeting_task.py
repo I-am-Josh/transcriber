@@ -13,6 +13,7 @@ during the checkpoint commit). HOOK_TIMEOUT is generous to make the latter rare.
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -20,7 +21,6 @@ import threading
 import traceback
 from pathlib import Path
 
-from claude_tasks import login_env, run_process
 from meeting_claude import FOLDER, MODEL, find_claude
 
 TIMEOUT = 900  # seconds
@@ -88,11 +88,42 @@ yourself; just say which is needed.
 read transcriber/docs/claudebot/voice-bot.md (the voice bot's core brief) and follow it; \
 if the change alters a decision there, update that file in the same commit.
 
-Your final reply is written in Josh's notes and his Claude tasks window, never \
-spoken: one or two short plain sentences, no markdown. Say which commit(s) you made (short hash), in which repo, \
+Your final reply is written in Josh's notes, never spoken: one or two short plain \
+sentences, no markdown. Say which commit(s) you made (short hash), in which repo, \
 and where to look to see the change (for transcriber: that Josh needs to quit and \
 reopen the app to get it, or rebuild it if you changed one of the files above); or, if you held off, why, and what you would have done.
 """
+
+
+def login_env() -> dict:
+    """The environment with the PATH Josh's terminal has. Opened from Finder,
+    Transcriber gets macOS's bare one, without uv, node and npm for the tests."""
+    env = dict(os.environ)
+    try:
+        path = subprocess.run(["/bin/zsh", "-ilc", 'printf %s "$PATH"'], capture_output=True,
+                              text=True, timeout=10, stdin=subprocess.DEVNULL).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        path = ""
+    if path:
+        env["PATH"] = path
+    return env
+
+
+def run_process(args, input, timeout, **kwargs):
+    """subprocess.run, but in its own process group, so that running out of
+    time also stops whatever it started."""
+    process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               start_new_session=True, **kwargs)
+    try:
+        out, err = process.communicate(input, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass
+        process.communicate()
+        raise
+    return subprocess.CompletedProcess(args, process.returncode, out, err)
 
 
 def task_command(claude: str, settings_path: Path) -> list[str]:
@@ -133,13 +164,8 @@ class TaskRunner:
     _all_lock = threading.Lock()
     _running: threading.Thread | None = None  # the newest task of any runner
 
-    def __init__(self, say, run=run_process, claude=None, late_say=None, board=None):
-        """`board` is the Claude tasks list (claude_tasks.Tasks): each task is
-        listed there while it works and with its report after, and its Cancel
-        button stops it."""
+    def __init__(self, say, run=run_process, claude=None, late_say=None):
         self._say = say
-        self.board = board
-        self.outcome = {"session_id": None, "failed": False}  # of the task being run
         self._late_say = late_say
         self.run = run
         self.claude = claude or find_claude()
@@ -194,21 +220,13 @@ class TaskRunner:
 
     # Its own thread
     def _work(self, request: str, transcript: str, settings: Path):
-        task_id = self._list(request)
-        self.outcome = {"session_id": None, "failed": False}
         try:
-            summary = self._run(request, transcript, settings, task_id)
+            summary = self._run(request, transcript, settings)
         except Exception as error:
             print(f"[task] failed: {error!r}", flush=True)
             summary = "Something went wrong running that task; the details are in the log."
-            self.outcome["failed"] = True
         finally:
             settings.unlink(missing_ok=True)
-        if task_id is not None:
-            if self.board.was_cancelled(task_id):
-                print(f"[task] cancelled from the Claude tasks window: {request}", flush=True)
-                return  # Josh stopped it himself: nothing to report
-            self.board.finish(task_id, summary, self.outcome["session_id"], self.outcome["failed"])
         if not self.stopped.is_set():
             self.say(summary)
         elif self._late_say is not None:
@@ -218,48 +236,27 @@ class TaskRunner:
                 print("[task] late say failed:", flush=True)
                 traceback.print_exc(file=sys.stdout)
 
-    def _list(self, request: str) -> str | None:
-        """Put the task on the Claude tasks list; its id there, or None."""
-        if self.board is None:
-            return None
-        try:
-            return self.board.add(request, by="ClaudeBot")
-        except Exception:
-            print("[task] couldn't list it in the Claude tasks window:", flush=True)
-            traceback.print_exc(file=sys.stdout)
-            return None
-
-    def _run(self, request: str, transcript: str, settings: Path, task_id: str | None = None) -> str:
+    def _run(self, request: str, transcript: str, settings: Path) -> str:
         print(f"[task] starting: {request}", flush=True)
-        # Opened from Finder the app has macOS's bare PATH, without uv or npm for the tests.
-        kwargs = {"env": login_env()}
-        if task_id is not None:
-            kwargs["on_start"] = lambda process: self.board.attach(task_id, process)
         try:
             done = self.run(
                 task_command(self.claude, settings),
                 input=task_prompt(request, transcript),
-                capture_output=True,
                 text=True,
                 timeout=TIMEOUT,
                 cwd=FOLDER,
-                **kwargs,
+                env=login_env(),
             )
             answer = json.loads(done.stdout)
         except subprocess.TimeoutExpired:
             print(f"[task] no answer within {TIMEOUT}s", flush=True)
-            self.outcome["failed"] = True
             return ("That task ran past 15 minutes, so I stopped it. "
                     "Check git log for anything it committed.")
         except (OSError, ValueError) as error:
             print(f"[task] couldn't run: {error!r}", flush=True)
-            self.outcome["failed"] = True
             return "I couldn't run that task; the details are in the log."
-        if isinstance(answer, dict):
-            self.outcome["session_id"] = answer.get("session_id")
         result = (answer.get("result") or "").strip() if isinstance(answer, dict) else ""
         print(f"[task] done: {result}", flush=True)
         if isinstance(answer, dict) and answer.get("is_error"):
-            self.outcome["failed"] = True
             return "I couldn't finish that task; the details are in the log."
         return result or "I finished that task but didn't say what I did; check git log."

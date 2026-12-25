@@ -207,7 +207,7 @@ meeting notes. Its code is in ~/Desktop/transcriber: the meeting notes, both \
 ClaudeBots' prompts (meeting_claude.py, and meeting_task.py for tasks), the call \
 ClaudeBot's Kokoro voice (meeting_voice.py) and starting convose-web-next's dev server \
 (dev_server.py). Josh can switch that voice between Puck and Heart at any time with \
-the Voice menu in the Claude tasks window. A change to transcriber's Python code takes effect \
+the Voice menu in Transcriber's window. A change to transcriber's Python code takes effect \
 once Josh quits and reopens the app, with no rebuild; only a change to build_app.sh, \
 launcher.c or SystemAudioTap.swift needs ./build_app.sh. \
 The voice bot's core brief, Josh's goals for how you talk in calls and fix \

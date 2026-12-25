@@ -27,7 +27,7 @@ SMALL = 3  # words: a line this short ("Yeah, okay.") needs no reply
 
 _lock = threading.Lock()
 _path: Path | None = None  # the call being recorded
-listener = None  # called with each event too, from any thread (the dashboard's voice log)
+listener = None  # called with each event too, from any thread (the window's voice log)
 
 
 def _version() -> str:

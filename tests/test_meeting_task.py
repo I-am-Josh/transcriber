@@ -1,6 +1,7 @@
 import json
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -267,58 +268,18 @@ def test_prompt_says_python_changes_need_only_a_reopen_and_it_never_runs_a_rebui
     assert "build_app" not in mt.ALLOWED
 
 
-def board(tmp_path):
-    import claude_tasks as ct
-    return ct.Tasks(lambda: None, path=tmp_path / "tasks.json", run=lambda *a, **k: None, claude="claude")
+def test_login_env_has_the_terminal_path():
+    assert "/usr/bin" in mt.login_env()["PATH"]
 
 
-def test_a_task_is_listed_while_it_works_and_with_its_report_after(tmp_path, slow_run):
-    tasks, said = board(tmp_path), []
-    r = mt.TaskRunner(said.append, run=slow_run, claude="claude", board=tasks)
-    r.start("make the badge blue", "")
-    for _ in range(100):
-        if tasks.items():
-            break
-        threading.Event().wait(0.01)
-    [row] = tasks.items()
-    assert (row["said"], row["by"], row["state"]) == ("make the badge blue", "ClaudeBot", "running")
-    slow_run.release.set()
-    r.join(5)
-    [row] = tasks.items()
-    assert (row["state"], row["summary"], row["session_id"]) == ("done", "Done.", "t1")
-    assert said == ["Done."]
+def test_run_process_gives_the_answer():
+    done = mt.run_process(["sh", "-c", "cat"], input="hi", timeout=5, text=True)
+    assert done.stdout == "hi" and done.returncode == 0
 
 
-def test_its_process_is_handed_to_the_list_so_cancel_can_stop_it(tmp_path, monkeypatch):
-    import claude_tasks as ct
-    killed = []
-    monkeypatch.setattr(ct, "kill", killed.append)  # never signal a real process group
-    tasks, said, started = board(tmp_path), [], threading.Event()
-
-    class Process:
-        pass
-
-    def run(args, input, on_start=None, **kwargs):
-        on_start(Process())
-        started.set()
-        threading.Event().wait(0.2)
-        return subprocess.CompletedProcess(args, 0, "", "")  # killed: no answer
-
-    r = mt.TaskRunner(said.append, run=run, claude="claude", board=tasks)
-    r.start("rename it", "")
-    assert started.wait(5)
-    [row] = tasks.items()
-    assert tasks.processes[row["id"]] is not None
-    tasks.cancel(row["id"])
-    assert len(killed) == 1
-    r.join(5)
-    assert tasks.items() == [] and said == []  # cancelled: off the list, nothing said
-
-
-def test_a_failed_task_is_marked_failed_on_the_list(tmp_path, timeout_run):
-    tasks, said = board(tmp_path), []
-    r = mt.TaskRunner(said.append, run=timeout_run, claude="claude", board=tasks)
-    r.start("rename it", "")
-    r.join(5)
-    [row] = tasks.items()
-    assert row["state"] == "failed" and "15 minutes" in row["summary"]
+def test_running_out_of_time_stops_what_the_task_started_too(tmp_path):
+    late = tmp_path / "late"
+    with pytest.raises(subprocess.TimeoutExpired):
+        mt.run_process(["sh", "-c", f"(sleep 1.5; touch '{late}') & wait"], input="", timeout=0.5, text=True)
+    time.sleep(1.5)
+    assert not late.exists()

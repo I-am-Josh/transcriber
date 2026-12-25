@@ -1,4 +1,4 @@
-"""The dashboard's Claude voice log: what the call ClaudeBot hears, as it hears it.
+"""The window's Claude voice log: what the call ClaudeBot hears, as it hears it.
 
 Fed by call_events, so it shows what really went to Claude, not the meeting
 notes: Josh's words here come through the Convose call, transcribed apart from
