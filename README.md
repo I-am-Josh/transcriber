@@ -19,62 +19,30 @@ will also open emoji, Apple Dictation or switch input source when you press fn.
 
 Run only one of them at a time, or everything is typed twice.
 
-## Claude tasks
+## Ask Claude
 
 Hold **fn**, say a job ("in the transcriber, make the box a bit bigger"), and
 press **Control** at any moment while fn is down (before, during, or as you let
-go; letting go of Control first is fine): instead of being typed, it goes to
-Claude and the box says *Sent to Claude*. Claude Code (`claude`) must be
-installed and signed in.
+go; letting go of Control first is fine): instead of being typed, it starts
+Claude in a new chat in Convose Terminal (`~/Desktop/convose-terminal`),
+opening the app if needed, and the box says *Sent to Claude*. Claude gets your
+words as you said them, with your usual Claude settings, in the project you name
+(your Desktop folder if you name none, or several). From there it's a chat like
+any other: Transcriber has no part in it.
 
-Each task runs in the background, in the project you name (your Desktop folder
-if you name none, or several), with **full
-access** (it can run anything, edit any file and push), on your Claude plan.
-Several can run at once. It never stops to ask: where something is unclear it
-picks, and says what it chose. In a git repo it commits its work on the
-checked-out branch and only pushes when asked.
-
-Each task also opens somewhere you can watch it work: a Claude chat in
-Convose Terminal (`~/Desktop/convose-terminal`), in the task's folder, opening
-the app if needed; if it can't (its page is full, say), a thin Terminal window
-as tall as the screen. Closing it doesn't stop the task; **Cancel** in the
-Claude tasks window does. When the task is over its conversation carries on
-there: at once in Convose Terminal, when you press Return in Terminal. Asking only to
-start or stop a dev server opens nothing.
-
-Anything a task leaves running, like a dev server, is listed at the top of the
-window under **Running**, with **Stop**, which ends it and everything it started.
-Tasks start these through `bg_jobs.py`, which keeps them going after the task
-ends and writes their output to `~/Library/Logs/Transcriber-jobs/`. A server
-started some other way (from a terminal, say) is listed there too, with its
-Stop, when it listens on a port from a folder in ~/Desktop; Stop ends its
-process group (only the listening processes if that group is a shell's).
-
-The **Claude tasks** window opens with the app, when you click its Dock icon,
-and from the menu bar icon. Newest first, one row per task, all the same height:
-where it worked (folder, and branch for a repo), the first line of what it did,
-the time, and solid **Open** and **Done** buttons on the right. The arrow on the
-left opens the rest under that row: all of what it did, what it chose (yellow)
-and what you said. **Done** moves a row down to *Checked*. A task that leaves nothing to check
-(it only started a dev server, or changed nothing) isn't listed once it finishes;
-what it started shows under *Running*. While a task is still working, its red **Cancel** button stops it
-and takes it off the list. **Undo**
-continues the task's own conversation, asking Claude to undo everything it did:
-it reverts its commits with new revert commits (history isn't rewritten), puts
-back other changes and stops what it started; the row then shows ↩ Undone and
-what it reverted. **Open** opens that conversation again, in Convose or Terminal, to reply or fix
-something. The rows (not the
-conversations) are kept in
-`~/Library/Application Support/Transcriber/claude-tasks.json`. A task still
-running when you quit shows as stopped next time; it doesn't go on.
+If no chat can be opened (Convose Terminal isn't installed, or its page is
+full), your words are copied to the clipboard and the box says so.
 
 ## Meeting notes
 
-Click the menu bar icon → **Start meeting notes** to write down both sides of a
+Transcriber's window opens with the app, over the whole screen, and comes back
+from the Dock icon or the menu bar icon → **Open Transcriber**. It's the page for
+your meeting notes; nothing is recorded until you press **Start meeting notes**
+(at the bottom, or in the menu bar icon). They write down both sides of a
 call: **Me** from the microphone, **Them** from whatever the Mac plays (Zoom,
-Meet, Teams, a browser tab…). A window shows each line a second or two after the
+Meet, Teams, a browser tab…). Each line shows a second or two after the
 speaker pauses, like `[14:32] Them: …`, with the newest at the bottom. Select
-text and copy it with Cmd+C at any time; scroll up and the window stays put
+text and copy it with Cmd+C at any time; scroll up and the page stays put
 while new lines arrive. The icon turns into a waveform while a meeting runs;
 **Show meeting notes** brings the window back.
 
@@ -83,21 +51,18 @@ side too, and those repeats are left out. Holding fn still types as usual during
 a meeting, and what you say also goes into the notes. The word list applies here
 too. The speech model stays loaded for the whole meeting.
 
-**The Transcriber dashboard** (Claude's tasks) opens full screen when Transcriber starts.
-Click a row to open its details; tasks you've marked Done are folded away under
-**Checked** (click it to show them). A bar floats at the bottom:
+A bar floats at the bottom of the window:
 
-- **ClaudeBot → call · Users** / **ClaudeBot → call · Team** put ClaudeBot in the
+- **Claude → call · Users** / **Claude → call · Team** put ClaudeBot in the
   Convose call, with or without meeting notes. With **Users** it talks like a
   friendly guest, in short everyday sentences, about people's interests and how
   Convose works for them, never about the code, the repos or internal plans;
   with **Team** it's the usual: Josh and Eapen, the code, the product.
-  **Take ClaudeBot out of the call** stops it.
-- **Claude voice log** shows, beside the tasks, exactly what the call ClaudeBot
+  **Take Claude out of the call** stops it.
+- **Claude voice log** shows, beside the notes, exactly what the call ClaudeBot
   hears and is sent, as it happens, and what it answers.
 - **Voice: Puck / Heart** picks its voice (remembered).
-- **Start meeting notes**: the notes open beside the tasks, splitting the
-  window; **End meeting notes** asks whether to save them and closes them.
+- **Start meeting notes** / **End meeting notes**, which asks whether to save them.
 
 The ClaudeBot call buttons start convose-web-next's dev server themselves if it isn't
 running, and open ClaudeBot's tab in your browser if no tab is on it. Who joined the call and their profile interests reach ClaudeBot even if
@@ -136,9 +101,7 @@ in the call. It edits and commits in the real checkout
 change, and never pushes. If another Claude session wrote to that repo in the
 last two minutes, it holds off and says so. Before its first change it commits
 any leftover changes to tracked files on their own as a checkpoint. Only one
-task runs at a time. Each one is also listed in the **Claude tasks** window, marked
-*ClaudeBot · Working* while it runs, then with what it did; Open and Undo work
-on it like on your own tasks, and Cancel stops it (it then says nothing). If you dismiss ClaudeBot while a task runs, the task
+task runs at a time. If you dismiss ClaudeBot while a task runs, the task
 finishes and its report is still written in the notes.
 Tasks only start when Josh asks by name on his own mic ("Me"), or answers
 ClaudeBot within 30 seconds of it speaking ("Okay, do that") without saying its
@@ -146,11 +109,12 @@ name again; that answer also gets ClaudeBot to look at once. If someone else
 on the call asks, ClaudeBot answers but says Josh has to ask, and notes it as a
 "Could do".
 
-Close the window (or quit) to end the meeting. It finishes the last lines, then
-asks: **Save…** writes a plain text file (`Meeting 2026-12-02 14.30.txt`,
-starting on the Desktop), **Delete** throws the notes away, **Cancel** keeps
-recording. Nothing is written to disk unless you choose Save…. If nothing was
-said, the window just closes.
+**End meeting notes**, closing the window (the red button or Cmd+W) and quitting
+all end the meeting. It finishes the last lines, then asks: **Save…** writes a
+plain text file (`Meeting 2026-12-02 14.30.txt`, starting on the Desktop),
+**Delete** throws the notes away, **Cancel** keeps recording. Nothing is written
+to disk unless you choose Save…. If nothing was said, it doesn't ask. The page is
+then empty again; closing the window now only hides it.
 
 The other side is recorded by a small helper, `build/system-audio-tap`, which
 `./build_app.sh` builds (needs Xcode's command line tools for `swiftc`). If it

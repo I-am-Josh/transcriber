@@ -21,3 +21,10 @@ something stale. Text chat posts and the notes ClaudeBot come second.
   them, so say it is waiting and restart once they are over.
 - Keep the progress log in `docs/claudebot/voice-bot.md` short. It is the
   brief for a fresh session.
+
+## What belongs here
+
+Dictation, meeting notes and ClaudeBot. Claude chats, terminals and running dev
+servers are in Convose Terminal (`~/Desktop/convose-terminal`): Fn+Control only
+opens a chat there (`convose_app.py`). The window (`main_window.py`) is the
+meeting notes, and nothing is recorded until Josh presses Start.
