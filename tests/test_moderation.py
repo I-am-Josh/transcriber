@@ -4,14 +4,14 @@ import subprocess
 import pytest
 
 import moderation
-from moderation import GRACE, Moderator, chat_warning, spoken_warning
+from moderation import GRACE, GRACE_ALOUD, Moderator, chat_warning
 
 
 class Group:
     def __init__(self):
         self.now, self.answer = 100.0, []
-        self.posted, self.spoken, self.removed, self.asked = [], [], [], []
-        self.moderator = Moderator(self.posted.append, self.spoken.append, lambda *who: self.removed.append(who),
+        self.posted, self.removed, self.asked = [], [], []
+        self.moderator = Moderator(self.posted.append, lambda *who: self.removed.append(who),
                                    run=self.run, claude="claude", clock=lambda: self.now)
 
     def run(self, args, input, **kwargs):
@@ -47,7 +47,7 @@ def test_who_has_spoken_in_the_call_is_in_the_conversation(group):
     group.moderator.hear_chat("Sam", "Here's mine: sam.dev", "m1")
     group.decide("leave", "spam", 2)
     assert [line["in_conversation"] for line in group.shown()] == [False, True]
-    assert not (group.removed or group.posted or group.spoken)
+    assert not (group.removed or group.posted)
 
 
 def test_rude_in_the_chat_is_warned_once_then_removed_keeping_their_messages(group):
@@ -77,17 +77,25 @@ def test_a_voice_message_may_be_misheard_so_it_gets_a_warning_first(group):
     assert group.removed == [] and group.posted == [chat_warning("Sam")]
 
 
-def test_aloud_nobody_is_removed_before_a_warning_they_heard(group):
-    for _ in range(2):  # the first warning was talked over, never played
+def test_aloud_nobody_is_removed_before_they_could_read_a_warning(group):
+    def says():
         group.moderator.hear_voice("Sam", "…")
         group.decide("remove", "conduct")
-        group.now += 60
-    assert group.spoken == [spoken_warning("Sam")] * 2 and group.removed == []
-    group.moderator.played(spoken_warning("Sam"))
-    group.now += 60
+
+    says()
+    assert group.posted == [chat_warning("Sam")] and group.removed == []
+    group.now += GRACE_ALOUD - 1
+    says()
+    assert len(group.posted) == 1 and group.removed == []
+    group.now += 2
+    says()
+    assert len(group.posted) == 1 and group.removed == [("Sam", "why", None, False)]
+
+
+def test_an_ad_said_aloud_gets_its_own_warning(group):
     group.moderator.hear_voice("Sam", "…")
-    group.decide("warn", "conduct")
-    assert group.removed == [("Sam", "why", None, False)]
+    group.decide("remove", "spam")
+    assert group.posted == ["Sam, no advertising here, please. If it happens again, I'll remove you from the group."]
 
 
 def test_nothing_is_done_when_unsure_who_said_it_or_to_josh(group):
@@ -95,7 +103,7 @@ def test_nothing_is_done_when_unsure_who_said_it_or_to_josh(group):
     group.decide("remove", "conduct")
     group.moderator.hear_voice("Josh", "…")
     group.decide("warn", "conduct")
-    assert not (group.removed or group.posted or group.spoken)
+    assert not (group.removed or group.posted)
 
 
 def test_one_action_each_and_only_about_the_lines_given(group):

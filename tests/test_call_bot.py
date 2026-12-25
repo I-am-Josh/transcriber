@@ -19,6 +19,9 @@ class FakeClaude:
         self.answering_chat = False
         self.nothings = 0
 
+    def adopt(self, old):
+        self.adopted = old
+
     def stopped_speaking(self):
         self.stops = getattr(self, "stops", 0) + 1
 
@@ -48,6 +51,9 @@ class FakeClaude:
 
 
 class FakeVoice:
+    covo = False
+    voice_name = "Puck"
+
     def __init__(self):
         self.said, self.forgotten, self.withdrawals, self.hums = [], 0, 0, 0
         self.posted, self.pinned, self.byes = [], [], []
@@ -591,3 +597,70 @@ def test_it_warms_up_as_someone_joins_or_talks_after_a_silence():
     for i in range(4):
         bot.feed(piece(-20), 163 + i * 0.256)
     assert voice.warmed == 2 and bot.take_warm()
+
+
+class FakeChatClaude(FakeClaude):
+    pass
+
+
+def make_covo():
+    voice = FakeVoice()
+    voice.covo, voice.voice_name = True, "Covo"
+    return CallBot("Users", voice, wake=lambda: None, claude=FakeClaude, chat_claude=FakeChatClaude,
+                   line_speech=lambda audio: 1.0), voice
+
+
+def test_with_covo_claude_is_the_part_that_writes():
+    bot, voice = make_covo()
+    assert type(bot.claude) is FakeChatClaude
+    bot.claude.on_write("Try the film Heat.")
+    assert voice.posted == ["Try the film Heat."]
+
+
+def test_another_voice_mid_call_changes_the_claude_and_nothing_else():
+    bot, voice = make_covo()
+    bot.start()
+    corrector, moderator, old = bot.corrector, bot.moderator, bot.claude
+    voice.covo = False
+    bot.voice_changed()
+    new = bot.claude
+    assert type(new) is FakeClaude and new.adopted is old and new.started and old.stopped
+    assert (bot.corrector, bot.moderator) == (corrector, moderator)
+    new.on_write("Hi")
+    assert voice.posted == ["Hi"]
+    bot.voice_changed()  # Puck to Heart: the same Claude
+    assert bot.claude is new
+    bot.stop()
+
+
+def test_covos_own_lines_count():
+    bot, voice = make_covo()
+    bot.clock = lambda: 100.0
+    bot.together.lines = [(0, 90, frozenset({"Ann", "Ben"}))]
+    bot.played("I watched Heat last night and it was really great, you know.")
+    assert bot.together.lines == [] and bot.claude.plays == 1  # they aren't on their own
+    # How long it lasts isn't known, so it's judged by its words.
+    assert bot.own_voice(Utterance(CALL, 103.0, 103.5, None), "last night")
+    assert not bot.own_voice(Utterance(CALL, 110.0, 110.5, None), "last night")
+    bot.withdraw(101.0)
+    assert voice.withdrawals == 0  # ElevenLabs sees to its own lines
+
+
+def test_covo_said_quietly_still_counts():
+    bot, _ = make_covo()
+    bot.shown.append((100.0, False))
+    assert bot.background(Utterance(CALL, 100.0, 101.0, None), "It's a good thing.")
+    assert not bot.background(Utterance(CALL, 100.0, 101.0, None), "Covo, are you there?")
+
+
+def test_the_log_says_what_powers_the_voice(monkeypatch):
+    seen = []
+    monkeypatch.setattr(call_bot.call_events, "add", lambda kind, at=None, **more: seen.append((kind, more)))
+    bot, voice = make_covo()
+    bot.start()
+    voice.covo, voice.voice_name = False, "Heart"
+    bot.voice_changed()
+    bot.stop()
+    assert [more["text"] for kind, more in seen if kind == "voice"] == [
+        "Covo voice · ElevenLabs talks, Claude does the chat",
+        "Heart voice · Claude talks (Kokoro, on this Mac) and does the chat"]

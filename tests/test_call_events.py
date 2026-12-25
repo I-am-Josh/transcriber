@@ -76,7 +76,7 @@ def test_a_call_is_recorded_and_its_report_written_when_it_leaves():
     path = ce._path
     bot.write_down(Utterance(CALL, 100.0, 101.0, None), "Hello there, how are you?")
     bot.stop()
-    assert [e["kind"] for e in ce.read(path)] == ["start", "heard"]
+    assert [e["kind"] for e in ce.read(path)] == ["start", "voice", "heard"]
     assert "NO REPLY: to 'Hello there" in path.with_suffix(".txt").read_text()
     bot.stop()  # again, on quitting: fine
 

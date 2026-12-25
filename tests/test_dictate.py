@@ -55,6 +55,11 @@ class FakeVoice:
         self.posted = []
         self.audience = "Team"
         self.group = None
+        self.in_call = False
+        self.chosen = None
+
+    def set_voice(self, name):
+        self.chosen = name
 
     def open_group(self, after_load=False):
         self.group = "after load" if after_load else "asked"
@@ -642,6 +647,9 @@ class FakeCallBot:
     def stop(self):
         self.stopped = True
 
+    def voice_changed(self):
+        self.voice_changes = getattr(self, "voice_changes", 0) + 1
+
     def feed(self, pcm, now, speech=None, shown=None):
         self.fed.append(pcm)
 
@@ -693,6 +701,20 @@ def test_claudebot_joins_the_call_for_an_audience_without_meeting_notes(monkeypa
     dictation.set_call_bot(None)
     assert dictation.call_bot is None and dictation.main_window.call is None
     assert dictation.dev_server.stops == 0  # the dev server stays up for the bot tab
+
+
+def test_covo_talks_only_while_it_is_in_the_call_and_its_voice_can_change_there(monkeypatch):
+    dictation = call_dictation(monkeypatch)
+    dictation.set_voice("Puck")  # not in a call
+    assert dictation.voice.chosen == "Puck" and not dictation.voice.in_call
+    dictation.set_call_bot("Users")
+    assert dictation.voice.in_call
+    dictation.set_voice("Covo")
+    assert dictation.voice.chosen == "Covo" and dictation.call_bot.voice_changes == 1
+    dictation.call_moved()
+    assert dictation.voice.in_call  # in the new group's call
+    dictation.set_call_bot(None)
+    assert not dictation.voice.in_call
 
 
 def test_a_new_call_gets_a_claude_that_knows_nothing_of_the_last(monkeypatch):

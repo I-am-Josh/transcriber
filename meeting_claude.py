@@ -1223,6 +1223,7 @@ class CallClaude(MeetingClaude):
         self.lines_from, self.topics = old.lines_from.copy(), list(old.topics)
         self.posted_topic, self.asked_before = old.posted_topic, list(old.asked_before)
         self.recent.extend(old.recent)
+        self.new = list(old.new)  # said just before, and not looked at yet
         if self.recent:
             self.preface = self.so_far()
 

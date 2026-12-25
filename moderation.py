@@ -25,6 +25,7 @@ CONTEXT = 30  # lines before the new ones that it sees
 TOO_OLD = 120  # seconds after which a line that couldn't be checked is let go
 # What someone sends this soon after their warning they may have sent without having seen it.
 GRACE = 6  # seconds
+GRACE_ALOUD = 20  # for someone talking, who has to look at the chat first
 VOICE_MESSAGE = "(voice message)"  # before the transcript of one, from the tab's bot-chat.ts
 SPAM, CONDUCT = "spam", "conduct"
 
@@ -70,13 +71,9 @@ under 12 plain words, without quoting anything offensive:
 """
 
 
-def chat_warning(name: str) -> str:
-    return f"{name}, please keep it respectful here. If it happens again, I'll remove you from the group."
-
-
-def spoken_warning(name: str, kind: str = CONDUCT) -> str:
-    wish = "no advertising here, please" if kind == SPAM else "please keep it respectful"
-    return f"{name}, {wish}, or I'll have to remove you from the group."
+def chat_warning(name: str, kind: str = CONDUCT) -> str:
+    wish = "no advertising here, please" if kind == SPAM else "please keep it respectful here"
+    return f"{name}, {wish}. If it happens again, I'll remove you from the group."
 
 
 @dataclass
@@ -101,17 +98,16 @@ def decisions(answer: str, count: int) -> list[dict]:
 
 
 class Moderator:
-    def __init__(self, post, say, remove, run=stream, claude=None, clock=time.time):
-        """`post(text)` puts a warning in the chat and `say(text)` speaks one;
+    def __init__(self, post, remove, run=stream, claude=None, clock=time.time):
+        """`post(text)` puts a warning in the chat, also for what was said aloud;
         `remove(name, reason, typed, wipe)` takes someone out of the group:
         the sender of the message with id `typed`, or (None) that name in the call."""
-        self.post, self.say, self.remove = post, say, remove
+        self.post, self.remove = post, remove
         self.run, self.claude, self.clock = run, claude, clock
         self.new = []  # Said, to check
         self.before = collections.deque(maxlen=CONTEXT)
         self.spoke = set()  # names heard in this call
-        self.warned = {}  # name -> when
-        self.saying = {}  # a spoken warning -> its name, till it's really heard
+        self.warned = {}  # name -> from when on it counts: by then they have seen it
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.stopped = threading.Event()
@@ -137,13 +133,6 @@ class Moderator:
             if name is not None:
                 self.spoke.add(name)
 
-    # The voice server's threads: one of ClaudeBot's lines is being heard
-    def played(self, text: str) -> None:
-        with self.lock:
-            name = self.saying.pop(text, None)
-            if name is not None:
-                self.warned[name] = self.clock()
-
     # Its own thread
     def loop(self) -> None:
         while not self.stopped.is_set():
@@ -168,7 +157,7 @@ class Moderator:
 
     def had_warning(self, line: Said) -> bool:
         at = self.warned.get(line.name)
-        return at is not None and line.at > at + GRACE
+        return at is not None and line.at > at
 
     def input(self, lines) -> str:
         def shown(line, **more):
@@ -226,13 +215,7 @@ class Moderator:
     def act(self, action: str, kind: str, reason: str, line: Said) -> None:
         if action == "remove":
             self.remove(line.name, reason, line.id, line.typed and kind == SPAM)
-        elif action == "warn" and line.typed:
-            with self.lock:
-                self.warned[line.name] = self.clock()
-            self.post(chat_warning(line.name))
         elif action == "warn":
-            # It counts once it's heard (`played`): it can be talked over or taken back.
-            text = spoken_warning(line.name, kind)
             with self.lock:
-                self.saying[text] = line.name
-            self.say(text)
+                self.warned[line.name] = self.clock() + (GRACE if line.typed else GRACE_ALOUD)
+            self.post(chat_warning(line.name, kind))

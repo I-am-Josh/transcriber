@@ -40,7 +40,7 @@ from dev_server import STARTING as DEV_STARTING, DevServer, TAB_RECONNECTS, open
 from call_bot import LINE_SPEECH, CallBot
 from meeting_claude import ROOM_KEEP, MeetingClaude, fix_name
 from meeting_task import TaskRunner
-from meeting_voice import VOICES, LineSpeech, Voice
+from meeting_voice import CHOICES, LineSpeech, Voice
 from voice_log import VoiceLog
 from meeting_window import MeetingWindow
 from main_window import BAR_SPACE, MainWindow
@@ -1572,8 +1572,8 @@ class Dictation:
     # Main thread
     def open_window(self):
         self.main_window = MainWindow(on_call=self.set_call_bot, on_meeting=self.toggle_meeting_notes,
-                                      voices=list(VOICES), voice=self.voice.voice_name,
-                                      on_voice=self.voice.set_voice)
+                                      voices=list(CHOICES), voice=self.voice.voice_name,
+                                      on_voice=self.set_voice)
         self.voice_log = VoiceLog(self.main_window.log_pane, bottom_space=BAR_SPACE)
         call_events.listener = lambda event: self.ui(self.voice_log.add, event)
         self.main_window.show()
@@ -1628,6 +1628,7 @@ class Dictation:
             self.call_bot.stop()
             self.call_bot = None
         self.voice.group = None
+        self.voice.in_call = audience is not None
         if audience is not None:
             self.voice.set_audience(audience)  # the notes ClaudeBot follows it too
             self.voice.start()
@@ -1642,6 +1643,12 @@ class Dictation:
             else:  # dev_status opens the tab once it's up
                 self.dev_server.ensure(lambda text: self.ui(self.dev_status, text))
         self.main_window.set_call(audience)
+
+    # Main thread: the window's voice menu, also during a call
+    def set_voice(self, name):
+        self.voice.set_voice(name)
+        if self.call_bot is not None:
+            self.call_bot.voice_changed()
 
     def start_call_bot(self, audience):
         bot = CallBot(audience, self.voice, wake=lambda: self.events.put("meeting"),

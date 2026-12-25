@@ -59,6 +59,7 @@ def clock():
 @pytest.fixture
 def voice_with_tab(tmp_path, clock):
     voice = mv.Voice(synthesize=fake_synthesize, clock=clock, settings=tmp_path / "c.json")
+    voice.set_voice("Puck")
     voice.server = object()
     assert voice.next_speech(0) is None  # a tab asked: now one is known to be there
     return voice
@@ -176,10 +177,10 @@ def test_voice_choice_persists(tmp_path):
     assert json.loads((tmp_path / "c.json").read_text()) == {"voice": "Heart"}
 
 
-def test_puck_is_the_default_voice(tmp_path):
-    assert mv.Voice(settings=tmp_path / "missing" / "c.json").voice_name == "Puck"
+def test_covo_is_the_default_voice(tmp_path):
+    assert mv.Voice(settings=tmp_path / "missing" / "c.json").voice_name == "Covo"
     (tmp_path / "bad.json").write_text("{not json")
-    assert mv.Voice(settings=tmp_path / "bad.json").voice_name == "Puck"
+    assert mv.Voice(settings=tmp_path / "bad.json").voice_name == "Covo"
 
 
 def test_unknown_voice_is_refused(tmp_path):
@@ -216,6 +217,10 @@ def test_load_runs_in_the_background_once(tmp_path):
             return b""
 
     voice = mv.Voice(synthesize=Synth(), settings=tmp_path / "c.json")
+    voice.load()
+    assert calls == []  # ElevenLabs talks
+    voice.in_call = True
+    voice.set_voice("Puck")
     start = time.monotonic()
     voice.load()
     voice.load()
@@ -231,6 +236,7 @@ def served(monkeypatch, tmp_path):
     monkeypatch.setattr(mv, "PORT", 8793)
     monkeypatch.setattr(mv, "WAIT", 0.2)
     voice = mv.Voice(synthesize=lambda t, v: t.encode(), settings=tmp_path / "c.json")
+    voice.set_voice("Puck")
     assert voice.start()
     yield voice
     voice.server.shutdown()
@@ -310,7 +316,7 @@ def test_call_audio_is_answered_with_how_likely_it_is_speech(served):
     reply = send_hear([1000] * 4000)
     assert reply.status == 200
     assert reply.headers["Access-Control-Allow-Origin"] == "http://localhost:3001"
-    assert json.loads(reply.read()) == {"speech": 0.875, "withdrawn": 0, "voice": "Puck", "hums": 0}
+    assert json.loads(reply.read()) == {"speech": 0.875, "withdrawn": 0, "voice": "Puck", "hums": 0, "covo": False}
     assert len(heard) == 1 and len(heard[0]) == 4000
 
 
@@ -321,7 +327,7 @@ def test_call_audio_still_goes_through_when_the_speech_check_fails(served):
     def broken(pcm):
         raise RuntimeError("no model")
     served.detect_speech = broken
-    assert json.loads(send_hear([0] * 4000).read()) == {"withdrawn": 0, "voice": "Puck", "hums": 0}
+    assert json.loads(send_hear([0] * 4000).read()) == {"withdrawn": 0, "voice": "Puck", "hums": 0, "covo": False}
     assert len(heard) == 1
 
 
@@ -355,7 +361,7 @@ def test_the_tabs_log_lines_go_into_transcribers_log(served, capsys):
     request = urllib.request.Request(
         "http://127.0.0.1:8793/log", data="[bot] mic is not live — holding".encode(), method="POST",
         headers={"Origin": "http://localhost:3001", "Content-Type": "text/plain;charset=UTF-8"})
-    assert urllib.request.urlopen(request, timeout=5).status == 204
+    assert urllib.request.urlopen(request, timeout=5).status == 200
     assert "[tab] [bot] mic is not live — holding" in capsys.readouterr().out
 
 
@@ -395,7 +401,7 @@ def test_the_tab_saying_a_line_started_playing_is_passed_on(served):
     request = urllib.request.Request(
         "http://127.0.0.1:8793/log", data="[bot] line 7 playing: Hi Josh, how are you?".encode(),
         method="POST", headers={"Origin": "http://localhost:3001", "Content-Type": "text/plain;charset=UTF-8"})
-    assert urllib.request.urlopen(request, timeout=5).status == 204
+    assert urllib.request.urlopen(request, timeout=5).status == 200
     assert played == ["Hi Josh, how are you?"]
 
 
@@ -407,7 +413,7 @@ def test_the_tab_giving_way_is_passed_on(served):
         request = urllib.request.Request(
             "http://127.0.0.1:8793/log", data=text.encode(), method="POST",
             headers={"Origin": "http://localhost:3001", "Content-Type": "text/plain;charset=UTF-8"})
-        assert urllib.request.urlopen(request, timeout=5).status == 204
+        assert urllib.request.urlopen(request, timeout=5).status == 200
     assert seen == ["paused", "cut off"]
 
 
@@ -416,7 +422,7 @@ def test_the_tab_is_told_which_lines_are_withdrawn(served):
     assert served.next_speech(0) is None  # a tab is there
     assert served.say("Sorry about that.")
     served.withdraw()
-    assert json.loads(send_hear([0] * 4000).read()) == {"withdrawn": 1, "voice": "Puck", "hums": 0}
+    assert json.loads(send_hear([0] * 4000).read()) == {"withdrawn": 1, "voice": "Puck", "hums": 0, "covo": False}
     assert served.next_speech(0.3) is None  # and it's never handed over
     assert served.say("A newer one.")
     assert json.loads(get_speech(served))["text"] == "A newer one."
@@ -522,3 +528,47 @@ def test_a_group_waits_for_the_page_when_the_dev_server_is_starting(served, monk
         "http://127.0.0.1:8793/log", data="[bot] ready — speaking for Claude".encode(), method="POST",
         headers={"Origin": "http://localhost:3012"}))
     assert json.loads(served.next_speech(5))["kind"] == "group"
+
+
+def tell(path, data=b"[bot] ready"):
+    request = urllib.request.Request("http://127.0.0.1:8793" + path, data=data, method="POST",
+                                     headers={"Origin": "http://localhost:3012", "Content-Type": "text/plain"})
+    return json.loads(urllib.request.urlopen(request, timeout=5).read())
+
+
+@pytest.mark.parametrize("path, data", [("/log", b"[bot] ready"), ("/hear", bytes(3200))])
+def test_the_tab_is_told_when_covo_is_to_talk(served, path, data):
+    def covo():
+        return tell(path, data)["covo"]
+
+    assert not covo()
+    served.in_call = True
+    assert not covo()  # Puck talks
+    served.set_voice("Covo")
+    assert covo()
+    served.in_call = False
+    assert not covo()
+
+
+def test_with_covo_no_speech_is_made_but_posts_go_out(voice_with_tab):
+    made = []
+    voice_with_tab.synthesize = lambda text, v: made.append(text) or b"pcm"
+    voice_with_tab.set_voice("Covo")
+    voice_with_tab.say("Hi.")
+    voice_with_tab.warm()
+    voice_with_tab.post("Topic: Tea?")
+    assert json.loads(get_speech(voice_with_tab))["kind"] == "post" and made == []
+
+
+def test_a_line_not_yet_spoken_is_dropped_when_another_voice_is_chosen(voice_with_tab):
+    voice_with_tab.say("Hi.")
+    voice_with_tab.work.join()
+    voice_with_tab.set_voice("Covo")
+    assert voice_with_tab.next_speech(0) is None
+
+
+def test_the_menu_says_what_powers_each_voice():
+    assert [mv.powered_by(name) for name in mv.CHOICES] == [
+        "Covo voice · ElevenLabs talks, Claude does the chat",
+        "Puck voice · Claude talks (Kokoro, on this Mac) and does the chat",
+        "Heart voice · Claude talks (Kokoro, on this Mac) and does the chat"]
