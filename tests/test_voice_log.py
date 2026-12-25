@@ -77,6 +77,19 @@ def test_what_claude_said_is_yellow_in_the_call_so_far_too():
     assert color("Hi.") == color("Bye.") == AppKit.NSColor.whiteColor()
 
 
+def test_with_elevenlabs_talking_a_pass_is_about_the_chat_not_the_voice(monkeypatch):
+    log, _ = make_log()
+    monkeypatch.setattr(call_events, "listener", log.add)
+    call_events.start()
+    call = mc.ChatClaude(say=lambda text: None, claude="claude", run=fake_claude(['{"topic": "Is ego good?"}', "PASS"], []), clock=Clock())
+    call.ask([Line("Josh", 991, 995, "Let's talk about ego.")])
+    assert "wrote nothing" not in log.text.string()  # it posted the topic
+    call.ask([Line("Josh", 996, 998, "Claude, are you there?")])
+    shown = log.text.string()
+    assert "Claude wrote nothing in the chat (ElevenLabs does the talking)" in shown
+    assert "chose to say nothing" not in shown
+
+
 def test_a_call_starts_with_what_powers_the_voice_and_shows_what_elevenlabs_said():
     log, _ = make_log()
     title = "ElevenLabs voice · ElevenLabs decides what to say, Claude does the chat"

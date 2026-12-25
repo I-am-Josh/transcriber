@@ -42,6 +42,8 @@ def entry(event: dict) -> tuple[str, str] | None:
     if kind == "look" and event.get("input"):
         return "sent", f"Sent to Claude:\n{event['input']}"
     if kind == "silent":
+        if not event.get("aloud", True):
+            return "dim", "Claude wrote nothing in the chat (ElevenLabs does the talking)"
         return "dim", "Claude chose to say nothing"
     if kind == "said":
         return "claude", f"Claude: {text}"

@@ -1538,8 +1538,8 @@ class CallClaude(MeetingClaude):
         call_log.write("call", f"{CALL_BOT} (thinking)",
                        f"looked at {len(batch)} line(s) in {self.clock() - started:.1f}s: "
                        + (f"say {look.say!r}" if look and look.say else "nothing to say"))
-        if not (look and (look.say or look.write)):
-            call_events.add("silent")
+        if not (look and (look.say or look.write or look.topic and not self.aloud)):
+            call_events.add("silent", aloud=self.aloud)
         return Look(look.say, None, None, None, None) if look and look.say else None
 
 
