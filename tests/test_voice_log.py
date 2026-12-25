@@ -100,6 +100,15 @@ def test_a_call_starts_with_what_powers_the_voice_and_shows_what_elevenlabs_said
     assert lines == [title, "ElevenLabs: Hi Sam."]
 
 
+def test_what_elevenlabs_heard_and_why_it_said_nothing_shows_here_and_in_the_report():
+    texts = ["ElevenLabs heard: Claude, are you there?", "ElevenLabs skipped its turn",
+             "what ElevenLabs said was dropped, someone talked again — never played (2.0s, sound from Sam 49% of it): Yes."]
+    events = [{"at": 1000.0 + i, "kind": "tab", "text": f"[bot] {text}"} for i, text in enumerate(texts)]
+    assert [voice_log.entry(e) for e in events] == [("dim", text[0].upper() + text[1:]) for text in texts]
+    report = call_events.report(events)
+    assert all(f"({text})" in report for text in texts)
+
+
 def test_a_level_set_on_a_profile_or_not_shows():
     for text in ("English level set on their profile: Ann, 3 of 5", "English level not set: Ann (Forbidden (403))"):
         assert voice_log.entry({"at": 1000.0, "kind": "tab", "text": f"[bot] {text}"}) == ("dim", text)

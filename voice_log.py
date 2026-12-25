@@ -69,7 +69,7 @@ def entry(event: dict) -> tuple[str, str] | None:
         if "giving the line up" in text:
             return "dim", "Stopped, someone talked over it"
         if text.startswith(("[bot] message not sent", "[bot] removed ", "[bot] not removed", "[bot] English level ", "[bot] not pinned", "[bot] opened a group", "[bot] left the call",
-                            "[bot] group not opened", "[bot] no sound yet")):
+                            "[bot] group not opened", "[bot] no sound yet", *call_events.ELEVENLABS_SILENT)):
             said = text[len("[bot] "):]
             return "dim", said[0].upper() + said[1:]
         found = re.match(r"\[bot\] line \d+ (too late|replaced)", text)

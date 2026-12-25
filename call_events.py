@@ -24,6 +24,8 @@ import call_log
 SLOW = 3.0  # seconds from the end of the talk to its reply being heard
 ALIKE = 0.8  # how alike two replies are before one counts as a repeat
 ELEVENLABS = "[bot] line 0 playing: "  # the tab's log line for what ElevenLabs says; Claude's lines count from 1
+# What it heard as it took someone to have finished, and why nothing was said then
+ELEVENLABS_SILENT = ("[bot] ElevenLabs heard: ", "[bot] ElevenLabs skipped ", "[bot] what ElevenLabs said ")
 SMALL = 3  # words: a line this short ("Yeah, okay.") needs no reply
 
 _lock = threading.Lock()
@@ -202,7 +204,8 @@ def report(events: list[dict]) -> str:
         elif e["kind"] == "moderated":
             talk.append((e["at"], f"[{clock(e['at'])}] (moderation, {e['action']}: {e.get('name') or 'someone'}, "
                                   f"{e['reason']}: {e['text']})"))
-        elif e["kind"] == "tab" and e["text"].startswith(("[bot] removed ", "[bot] not removed", "[bot] English level ")):
+        elif e["kind"] == "tab" and e["text"].startswith(("[bot] removed ", "[bot] not removed", "[bot] English level ",
+                                                                 *ELEVENLABS_SILENT)):
             talk.append((e["at"], f"[{clock(e['at'])}] ({e['text'][len('[bot] '):]})"))
         elif e["kind"] == "left out":
             talk.append((e["at"], f"[{clock(e['at'])}] (reply left out, the talk moved on: {e['text']})"))

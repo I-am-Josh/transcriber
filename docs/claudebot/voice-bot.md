@@ -331,3 +331,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   60 (`LEVEL_WORDS` says how well that does), in private chats too, and is judged at once in a
   thread of its own instead of at the next 15 s check. Judging itself takes about 4 s; Sonnet
   saves only 1 s and was less accurate, so it stays Opus.
+- 2026-12-26, 02:58 call: called by name four times, ElevenLabs played nothing, and the log couldn't
+  say why. The voice log and the report now show what it heard as it took someone to have finished,
+  each turn it skipped, and each reply never played, with whose sound kept it waiting. Read these at
+  the next miss. "Heard" lines need `user_transcript` among the agent's client events in its dashboard.
