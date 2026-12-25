@@ -183,7 +183,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   It also answered one question twice: "…TV series?" then "Why do you think
   that is?" said while the answer was made. Lines said before its reply went
   out no longer start a look (unless by name, or the reply was cut off). Each
-  look and dropped reply is in the call log as "Call bot (thinking)".
+  look and dropped reply is in the call log as "Covo (thinking)".
   Still open: people's voices around the caller cut it off ("This is six").
 - 2026-12-18, simplifying: removed the "Let me think" filler (it raced the
   real reply, which comes in ~1 s) and the forced re-answer after a cut-off

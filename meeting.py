@@ -21,7 +21,7 @@ SILENCE_WARN_SECONDS = 60
 # The speaker label of the meeting helper (Claude Code, invited into the notes).
 BOT = "ClaudeBot"
 # The other ClaudeBot, the one that talks in the call (see meeting_claude.py).
-CALL_BOT = "Call bot"
+CALL_BOT = "Covo"
 # What the voice tab hears in the call: only the call ClaudeBot gets these lines.
 CALL = "Call"
 # Josh's name in the Convose call: what the call heard from him is already in

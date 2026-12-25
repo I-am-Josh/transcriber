@@ -41,3 +41,7 @@ def test_it_has_people_drop_interests_that_are_not_real():
     from meeting_claude import USERS_PROMPT
     assert "encourage them, once, to remove it" in direct_module.PROMPT
     assert "encourage them kindly, once, to remove it" in USERS_PROMPT
+
+
+def test_it_is_covo():
+    assert direct_module.PROMPT.startswith("You are Covo")

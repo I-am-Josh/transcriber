@@ -204,7 +204,7 @@ def report(events: list[dict]) -> str:
     for r in replies:
         if r["play"]:
             how = ", ".join(f"{name} {took:.1f}s" for name, took in stages(r)) if r["lines"] else "not a reply"
-            talk.append((r["play"], f"[{clock(r['play'])}-{clock(r['end'])}] Claude: {r['text']}"
+            talk.append((r["play"], f"[{clock(r['play'])}-{clock(r['end'])}] Covo: {r['text']}"
                          + (f" ({r['fate']})" if r["fate"] else "") + f"\n    {how}"))
     return "\n".join(out + [text for _, text in sorted(talk)]) + "\n"
 

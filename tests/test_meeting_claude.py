@@ -1525,10 +1525,122 @@ def test_only_what_was_heard_is_carried_into_a_fresh_session():
     call.run = fake_claude(['{"say": "Never played."}', '{"say": "In the chat."}'], [])
     call.hear([said(clock, "ClaudeBot, hello.")])
     call.step()
-    assert "Claude (you): Never played." not in call.recent
+    assert "Covo (you): Never played." not in call.recent
     call.played(1.0, "Heard.")
-    assert "Claude (you): Heard." in call.recent
+    assert "Covo (you): Heard." in call.recent
     clock.now += 60
     call.hear([Line(mc.CHAT, clock(), clock(), "claude hi", "Ann (typed)")])
     call.step()
-    assert "Claude (you): In the chat." in call.recent
+    assert "Covo (you): In the chat." in call.recent
+
+
+# With ElevenLabs talking as Covo, Claude is its other half: it only writes.
+def chat_call(results=(), audience="Users"):
+    clock, calls, wrote, topics, posted = Clock(), [], [], [], []
+    call = mc.ChatClaude(say=lambda text: posted.append((text, call.answering_chat)), claude="claude",
+                         run=fake_claude(list(results), calls), clock=clock, audience=lambda: audience)
+    call.on_write, call.on_topic = wrote.append, topics.append
+    call.hear_room("People in this call with you right now: Ben and Josh.")
+    call.last_asked = clock()
+    return call, clock, calls, wrote, topics, posted
+
+
+def test_asked_aloud_the_chat_part_writes_and_says_nothing():
+    call, clock, calls, wrote, _, posted = chat_call(['{"say": "Done!", "write": "Try the film Heat."}'])
+    call.hear([answer(clock, "Covo, can you put that in the chat?")])
+    call.step()
+    assert wrote == ["Try the film Heat."] and posted == []
+    args = calls[0][0]
+    assert args[args.index("--system-prompt") + 1] == mc.call_prompt_for("Users", chat_only=True)
+    assert "topics to argue about" not in calls[0][1] and "answer now" not in calls[0][1]
+
+
+def test_the_chat_part_answers_what_is_typed_to_it():
+    call, clock, _, _, _, posted = chat_call(['{"say": "Yep, I\'m here!"}'])
+    call.hear([typed(clock, "covo are u there?")])
+    call.step()
+    assert posted == [("Yep, I'm here!", True)]
+
+
+def test_the_chat_part_leaves_silences_and_newcomers_to_the_voice():
+    call, clock, calls, *_ = chat_call()
+    call.last_heard = clock()
+    call.hear_room("Sarah joined the call.")
+    for _ in range(60):
+        clock.now += 1
+        assert not call.is_due()
+    call.hear([said(clock, "Or what percentage will it stop about?")])
+    clock.now += mc.QUESTION_WAIT
+    call.last_asked = clock()
+    assert not call.is_due() and calls == []
+
+
+def test_the_chat_part_knows_what_the_voice_said():
+    call, clock, calls, *_ = chat_call(["PASS"])
+    call.played(2.0, "I watched Heat. Sam joined the call.")
+    assert call.people == {"Ben", "Josh"} and not call.is_due()
+    clock.now += 3
+    call.hear([answer(clock, "Can you write that down?")])  # soon after it spoke: to it
+    assert call.is_due()
+    call.step()
+    assert 'Your voice said aloud: "I watched Heat. Sam joined the call."' in calls[0][1]
+    assert "Covo (you): I watched Heat. Sam joined the call." in call.recent
+
+
+@pytest.mark.parametrize("audience", ["Users", "Team"])
+@pytest.mark.parametrize("reply", ['{"topic": "Is AI art real art?"}', '{"say": "New topic!", "topic": "Is AI art real art?"}'])
+def test_the_chat_part_posts_a_new_topic_once(audience, reply):
+    call, clock, _, _, topics, posted = chat_call([reply, reply], audience)
+    for _ in range(2):
+        call.hear([answer(clock, "Covo, AI art isn't art, is it?")])
+        call.step()
+        clock.now += 60
+    assert topics == ["Is AI art real art?"] and posted == []
+
+
+@pytest.mark.parametrize("new", [mc.ChatClaude, mc.CallClaude])
+def test_who_takes_over_mid_call_knows_the_call_so_far(new):
+    old, clock, *_ = chat_call(["PASS"])
+    old.hear([answer(clock, "Covo, I love Heat.")])
+    old.step()
+    old.post_topic("Best film ever?")
+    calls = []
+    call = new(say=lambda text: None, claude="claude", run=fake_claude(["PASS"], calls), clock=clock,
+               audience=lambda: "Users")
+    call.adopt(old)
+    assert call.people == {"Ben", "Josh"} and call.posted_topic == "Best film ever?"
+    assert call.lines_from["Ben"] == 1 and not call.is_due()  # nobody is welcomed again
+    call.hear([answer(clock, "Covo, what did I say?")])
+    call.step()
+    assert "I love Heat." in calls[0][1] and "Best film ever?" in calls[0][1]
+
+
+@pytest.mark.parametrize("audience", ["Users", "Team"])
+@pytest.mark.parametrize("text", [
+    "Hey Covo, how's it going?", "Covo, any ideas?", "What do you think, Kovo?", "Uh Covo can you write it?",
+    "Cobalt, are you there?", "Hey Guava, put it in the chat."])
+def test_covo_is_its_name(audience, text):
+    call, clock = group_call(audience)
+    assert call.called(said(clock, mc.fix_name(text)))
+    assert not mc.talks_to_claudebot(line(mc.fix_name(text)))  # the notes' ClaudeBot sleeps on
+
+
+@pytest.mark.parametrize("text", ["Convose, is it down?", "Hey Convos, listen.", "I like guava.", "Mango, guava.",
+                                  "We should fix Covo today.", "Covo is still under testing."])
+def test_but_only_when_called(text):
+    for audience in ("Users", "Team"):
+        call, clock = group_call(audience)
+        assert not call.called(said(clock, mc.fix_name(text)))
+
+
+def test_covo_typed_is_for_it():
+    call, clock = group_call("Team")
+    assert call.called(typed(clock, "covo what's the topic"))
+    assert not call.called(typed(clock, "convose is great"))
+
+
+def test_the_call_prompts_say_covo():
+    for audience in ("Users", "Team"):
+        for chat_only in (False, True):
+            prompt = mc.call_prompt_for(audience, chat_only)
+            assert prompt.startswith("You are Covo") and "You are Claude" not in prompt

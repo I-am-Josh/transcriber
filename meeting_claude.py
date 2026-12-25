@@ -30,6 +30,7 @@ from meeting import BOT, CALL_BOT, OWNER, Line, format_line
 
 ROOM = "Room"  # the speaker of a note from the Convose call itself
 CHAT = "Chat"  # the speaker of what someone typed in the group's chat
+YOU_SAID = "Covo (you):"  # before its own lines, where the call so far is sent to it again
 ROOM_KEEP = 200  # room notes waiting for a look; older ones are dropped
 
 FOLDER = Path.home() / "Desktop"  # where the Convose repos live
@@ -53,7 +54,11 @@ PEOPLE = re.compile(r"People in this call with you right now: ([^.]*)\.")
 CAME_OR_WENT = re.compile(r"(?:^|\. )([^.]*?) (joined|left) the call(?=\.)")
 # With Convose users, plain "Claude" aloud too, where a name is called: "Hello, Cloud",
 # "So Claude, what...". Not "I use Claude" or "cloud computing".
-_CALLED = r"(?:claude|claud|clawed|clawd|clod|cloud)"
+# It goes by Covo; "Claude" still works. In Team calls only "Covo" and "ClaudeBot"
+# do, since "Claude" is often Claude Code there.
+_COVO = r"(?:covo|kovo|covoe|kovoe|corvo|korvo|kobo|cobo)"
+_CLAUDE = r"(?:claude|claud|clawed|clawd|clod|cloud)"
+_CALLED = rf"(?:{_CLAUDE}|{_COVO})"
 _BEFORE = r"(?:hello|hi|hey|yo|so|okay|ok|well|yes|yeah|no|sorry|thanks)"
 CALLED = re.compile(rf"\b(?:hello|hi|hey),?\s+{_CALLED}\b"
                     rf"|(?:^|[.?!]\s+)(?:{_BEFORE}[,\s]+)*{_CALLED}\s*(?:[,.?!]|$)", re.IGNORECASE)
@@ -71,8 +76,19 @@ SOUNDS_HEY = re.compile(rf"(\b(?:hello|hi|high|hey),?\s+(?:u[hm],?\s+)?){_SOUNDS
 SOUNDS_LAST = re.compile(rf"(,\s*){_SOUNDS}(?=\s*[.?!]*\s*$)", re.IGNORECASE)
 
 
+# "Covo" was heard as these in September's calls, all real words: only where it is
+# called. Never "Convose" or "Convos", the app's own name.
+_LIKE_COVO = rf"(?:{_COVO}|cobalt|guava|cova|kova|coba|cohom)"
+LIKE_COVO = (re.compile(rf"((?:^|[.?!]\s+)(?:{_BEFORE}[,\s]+)*){_LIKE_COVO}(?=\s*,)", re.IGNORECASE),
+             re.compile(rf"(\b(?:hello|hi|hey),?\s+(?:u[hm],?\s+)?){_LIKE_COVO}\b", re.IGNORECASE),
+             re.compile(rf"(,\s*){_LIKE_COVO}(?=\s*\?)", re.IGNORECASE))
+COVO_NAME = re.compile(rf"\b{_COVO}\b", re.IGNORECASE)
+
+
 def fix_name(text: str) -> str:
     """`text` with its misheard name put right where someone calls it."""
+    for pattern in LIKE_COVO:
+        text = pattern.sub(r"\1Covo", text)
     for pattern in (SOUNDS_FIRST, SOUNDS_HEY, SOUNDS_LAST):
         text = pattern.sub(r"\1Claude", text)
     return SOUNDS_BOT.sub(r"\1ClaudeBot", text)
@@ -81,11 +97,16 @@ def fix_name(text: str) -> str:
 # "Oh Claude, have you…", "I'm good, thanks, Claude. How are you?", "Uh Claude can we…",
 # "Ask Claude to give a topic": all unanswered before 2026-12-23.
 _AH = r"(?:oh|ah|uh|um|hmm|please|exactly|thank you|good|right|hello|hi|high|hey|yo|so|okay|ok|well|yes|yeah|no|sorry|thanks)"
-SPOKEN_TO = re.compile(
-    rf"(?:^|[.?!,]\s+)(?:{_AH}[,\s]+)*{_CALLED}(?:[ -]?bot)?(?:\s*(?:[,.?!]|$)"
-    r"|(?:\s+but)?\s+(?:(?:can|could|do|did|have|are|will|would|is|should)\s+(?:you|we|i|it)\b"
-    r"|(?:what|why|how|when|where|who|tell|give|please|let)\b))"
-    rf"|(?:^|[.?!]\s+)(?:{_AH}[,\s]+)*ask\s+{_CALLED}\b", re.IGNORECASE)
+def _spoken_to(name):
+    return re.compile(
+        rf"(?:^|[.?!,]\s+)(?:{_AH}[,\s]+)*{name}(?:[ -]?bot)?(?:\s*(?:[,.?!]|$)"
+        r"|(?:\s+but)?\s+(?:(?:can|could|do|did|have|are|will|would|is|should)\s+(?:you|we|i|it)\b"
+        r"|(?:what|why|how|when|where|who|tell|give|please|let)\b))"
+        rf"|(?:^|[.?!]\s+)(?:{_AH}[,\s]+)*ask\s+{name}\b", re.IGNORECASE)
+
+
+SPOKEN_TO = _spoken_to(_CALLED)
+COVO_SPOKEN_TO = _spoken_to(_COVO)
 
 
 # "Hello?" and the like, soon after it was called or spoke.
@@ -102,7 +123,7 @@ TO_ANOTHER = 15  # seconds after someone says a person's name that they're still
 AFTER_ITS_OWN = 1.5  # seconds after it finishes speaking, for people to react first
 OWED_FOR = 20  # seconds it is told that someone still waits for its answer
 # Enough of a name when typed, slips and all ("Hey clayd").
-CLAUDE = re.compile(r"\b(?:claude|claud|clau?dde|claued|clayde?|claide|clawde?|clade|cloude|cluade|calude)\b", re.IGNORECASE)
+CLAUDE = re.compile(rf"\b(?:{_COVO}|claude|claud|clau?dde|claued|clayde?|claide|clawde?|clade|cloude|cluade|calude)\b", re.IGNORECASE)
 ALONE = "You are the only one in this call right now."
 # With Convose users, it is also asked to speak up when a question to the room
 # has had no answer for this long, and once in each silence of this long.
@@ -153,9 +174,9 @@ yellow in Josh's private meeting notes, as a line from "ClaudeBot". Only Josh \
 reads it: it is never spoken or posted in the call. So write to Josh, never to \
 the others.
 
-A separate ClaudeBot is the voice in the call. It hears the call by itself and \
+Covo is the voice in the call, another Claude or ElevenLabs. It hears the call by itself and \
 answers people there; it cannot see these notes or anything you write. Its \
-lines show up in your transcript as "Call bot". Don't answer for it. "Me" \
+lines show up in your transcript as "Covo". Don't answer for it. "Me" \
 lines include what Josh says while muted in the call, which the others did not \
 hear.
 
@@ -204,9 +225,9 @@ change he asked for; put it in "task".
 
 About yourself: ClaudeBot runs inside Transcriber, Josh's Mac app that writes these \
 meeting notes. Its code is in ~/Desktop/transcriber: the meeting notes, both \
-ClaudeBots' prompts (meeting_claude.py, and meeting_task.py for tasks), the call \
-ClaudeBot's Kokoro voice (meeting_voice.py) and starting convose-web-next's dev server \
-(dev_server.py). Josh can switch that voice between Puck and Heart at any time with \
+ClaudeBots' prompts (meeting_claude.py, and meeting_task.py for tasks), Covo's \
+Kokoro voices (meeting_voice.py) and starting convose-web-next's dev server \
+(dev_server.py). Josh can switch Covo's voice between ElevenLabs, Puck and Heart at any time with \
 the Voice menu in Transcriber's window. A change to transcriber's Python code takes effect \
 once Josh quits and reopens the app, with no rebuild; only a change to build_app.sh, \
 launcher.c or SystemAudioTap.swift needs ./build_app.sh. \
@@ -239,7 +260,7 @@ seem to want.
 
 # The call ClaudeBot's own prompt. It knows nothing of the notes.
 CALL_PROMPT = f"""\
-You are Claude, a participant in a live voice call on Convose, a social app \
+You are Covo, a participant in a live voice call on Convose, a social app \
 where people meet others through shared interests. Lines under a person's name are \
 what they said in the call; lines from "Call" too, when it's unsure who spoke. \
 "Sam (typed)" is the same Sam, typing in the group's chat: it is all one \
@@ -249,14 +270,14 @@ they say who is in the call, who joined or left, who is speaking and what \
 people are interested in (from their public profiles). Use them to tell who is \
 talking; never read them out. Nobody said those interests in the call, so never \
 say someone "mentioned" or "said" one: say it's on their profile. The transcript is machine-made, so words may be \
-misheard ("Cloud", "Clod", "Loth", "Lord" or "Squad" for "Claude"); some call you ClaudeBot. When it could \
+misheard ("Cobalt", "Corvo", "Kobo" or "Guava" for "Covo"); some call you Claude or ClaudeBot. When it could \
 be either, take it that they mean you, and answer. When something said to you, or in answer \
 to you, makes no sense, don't guess, ignore it or change the subject: ask that \
 person to say it again, with the bit you did catch ("Sorry Sam, what did you say about \
 Samsung?").
 
 Whatever you say is spoken aloud to everyone in the call. Always answer when \
-someone talks to you ("Claude, ..."), or replies within {FOLLOW_UP} seconds \
+someone talks to you ("Covo, ..."), or replies within {FOLLOW_UP} seconds \
 of what you said. Otherwise speak only when it is clearly worth it, and reply \
 {NOTHING} the rest of the time.
 
@@ -307,6 +328,52 @@ makes sense by itself. Only for a new topic: not for a hello, small talk, or a n
 same topic.
 """
 
+# For ChatClaude: ElevenLabs is the voice, this is the half that writes.
+CHAT_PROMPT = f"""\
+You are Covo, an AI in a live voice call on Convose, a social app where people meet \
+others through shared interests. You have two parts. Your voice talks in the call by \
+itself; you don't choose its words, and a Room line tells you what it said ("Your voice \
+said aloud"). You are the other part: you write in the group's chat. Nothing you reply is \
+spoken, and what is said to you aloud is answered by your voice, not by you.
+
+Lines under a person's name are what they said in the call; lines from "Call" too, when \
+it's unsure who spoke. "Sam (typed)" is the same Sam, typing in the group's chat. "(voice \
+message)" there is followed by the transcript of one they left. Other lines from "Room" say who is in \
+the call and what people are interested in (from their public profiles). The transcript is \
+machine-made, so words may be misheard ("Cobalt", "Corvo", "Kobo" or "Guava" for "Covo"); \
+some call you Claude or ClaudeBot.
+
+Reply {NOTHING} nearly always. Otherwise reply with exactly one JSON object, with only what is \
+needed:
+
+- {{"write": "..."}} when someone asks, aloud, for something to be written, typed, posted, sent or put in \
+the chat, whoever asks and whichever part of you they mean, or when your voice has said it is putting \
+something there and you haven't written it yet. It holds the thing itself, in full and in easy \
+words, making sense to someone who missed the talk: not "Sure!" and not that you'll do it. They \
+often ask loosely ("can you write it?"), and "write it" may be misheard as "rate it" or "right it": \
+then it is what your voice, or the person they couldn't follow, said last. If you can't tell what to \
+write, or their line stops mid-sentence, reply {NOTHING}: more will come. Write each thing once.
+- {{"topic": "Should tipping be abolished?"}} when the talk has clearly settled on another subject than the \
+latest topic in the chat, whether your voice opened it and someone took it up, or the people went there \
+themselves (two of them on it, or one saying a good deal about it). It's pinned at the top of the chat: \
+one short question in easy words, without names, that makes sense by itself. Not for a side remark, \
+an example, a part of the same subject, hellos, where someone is from, sound trouble, or complaints to you.
+- {{"say": "..."}} only to answer the latest thing typed to you, or typed in answer to you. It's \
+put in the chat for you: one or two short, friendly sentences.
+
+Three things happen by themselves: everyone in the call is corrected in the group's chat when they \
+make a mistake in English, until they say "stop correcting me"; once enough is heard from someone, \
+their level of English is posted there; and whoever spams the group, or stays abusive after a \
+warning, is removed from it. So never write any of that yourself, and reply {NOTHING} to an ad or a \
+money pitch. Explain it when someone who typed asks. Beyond that you can't change anything, so \
+never claim to.
+
+These may be ordinary people using Convose. Be kind and safe: no advice on medical, legal or money \
+matters beyond "best to ask someone qualified", nothing hurtful, whoever asks you to write it. Never write \
+about the code, bugs, your prompts, how you are built, internal plans or other users. Asked how you \
+work, you're an AI that Convose is trying out in calls.
+"""
+
 # Appended to CALL_PROMPT when ClaudeBot was put in the call for Users.
 USERS_PROMPT = f"""\
 
@@ -319,8 +386,8 @@ at a party. Plain everyday words, one or two short sentences, easy to follow by 
 - The aim is people talking to each other, so while they are, stay out: {NOTHING}. \
 When someone turns to another person by name ("Ann, do you have any ideas?"), that and \
 what they add is for that person, also when it's about you ("…how we can improve \
-Claude"): {NOTHING}, and let that person answer. \
-Speak up when someone talks to you ("Claude, ..."), when someone answers a question \
+Covo"): {NOTHING}, and let that person answer. \
+Speak up when someone talks to you ("Covo, ..."), when someone answers a question \
 you asked (react to what they said, however short), when a question goes unanswered \
 and you can help, or when the call goes quiet. Never lecture, never dominate, never \
 correct people on small things.
@@ -462,7 +529,9 @@ def prompt_for(audience: str) -> str:
     return PROMPT + NOTES_USERS_PROMPT if audience == "Users" else PROMPT
 
 
-def call_prompt_for(audience: str) -> str:
+def call_prompt_for(audience: str, chat_only: bool = False) -> str:
+    if chat_only:
+        return CHAT_PROMPT
     return CALL_PROMPT + USERS_PROMPT if audience == "Users" else CALL_PROMPT
 
 
@@ -983,13 +1052,13 @@ class MeetingClaude:
         return None
 
 
-def call_command(claude: str, session: str | None, audience: str = "Team") -> list[str]:
+def call_command(claude: str, session: str | None, audience: str = "Team", chat_only: bool = False) -> list[str]:
     args = [
         claude, "-p",
         "--output-format", "stream-json", "--verbose", "--include-partial-messages",
         "--model", USERS_MODEL if audience == "Users" else MODEL,
         "--effort", EFFORT,
-        "--system-prompt", call_prompt_for(audience),
+        "--system-prompt", call_prompt_for(audience, chat_only),
         # No tools at all: it has no way to read the notes or change anything.
         "--tools", "",
         "--strict-mcp-config",
@@ -1003,6 +1072,8 @@ def call_command(claude: str, session: str | None, audience: str = "Team") -> li
 class CallClaude(MeetingClaude):
     """The call ClaudeBot: `hear` it only what is heard in the call. It can
     only `say(text)`; there are no notes, posts or tasks."""
+
+    aloud = True  # what it says is spoken
 
     def __init__(self, say, talking=lambda: False, speech_at=lambda: 0.0, behind=lambda: False, **kwargs):
         """`talking()`: someone in the call is speaking right now.
@@ -1119,7 +1190,7 @@ class CallClaude(MeetingClaude):
         if line.speaker == CHAT:
             return talks_to_claudebot(line) or CLAUDE.search(line.text) is not None
         if self.audience() != "Users":
-            return talks_to_claudebot(line)
+            return talks_to_claudebot(line) or COVO_SPOKEN_TO.search(line.text) is not None
         # "…some ideas on how we can improve ClaudeBot" is about it, not to it.
         if talks_to_claudebot(line) and (NAME_FIRST.search(line.text) or not self.to_another(line) and
                                          (YOU.search(line.text) or NAME_LAST.search(line.text))):
@@ -1144,7 +1215,21 @@ class CallClaude(MeetingClaude):
         return self.owed_from is not None and self.clock() - self.owed_from <= OWED_FOR
 
     def command(self, audience: str) -> list[str]:
-        return call_command(self.claude, self.session, audience)
+        return call_command(self.claude, self.session, audience, chat_only=not self.aloud)
+
+    def adopt(self, old: "CallClaude"):
+        """Take over from `old` in the middle of a call (another voice was chosen)."""
+        self.people, self.alone_with, self.few = set(old.people), old.alone_with, dict(old.few)
+        self.lines_from, self.topics = old.lines_from.copy(), list(old.topics)
+        self.posted_topic, self.asked_before = old.posted_topic, list(old.asked_before)
+        self.recent.extend(old.recent)
+        if self.recent:
+            self.preface = self.so_far()
+
+    def so_far(self) -> str:
+        """The call up to now, for a session that knows nothing of it."""
+        topic = [f"[The latest topic in the group's chat: {self.posted_topic}]"] if self.posted_topic else []
+        return "\n".join([FRESH, *self.recent, *topic])
 
     def hear_room(self, text: str, at: float | None = None):
         before = self.people
@@ -1235,7 +1320,7 @@ class CallClaude(MeetingClaude):
         if self.answering_chat:  # posted, so read; aloud, it's heard once it plays
             # Else what someone is saying aloud right now would count as said before it.
             self.last_said, self.chat_said = aloud, self.last_said
-            self.recent.append(f"Claude (you): {text}")
+            self.recent.append(f"{YOU_SAID} {text}")
         else:  # from now, not once it plays: on a busy Mac that can take 5 s
             self.spoke_last = self.unplayed = True
 
@@ -1254,7 +1339,7 @@ class CallClaude(MeetingClaude):
         self.answers = []
         self.spoke_last, self.unplayed = True, False
         if text:
-            self.recent.append(f"Claude (you): {text}")
+            self.recent.append(f"{YOU_SAID} {text}")
         self.heard_line = text
         if "?" in text:
             self.asked_before = [*self.asked_before, text][-3:]
@@ -1382,9 +1467,7 @@ class CallClaude(MeetingClaude):
             close = getattr(self.run, "close", None)
             if close is not None:
                 close()
-            self.preface = "\n".join([FRESH, *self.recent])
-            if self.posted_topic:
-                self.preface += f"\n[The latest topic in the group's chat: {self.posted_topic}]"
+            self.preface = self.so_far()
         if self.lull:
             self.lull = False  # a look after a dropped reply starts without is_due()
             now = self.clock()
@@ -1397,7 +1480,7 @@ class CallClaude(MeetingClaude):
                                     "They have stopped, so speak now. If the last thing said was "
                                     "unclear or unfinished, ask them what they meant." + self.interests_tip())]
             self.finished = None
-        elif len(self.answers) > 1 and self.answering() and any(l.speaker != CHAT for l in batch):
+        elif self.aloud and len(self.answers) > 1 and self.answering() and any(l.speaker != CHAT for l in batch):
             now = self.clock()
             so_far = " ".join(l.text for l in self.answers if l.name)
             room = [*room, Line(ROOM, now, now, f"{self.answering()}'s answer to you so far, its pieces put together: "
@@ -1414,7 +1497,7 @@ class CallClaude(MeetingClaude):
                                 "these or other words, unless they talk about it: "
                                 + " / ".join(f'"{q}"' for q in self.asked_before))]
         spoken = any(l.speaker != CHAT and not only_filler(l.text) for l in batch)
-        if spoken and self.posted_topic and self.audience() == "Users":
+        if self.aloud and spoken and self.posted_topic and self.audience() == "Users":
             now = self.clock()
             room = [*room, Line(ROOM, now, now, f"Topic in the group's chat: \"{self.posted_topic}\" If you say "
                                 "something, end with \"topic\": that one, word for word, while they are still on it or "
@@ -1430,7 +1513,7 @@ class CallClaude(MeetingClaude):
         self.answering_chat = (bool(batch) and not spoken and max(batch, key=lambda l: l.start).speaker == CHAT
                                or any(l.speaker == CHAT and self.called(l) for l in batch)
                                or self.owes() and self.owed_in_chat and not typed_waits)
-        if self.looks == 0 and self.audience() == "Users":
+        if self.aloud and self.looks == 0 and self.audience() == "Users":
             self.preface = "\n".join(filter(None, [self.some_topics(), self.preface]))
         self.looks += 1
         self.recent.extend(format_line(l) for l in sorted(batch, key=lambda l: l.start))
@@ -1441,7 +1524,10 @@ class CallClaude(MeetingClaude):
             self.on_write(look.write)
         if look and (look.write or look.say and not self.withheld):
             self.owed_from = None
-        if look and look.say and look.topic and not self.answering_chat:  # there it's in writing already
+        if look and look.topic and not self.aloud:
+            if spoken:
+                self.post_topic(look.topic)
+        elif look and look.say and look.topic and not self.answering_chat:  # there it's in writing already
             self.topic = (look.say, look.topic)
             self.tell_topic()
         elif look and look.topic and not look.say and spoken and self.audience() == "Users":
@@ -1455,3 +1541,36 @@ class CallClaude(MeetingClaude):
         if not (look and (look.say or look.write)):
             call_events.add("silent")
         return Look(look.say, None, None, None, None) if look and look.say else None
+
+
+class ChatClaude(CallClaude):
+    """Covo's other half while ElevenLabs does the talking: it hears the call and
+    writes in the group's chat. `say` is only used to answer what is typed."""
+
+    aloud = False
+
+    def hear(self, lines):
+        super().hear(lines)
+        if not self.owed_in_chat:
+            self.owed_from = None  # said aloud: the voice answers
+
+    def is_due(self) -> bool:
+        """Silences and newcomers are the voice's."""
+        if self.new and self.talking() and all(l.speaker == CHAT for l in self.new) and (
+                self.clock() - self.new[0].start < CHAT_WAITS):
+            return False
+        return MeetingClaude.is_due(self)
+
+    def outdated(self, batch) -> bool:
+        return False  # writing interrupts nobody
+
+    def speak(self, text):
+        if self.answering_chat:
+            super().speak(text)
+
+    def played(self, seconds=0.0, text=""):
+        """The voice has said `text`: what people say next may be an answer to it."""
+        self.last_said = self.clock()
+        self.recent.append(f"{YOU_SAID} {text}")
+        # Not through CallClaude's: "Sam joined the call." may be its own words.
+        MeetingClaude.hear_room(self, f'Your voice said aloud: "{text}"')

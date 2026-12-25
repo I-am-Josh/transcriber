@@ -3,7 +3,7 @@
 Fed by call_events, so it shows what really went to Claude, not the meeting
 notes: Josh's words here come through the Convose call, transcribed apart from
 his microphone. Dim: heard, or skipped, or what became of a reply. White: the
-text sent to Claude, word for word. Yellow: what Claude said, also where the
+text sent to Claude, word for word. Yellow: what it said as Covo, also where the
 call so far is sent to it again.
 
 Main thread only.
@@ -38,9 +38,9 @@ def entry(event: dict) -> tuple[str, str] | None:
     if kind == "look" and event.get("input"):
         return "sent", f"Sent to Claude:\n{event['input']}"
     if kind == "silent":
-        return "dim", "Claude chose to say nothing"
+        return "dim", "Covo chose to say nothing"
     if kind == "said":
-        return "claude", f"Claude: {text}"
+        return "claude", f"Covo: {text}"
     if kind == "message":
         return "claude", f"Message to {event['to']}:\n{text}"
     if kind == "direct":
@@ -107,7 +107,7 @@ class VoiceLog:
 
     def write(self, style: str, text: str) -> None:
         for line in text.split("\n"):
-            own = style == "sent" and line.startswith("Claude (you): ")
+            own = style == "sent" and line.startswith("Covo (you): ")
             self.text.textStorage().appendAttributedString_(
                 AppKit.NSAttributedString.alloc().initWithString_attributes_(
                     line + "\n", self.styles["claude" if own else style]))

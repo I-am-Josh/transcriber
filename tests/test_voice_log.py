@@ -30,7 +30,7 @@ def test_it_shows_word_for_word_what_was_sent_to_claude(monkeypatch):
     for _, sent in calls:
         assert sent.strip() in shown
     assert "People in this call" in shown and EMPTY not in shown
-    assert "Claude chose to say nothing" in shown
+    assert "Covo chose to say nothing" in shown
 
 
 def test_what_was_skipped_said_and_played_shows_too():
@@ -40,7 +40,7 @@ def test_what_was_skipped_said_and_played_shows_too():
                   {"kind": "tab", "text": "[bot] filler: hmm"}, {"kind": "tab", "text": "[bot] mic is live"}):
         log.add({"at": 1000.0, **event})
     lines = [line.split("] ", 1)[1] for line in log.text.string().splitlines()]
-    assert lines == ["Skipped, may be its own voice: Okay.", "Heard Josh: Hi.", "Claude: Hello.", "Filler sound: hmm"]
+    assert lines == ["Skipped, may be its own voice: Okay.", "Heard Josh: Hi.", "Covo: Hello.", "Filler sound: hmm"]
 
 
 def test_the_windows_button_shows_and_hides_it_beside_the_notes():
@@ -65,7 +65,7 @@ def test_the_windows_button_shows_and_hides_it_beside_the_notes():
 
 def test_what_claude_said_is_yellow_in_the_call_so_far_too():
     log, _ = make_log()
-    log.add({"at": 1000.0, "kind": "look", "input": "[20:57] Call: Hi.\nClaude (you): Hello, Josh.\n[20:57] Call: Bye."})
+    log.add({"at": 1000.0, "kind": "look", "input": "[20:57] Call: Hi.\nCovo (you): Hello, Josh.\n[20:57] Call: Bye."})
     storage = log.text.textStorage()
 
     def color(text):
