@@ -1,4 +1,4 @@
-"""The window's Claude voice log: what the call ClaudeBot hears, as it hears it.
+"""The window's Covo voice log: what Claude hears in the call, as it hears it.
 
 Fed by call_events, so it shows what really went to Claude, not the meeting
 notes: Josh's words here come through the Convose call, transcribed apart from
@@ -14,6 +14,8 @@ from datetime import datetime
 import AppKit
 import Quartz
 
+import call_events
+
 PAD = 18
 FOLLOW_SLACK = 20  # pt from the end that still counts as "at the bottom"
 EMPTY = "What Claude hears in the call shows here once it's in one."
@@ -25,6 +27,8 @@ def entry(event: dict) -> tuple[str, str] | None:
     kind, text = event["kind"], event.get("text", "")
     if kind == "start":
         return "sent", f"New call, {datetime.fromtimestamp(event['at']):%d %b %H:%M}"
+    if kind == "voice":
+        return "sent", text
     if kind == "heard":
         if event.get("own"):
             return "dim", f"Skipped, may be its own voice: {text}"
@@ -38,7 +42,7 @@ def entry(event: dict) -> tuple[str, str] | None:
     if kind == "look" and event.get("input"):
         return "sent", f"Sent to Claude:\n{event['input']}"
     if kind == "silent":
-        return "dim", "Covo chose to say nothing"
+        return "dim", "Claude chose to say nothing"
     if kind == "said":
         return "claude", f"Covo: {text}"
     if kind == "message":
@@ -58,6 +62,8 @@ def entry(event: dict) -> tuple[str, str] | None:
     if kind == "tab":
         if text.startswith("[bot] filler: "):
             return "dim", f"Filler sound: {text[len('[bot] filler: '):]}"
+        if text.startswith(call_events.ELEVENLABS):
+            return "claude", f"Covo: {text[len(call_events.ELEVENLABS):]}"
         if "giving the line up" in text:
             return "dim", "Stopped, someone talked over it"
         if text.startswith(("[bot] message not sent", "[bot] removed ", "[bot] not removed", "[bot] not pinned", "[bot] opened a group", "[bot] left the call",

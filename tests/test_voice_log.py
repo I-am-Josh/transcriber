@@ -30,7 +30,7 @@ def test_it_shows_word_for_word_what_was_sent_to_claude(monkeypatch):
     for _, sent in calls:
         assert sent.strip() in shown
     assert "People in this call" in shown and EMPTY not in shown
-    assert "Covo chose to say nothing" in shown
+    assert "Claude chose to say nothing" in shown
 
 
 def test_what_was_skipped_said_and_played_shows_too():
@@ -74,3 +74,13 @@ def test_what_claude_said_is_yellow_in_the_call_so_far_too():
 
     assert color("Hello, Josh.") == AppKit.NSColor.systemYellowColor()
     assert color("Hi.") == color("Bye.") == AppKit.NSColor.whiteColor()
+
+
+def test_a_call_starts_with_what_powers_the_voice_and_shows_what_elevenlabs_said():
+    log, _ = make_log()
+    title = "Covo voice · ElevenLabs talks, Claude does the chat"
+    log.add({"at": 1000.0, "kind": "voice", "text": title})
+    log.add({"at": 1001.0, "kind": "tab", "text": "[bot] line 0 playing: Hi Sam."})
+    log.add({"at": 1002.0, "kind": "tab", "text": "[bot] line 3 playing: Hi."})  # shown when it was made
+    lines = [line.split("] ", 1)[1] for line in log.text.string().splitlines()]
+    assert lines == [title, "Covo: Hi Sam."]

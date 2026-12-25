@@ -23,6 +23,7 @@ import call_log
 
 SLOW = 3.0  # seconds from the end of the talk to its reply being heard
 ALIKE = 0.8  # how alike two replies are before one counts as a repeat
+ELEVENLABS = "[bot] line 0 playing: "  # the tab's log line for what ElevenLabs says; Claude's lines count from 1
 SMALL = 3  # words: a line this short ("Yeah, okay.") needs no reply
 
 _lock = threading.Lock()
@@ -162,6 +163,8 @@ def problems(events: list[dict]) -> list[tuple[float, str]]:
     for r in replies:
         if not r["play"] and r["fate"] not in ("withdrawn", "replaced"):  # those made way for a newer one
             out.append((r["said"], f"NEVER HEARD: {r['text'][:50]!r} ({r['fate'] or 'the tab never played it'})"))
+    if any(e["kind"] == "tab" and e["text"].startswith(ELEVENLABS) for e in events):
+        return sorted(out)  # ElevenLabs answered, and doesn't say what
     answered = {l["start"] for r in played for l in r["lines"]}
     for l in lines:
         if l["start"] not in answered and len(l["text"].split()) > SMALL:
@@ -192,6 +195,10 @@ def report(events: list[dict]) -> str:
             talk.append((e["start"], f"[{clock(e['start'])}-{clock(e['end'])}] {who}: {e['text']}"))
         elif e["kind"] == "background":
             talk.append((e["start"], f"[{clock(e['start'])}] (ignored, the call showed nobody speaking: {e['text']})"))
+        elif e["kind"] == "voice":
+            talk.append((e["at"], f"[{clock(e['at'])}] ({e['text']})"))
+        elif e["kind"] == "tab" and e["text"].startswith(ELEVENLABS):
+            talk.append((e["at"], f"[{clock(e['at'])}] Covo: {e['text'][len(ELEVENLABS):]}"))
         elif e["kind"] == "moderated":
             talk.append((e["at"], f"[{clock(e['at'])}] (moderation, {e['action']}: {e.get('name') or 'someone'}, "
                                   f"{e['reason']}: {e['text']})"))

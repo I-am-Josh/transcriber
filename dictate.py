@@ -1621,7 +1621,7 @@ class Dictation:
             return bot.feed(pcm, time.time(), speech, shown)
         return speech
 
-    # Main thread: the window's "Claude → call" buttons. `audience` is
+    # Main thread: the window's "Covo → call" buttons. `audience` is
     # "Team" or "Users"; None takes it out of the call.
     def set_call_bot(self, audience):
         if self.call_bot is not None:

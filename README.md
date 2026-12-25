@@ -53,35 +53,44 @@ too. The speech model stays loaded for the whole meeting.
 
 A bar floats at the bottom of the window:
 
-- **Claude → call · Users** / **Claude → call · Team** put ClaudeBot in the
+- **Covo → call · Users** / **Covo → call · Team** put Covo in the
   Convose call, with or without meeting notes. With **Users** it talks like a
   friendly guest, in short everyday sentences, about people's interests and how
   Convose works for them, never about the code, the repos or internal plans;
   with **Team** it's the usual: Josh and Eapen, the code, the product.
-  **Take Claude out of the call** stops it.
-- **Claude voice log** shows, beside the notes, exactly what the call ClaudeBot
-  hears and is sent, as it happens, and what it answers.
-- **Voice: Puck / Heart** picks its voice (remembered).
+  **Take Covo out of the call** stops it.
+- **Covo voice log** shows, beside the notes, exactly what Claude hears in the
+  call and is sent, as it happens, and what Covo says and writes. It starts with
+  what powers the voice.
+- The menu above the buttons says who talks and who writes, and picks the voice
+  (remembered; it can be changed during a call):
+  - **Covo voice · ElevenLabs talks, Claude does the chat**: ElevenLabs hears the
+    call and answers aloud by itself. Claude hears it too and does all the rest:
+    what people ask to have written, topics, corrections, levels, warnings and
+    removals, answers to what is typed, and moving on to a new group.
+  - **Puck voice** / **Heart voice · Claude talks (Kokoro, on this Mac) and does
+    the chat**: Claude does both.
 - **Start meeting notes** / **End meeting notes**, which asks whether to save them.
 
-The ClaudeBot call buttons start convose-web-next's dev server themselves if it isn't
-running, and open ClaudeBot's tab in your browser if no tab is on it. Who joined the call and their profile interests reach ClaudeBot even if
+The Covo call buttons start convose-web-next's dev server themselves if it isn't
+running, and open Covo's tab in your browser if no tab is on it. Who joined the call and their profile interests reach it even if
 it's put in the call after they joined.
 
-**ClaudeBot in the call.** For people to hear it, open a second browser tab on
+**Covo in the call.** For people to hear it, open a second browser tab on
 convose-web-next's dev server (port 3012), logged into a bot account, with
 `?bot=1&voice=claude` at the end of the address, and join the call from it. The
 tab sends what it hears in the call to Transcriber, which writes it down for
-the call ClaudeBot, and plays its replies, made on this Mac with Kokoro (free).
+Claude, and plays Covo's voice: ElevenLabs' (on its credits), or Claude's
+replies made on this Mac with Kokoro (free).
 It hears only the call, never your Mac's mic or your notes. It answers when
-someone says "ClaudeBot" or replies to it within 30 seconds, and gives way when
+someone says "Covo" (or "Claude" with users) or replies to it within 30 seconds, and gives way when
 someone really talks over it (not for a cough, a click or hum). The tab also
 tells it who is in the call, who joins and leaves, who is speaking and their
-profile interests. Adding ClaudeBot starts the dev server if nothing is
+profile interests. Adding Covo starts the dev server if nothing is
 listening on 3012 yet (its output goes to
 `~/Library/Logs/Transcriber-devserver.log`); taking it out leaves the server
 running. Quitting stops it, but only a server Transcriber started itself: if
-something else already listens on 3012, that is left alone. While meeting notes run, what the call ClaudeBot
+something else already listens on 3012, that is left alone. While meeting notes run, what Covo
 says also shows in them.
 
 **The notes ClaudeBot** comes with meeting notes. It reads what's been said,

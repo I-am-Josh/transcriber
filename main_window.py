@@ -1,7 +1,7 @@
 """Transcriber's window: the meeting notes, over the whole page, and a bar
-floating at the bottom with what you can start: ClaudeBot in the Convose call
-(for users or for the team), its voice, the notes and its voice log, which
-opens beside the notes. Until Start is pressed nothing is recorded, and the
+floating at the bottom with its voice, and what powers that, and what you can
+start: Covo in the Convose call (for users or for the team), the notes and its
+voice log, which opens beside the notes. Until Start is pressed nothing is recorded, and the
 page only says so.
 
 Main thread only.
@@ -12,27 +12,27 @@ import AppKit
 import objc
 import Quartz
 
-from meeting_window import VOICE_PREFIX
+from meeting_voice import powered_by
 
 TITLE = "Transcriber"
 HINT = "Press Start meeting notes to write down both sides of a call.\nNothing is recorded until then."
 LOG_SHARE = 1 / 3  # of the window's width the voice log takes when open
 BUTTON_RADIUS = 6
 FADE = 0.15  # s a button takes to come back after a press
-BAR_SPACE = 110  # pt kept clear under the notes, so the bar never covers them
+BAR_SPACE = 164  # pt kept clear under the notes, so the bar never covers them
 BAR_GAP = 18  # pt between the bar and the window's bottom edge
 BAR_BUTTON_HEIGHT = 44  # every control in the bar, menu included
 BAR_FONT = 15
 BAR_FILL = (0.25, 0.25, 0.28)  # one colour for the whole bar
 BAR_TEXT = (0.97, 0.97, 0.97)
-CALL_TITLES = {"Users": "Claude → call · Users", "Team": "Claude → call · Team"}
-LOG_TITLES = {False: "Claude voice log", True: "Hide Claude voice log"}
+CALL_TITLES = {"Users": "Covo → call · Users", "Team": "Covo → call · Team"}
+LOG_TITLES = {False: "Covo voice log", True: "Hide Covo voice log"}
 MEETING_TITLES = {False: "Start meeting notes", True: "End meeting notes"}
 # What things do, shown on hover.
 CALL_TIPS = {
-    "Users": "Puts Claude in the Convose call to talk with Convose users: a friendly guest that "
+    "Users": "Puts Covo in the Convose call to talk with Convose users: a friendly guest that "
              "never talks about the code. The bot tab (?bot=1&voice=claude) must be in the call.",
-    "Team": "Puts Claude in the Convose call to talk with the Convose team. "
+    "Team": "Puts Covo in the Convose call to talk with the Convose team. "
             "The bot tab (?bot=1&voice=claude) must be in the call.",
 }
 MEETING_TIPS = {
@@ -177,8 +177,7 @@ class MainDelegate(AppKit.NSObject):
         self.owner.toggle_log()
 
     def voiceChanged_(self, sender):
-        self.owner.voice = sender.titleOfSelectedItem()[len(VOICE_PREFIX):]  # shown when the bar is rebuilt
-        self.owner.on_voice(self.owner.voice)
+        self.owner.on_voice(self.owner.voices[sender.indexOfSelectedItem()])
 
 
 def fill(view, parent):
@@ -208,7 +207,7 @@ class MainWindow:
             ((0, 0), (940, 760)), style, AppKit.NSBackingStoreBuffered, False)
         self.window.setTitle_(TITLE)
         self.window.setReleasedWhenClosed_(False)
-        self.window.setContentMinSize_((560, 320))
+        self.window.setContentMinSize_((900, 320))  # the bar fits
         self.window.setAppearance_(AppKit.NSAppearance.appearanceNamed_(AppKit.NSAppearanceNameDarkAqua))
         self.window.setDelegate_(self.delegate)
         # The whole screen (bar the menu bar and Dock), every time it opens.
@@ -261,18 +260,24 @@ class MainWindow:
         self.bar_row.setOrientation_(AppKit.NSUserInterfaceLayoutOrientationHorizontal)
         self.bar_row.setAlignment_(AppKit.NSLayoutAttributeCenterY)
         self.bar_row.setSpacing_(10)
-        self.bar_row.setEdgeInsets_(AppKit.NSEdgeInsets(12, 14, 12, 14))
-        self.bar_row.setTranslatesAutoresizingMaskIntoConstraints_(False)
-        self.bar.addSubview_(self.bar_row)
+        # The voice above the buttons, always in sight.
+        self.bar_rows = AppKit.NSStackView.alloc().init()
+        self.bar_rows.setOrientation_(AppKit.NSUserInterfaceLayoutOrientationVertical)
+        self.bar_rows.setSpacing_(10)
+        self.bar_rows.setEdgeInsets_(AppKit.NSEdgeInsets(12, 14, 12, 14))
+        self.bar_rows.setTranslatesAutoresizingMaskIntoConstraints_(False)
+        self.bar_rows.addArrangedSubview_(self.voice_menu())
+        self.bar_rows.addArrangedSubview_(self.bar_row)
+        self.bar.addSubview_(self.bar_rows)
         for constraint in (
             self.hint.centerXAnchor().constraintEqualToAnchor_(page.centerXAnchor()),
             self.hint.centerYAnchor().constraintEqualToAnchor_(page.centerYAnchor()),
             self.bar.centerXAnchor().constraintEqualToAnchor_(content.centerXAnchor()),
             self.bar.bottomAnchor().constraintEqualToAnchor_constant_(content.bottomAnchor(), -BAR_GAP),
-            self.bar_row.topAnchor().constraintEqualToAnchor_(self.bar.topAnchor()),
-            self.bar_row.bottomAnchor().constraintEqualToAnchor_(self.bar.bottomAnchor()),
-            self.bar_row.leadingAnchor().constraintEqualToAnchor_(self.bar.leadingAnchor()),
-            self.bar_row.trailingAnchor().constraintEqualToAnchor_(self.bar.trailingAnchor()),
+            self.bar_rows.topAnchor().constraintEqualToAnchor_(self.bar.topAnchor()),
+            self.bar_rows.bottomAnchor().constraintEqualToAnchor_(self.bar.bottomAnchor()),
+            self.bar_rows.leadingAnchor().constraintEqualToAnchor_(self.bar.leadingAnchor()),
+            self.bar_rows.trailingAnchor().constraintEqualToAnchor_(self.bar.trailingAnchor()),
         ):
             constraint.setActive_(True)
         self.build_bar()
@@ -293,20 +298,12 @@ class MainWindow:
         button.setToolTip_(tip)
         self.bar_row.addArrangedSubview_(button)
 
-    def build_bar(self) -> None:
-        for view in list(self.bar_row.arrangedSubviews()):
-            self.bar_row.removeView_(view)
-        if self.call is None:
-            for audience, title in CALL_TITLES.items():
-                self.add_button(title, "callClicked:", CALL_TIPS[audience], audience)
-        else:
-            self.add_button(f"Take Claude out of the call · {self.call}", "callClicked:",
-                            "Claude stops listening and talking in the Convose call", "remove")
+    def voice_menu(self) -> FlatMenu:
         # Looks like the buttons: no bezel, the same fill, height and font.
         menu = FlatMenu.alloc().initWithFrame_pullsDown_(((0, 0), (120, BAR_BUTTON_HEIGHT)), False)
-        menu.addItemsWithTitles_([VOICE_PREFIX + name for name in self.voices])
+        menu.addItemsWithTitles_([powered_by(name) for name in self.voices])
         if self.voice in self.voices:
-            menu.selectItemWithTitle_(VOICE_PREFIX + self.voice)
+            menu.selectItemWithTitle_(powered_by(self.voice))
         menu.setBordered_(False)
         menu.setFont_(AppKit.NSFont.systemFontOfSize_weight_(BAR_FONT, AppKit.NSFontWeightSemibold))
         menu.set_fill(BAR_FILL)
@@ -315,11 +312,22 @@ class MainWindow:
             menu.intrinsicContentSize().width + 2 * BAR_BUTTON_HEIGHT * 0.4).setActive_(True)
         menu.setTarget_(self.delegate)
         menu.setAction_("voiceChanged:")
-        menu.setToolTip_("The voice Claude uses when it speaks in the call")
-        self.bar_row.addArrangedSubview_(menu)
+        menu.setToolTip_("Who talks as Covo in the call, and who writes in its chat. "
+                         "It can be changed during a call.")
+        return menu
+
+    def build_bar(self) -> None:
+        for view in list(self.bar_row.arrangedSubviews()):
+            self.bar_row.removeView_(view)
+        if self.call is None:
+            for audience, title in CALL_TITLES.items():
+                self.add_button(title, "callClicked:", CALL_TIPS[audience], audience)
+        else:
+            self.add_button(f"Take Covo out of the call · {self.call}", "callClicked:",
+                            "Covo stops listening, talking and writing in the Convose call", "remove")
         self.add_button(MEETING_TITLES[self.meeting], "meetingClicked:", MEETING_TIPS[self.meeting])
         self.add_button(LOG_TITLES[not self.log_pane.isHidden()], "logClicked:",
-                        "Exactly what Claude hears in the call and is sent, as it happens, and what it answers")
+                        "Exactly what Claude hears in the call and is sent, as it happens, and what Covo says and writes")
 
     def set_call(self, audience: str | None) -> None:
         self.call = audience
@@ -407,7 +415,7 @@ if __name__ == "__main__":
             window.set_meeting(True)
 
     window = MainWindow(on_call=lambda audience: window.set_call(audience), on_meeting=start_or_end,
-                        voices=["Puck", "Heart"], voice="Puck", on_voice=print)
+                        voices=["Covo", "Puck", "Heart"], voice="Covo", on_voice=print)
     VoiceLog(window.log_pane, bottom_space=BAR_SPACE)
     notes = MeetingWindow(window.notes_pane, on_claude=lambda: notes.set_claude("listening"), bottom_space=BAR_SPACE)
     timer = AppKit.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(0.5, True, lambda timer: add_line())

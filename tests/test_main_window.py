@@ -7,6 +7,7 @@ import Quartz
 
 import main_window as mw
 from meeting import Line
+from meeting_voice import CHOICES, powered_by
 from meeting_window import MeetingWindow
 
 app = AppKit.NSApplication.sharedApplication()
@@ -107,7 +108,7 @@ def test_button_removed_by_its_own_click():
 
 
 def voice_menu(window):
-    return next(v for v in window.bar_row.arrangedSubviews() if isinstance(v, mw.FlatMenu))
+    return next(v for v in window.bar_rows.arrangedSubviews() if isinstance(v, mw.FlatMenu))
 
 
 def test_menu_keeps_the_fill_and_hovers():
@@ -124,10 +125,10 @@ def test_menu_keeps_the_fill_and_hovers():
 
 def test_the_voice_picked_stays_shown():
     window, done = offscreen()
-    voice_menu(window).selectItemWithTitle_("Voice: Heart")
+    voice_menu(window).selectItemWithTitle_(powered_by("Heart"))
     window.delegate.voiceChanged_(voice_menu(window))
     window.toggle_log()  # redraws the bar
-    assert done == ["Heart"] and voice_menu(window).titleOfSelectedItem() == "Voice: Heart"
+    assert done == ["Heart"] and voice_menu(window).titleOfSelectedItem() == powered_by("Heart")
 
 
 def on_show(view):
@@ -179,3 +180,38 @@ def test_closing_ends_running_notes_and_only_hides_an_idle_window():
     for close in ways:
         close()
     assert len(closed) == 2 and done == ["meeting", "meeting"]  # which asks whether to save them
+
+
+def test_the_voice_menu_says_what_powers_each_voice():
+    done = []
+    window = mw.MainWindow(on_call=print, on_meeting=print, voices=list(CHOICES), voice="Heart", on_voice=done.append)
+    titles = ["Covo voice · ElevenLabs talks, Claude does the chat",
+              "Puck voice · Claude talks (Kokoro, on this Mac) and does the chat",
+              "Heart voice · Claude talks (Kokoro, on this Mac) and does the chat"]
+    menu = voice_menu(window)
+    assert list(menu.itemTitles()) == titles and menu.titleOfSelectedItem() == titles[2]
+    for title in titles:
+        menu.selectItemWithTitle_(title)
+        window.delegate.voiceChanged_(menu)
+    assert done == ["Covo", "Puck", "Heart"]
+    window.set_call("Users")  # the bar is rebuilt: still the one chosen
+    assert voice_menu(window).titleOfSelectedItem() == titles[2]
+
+
+def test_the_bar_fits_the_smallest_window():
+    window = mw.MainWindow(on_call=print, on_meeting=print, voices=list(CHOICES), voice="Covo", on_voice=print)
+    smallest = window.window.contentMinSize().width
+    for call in (None, "Users", "Team"):
+        window.set_call(call)
+        for meeting in (False, True):
+            window.set_meeting(meeting)
+            size = window.bar.fittingSize()
+            assert size.width <= smallest and size.height + mw.BAR_GAP < mw.BAR_SPACE
+
+
+def test_the_buttons_say_covo():
+    window, _ = offscreen()
+    content = window.window.contentView()
+    assert find(content, "Covo → call · Users") and find(content, "Covo → call · Team")
+    window.set_call("Users")
+    assert find(content, "Take Covo out of the call · Users")

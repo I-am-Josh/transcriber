@@ -290,3 +290,11 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-24, later still: it reads voice messages by their transcript, private
   and in the group's chat, marked "(voice message)". One without a transcript
   gets no reply. In moderation it counts as speech: a warning always comes first.
+- 2026-12-25: one bot, Covo, in two parts. ElevenLabs talks by default, since its turn-taking,
+  pronunciation and voice are far better than what we built; Claude hears the same call and does
+  all that's written or done (`ChatClaude` in `meeting_claude.py`: it never speaks and starts no
+  look for silences or newcomers). Puck and Heart, where Claude does both, stay in the menu. The
+  two may differ a little; each is told what the other said or posted. The tab does the ElevenLabs
+  side (convose-web-next's `covo.ts`) while the answers to `/hear` and `/log` say `"covo": true`.
+  Moderation warnings are only written now, never spoken; one counts after 20 s for someone talking.
+  Everywhere in calls its name is Covo ("Claude" still works with users).
