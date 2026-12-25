@@ -63,7 +63,7 @@ GROUP_WAIT = 300  # seconds the tab gets to come and open it: the dev server may
 READY = "[bot] ready"  # and when its page has loaded
 MOVED = "[bot] left the call for a new group"  # and its line when it has (also claude-runtime.ts)
 NEEDS_CLICK = "[bot] no sound yet: click once in this tab"
-DIRECT_MAX = 100_000  # bytes: a private chat's last 20 messages
+DIRECT_MAX = 100_000  # bytes: a private chat's last 30 messages
 LOG_MAX = 4000  # bytes; a line of the tab's own log, for Transcriber's
 LOCAL = re.compile(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$")
 # "src/bot/elevenLabs.js:108" is better said as "elevenLabs.js".
@@ -321,8 +321,10 @@ class Voice:
         # Called with (name, text, message id, what they typed before) for what
         # someone types in the group's chat.
         self.on_chat = None
-        # Called with (name, messages, link of the call's group or None) for a private chat; returns the reply or None.
+        # Called with (name, messages, link of the call's group or None, chat id or None) for a private chat;
+        # returns what the tab is to send, as DirectMessages.reply does, or None.
         self.on_direct = None
+        self.on_direct_level = None  # called with a private chat's id; returns DirectMessages.level()
         # Called when the tab can't make a sound before someone clicks in it.
         self.on_needs_click = None
         # Called when the tab has left a call for a new group's.
@@ -462,7 +464,7 @@ class Voice:
                     return
                 body = self.rfile.read(length)
                 # Handed on before answering, so it is in when the tab hears back.
-                # For /hear: {"withdrawn": id, "speech": chance (when it can tell)}; for /direct: {"text": reply}.
+                # For /hear: {"withdrawn": id, "speech": chance (when it can tell)}; for /direct: what direct.py returns.
                 # "elevenLabs", with /hear and /log: ElevenLabs is to talk in the call now.
                 answer = None
                 try:
@@ -489,9 +491,13 @@ class Voice:
                                           [str(text) for text in earlier] if isinstance(earlier, list) else [])
                     elif path == "/direct":
                         said = json.loads(body.decode("utf-8", "replace"))
-                        if voice.on_direct is not None and said["messages"]:
-                            reply = voice.on_direct(str(said["name"]), said["messages"], said.get("call"))
-                            answer = json.dumps({"text": reply}).encode() if reply else None
+                        reply = None
+                        if said.get("judge"):
+                            if voice.on_direct_level is not None:
+                                reply = voice.on_direct_level(str(said["chat"]))
+                        elif voice.on_direct is not None and said["messages"]:
+                            reply = voice.on_direct(str(said["name"]), said["messages"], said.get("call"), said.get("chat"))
+                        answer = json.dumps(reply).encode() if reply else None
                     elif path == "/log":
                         # What the tab did with ClaudeBot's lines (spoken, held, posted, given
                         # up), so a line that was never heard can be traced afterwards.

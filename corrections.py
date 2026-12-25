@@ -106,10 +106,11 @@ when the talk flows idiomatically and there is no repeated pattern of learner's 
 mistakes; "no" when there is one, or when they get by with simple, careful or stilted \
 phrases.
 
-Then, without changing those marks, for the person to read, in plain friendly words a learner understands:
-- "good": what they do best, from the aspect you marked highest, 3 to 8 words.
+Then, without changing those marks, for the person to read. Use short, easy words that a \
+beginner knows, and as few as you can: no grammar terms where an example shows it.
+- "good": what they do best, from the aspect you marked highest, 3 to 6 words.
 - "improve": for each aspect marked below C2, the one thing that most kept that mark \
-down, under 12 words. It must be the real reason for the mark. Where you can, show it with their own words: 'Past tense: "I go \
+down, under 10 words. It must be the real reason for the mark. Where you can, show it with their own words: 'Past tense: "I go \
 yesterday" → "I went yesterday"'. Only what they clearly said and got wrong, or a real \
 limit such as very short answers: never a word that may be misheard, an accent, or \
 "uh". Everyone in the group reads it, so never \
@@ -127,12 +128,16 @@ ASPECTS = {"range": "Vocabulary", "accuracy": "Grammar", "fluency": "Fluency",
            "interaction": "Conversation", "coherence": "Linking ideas"}
 
 
-def level_input(said) -> str:
-    """What Claude judges a level from: `said` is their lines, as (text, seconds)."""
+def level_input(said, speed: bool = True) -> str:
+    """What Claude judges a level from: `said` is their lines, as (text, seconds).
+    No `speed` for what was written."""
+    numbered = [f"{n}. {text}" for n, (text, _) in enumerate(said, 1)]
+    if not speed:
+        return "\n".join(numbered)
     words = words_in(said)
     seconds = max(1.0, sum(length for _, length in said))
     return "\n".join([f"Speed: {words / seconds * 60:.0f} words a minute. "
-                      f"Words per line: {words / len(said):.0f}.", "", *(f"{n}. {text}" for n, (text, _) in enumerate(said, 1))])
+                      f"Words per line: {words / len(said):.0f}.", "", *numbered])
 
 
 def in_english(answer: str, said) -> list:
@@ -182,16 +187,18 @@ def level_reasons(answer: str) -> str:
     return "".join(lines)
 
 
-def level_message(name: str, level: str, before: str | None = None) -> str:
-    """`before`: the level given at LEVEL_WORDS, when this is the second look."""
-    if before == level:
-        return (f"I've now heard about {LEVEL_AGAIN} words from {name}, and I still assess their "
-                f"English level to be around {level}.")
-    if before:
-        return (f"I've now heard about {LEVEL_AGAIN} words from {name}, and I've updated their "
-                f"English level from {before} to around {level}.")
-    return (f"Now that I've heard enough words from {name}, I have assessed their "
-            f"English level to be around {level}.")
+def level_message(name: str | None, level: str, before: str | None = None) -> str:
+    """`name` None: to themselves, in a private chat. `before`: the level given at
+    LEVEL_WORDS, when this is the second look."""
+    if name is None:
+        if before is None:
+            return f"From our chat, your English level is around {level}."
+        now = f"still around {level}" if before == level else f"around {level}, not {before}"
+        return f"We've chatted more now: your English level is {now}."
+    if before is None:
+        return f"From what I've heard, {name}'s English level is around {level}."
+    now = f"still around {level}" if before == level else f"around {level}, not {before}"
+    return f"I've now heard more from {name}: {now}."
 
 
 def message(name: str, mistake: str, correction: str) -> str:
@@ -216,6 +223,17 @@ def found(answer: str, names) -> list[tuple[str, str]]:
                 and sum(to == name for to, _ in out) < MAX_EACH):
             out.append((name, message(name, mistake, correction)))
     return out
+
+
+def ask_claude(prompt: str, text: str, model: str = MODEL, run=stream, claude=None) -> str:
+    args = [claude or find_claude(), "-p", "--output-format", "stream-json", "--verbose",
+            "--model", model, "--effort", "low", "--system-prompt", prompt,
+            "--tools", "", "--strict-mcp-config", "--setting-sources", "project,local"]
+    done = run(args, input=text, on_line=lambda line: None, timeout=TIMEOUT, cwd=tempfile.gettempdir())
+    answer = _answer(done.stdout)
+    if answer.get("is_error"):
+        raise RuntimeError(answer.get("result"))
+    return answer.get("result") or ""
 
 
 class Corrector:
@@ -262,14 +280,7 @@ class Corrector:
                 print(f"[corrections] {error}", flush=True)
 
     def ask(self, prompt: str, text: str, model: str = MODEL) -> str:
-        args = [self.claude or find_claude(), "-p", "--output-format", "stream-json", "--verbose",
-                "--model", model, "--effort", "low", "--system-prompt", prompt,
-                "--tools", "", "--strict-mcp-config", "--setting-sources", "project,local"]
-        done = self.run(args, input=text, on_line=lambda line: None, timeout=TIMEOUT, cwd=tempfile.gettempdir())
-        answer = _answer(done.stdout)
-        if answer.get("is_error"):
-            raise RuntimeError(answer.get("result"))
-        return answer.get("result") or ""
+        return ask_claude(prompt, text, model, self.run, self.claude)
 
     def words_needed(self, name: str) -> int:
         return LEVEL_AGAIN if name in self.levels else LEVEL_WORDS

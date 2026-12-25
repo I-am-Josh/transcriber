@@ -5,17 +5,18 @@ latest messages and gets the reply as the answer. Its own Claude, asked afresh
 each time: it knows nothing of the calls, the groups or other people's chats, so
 it can't pass anything on. The one thing it's told is the link of the group whose
 call it's in, if that's a public one, to invite them there. faq.md says how to
-answer what people often ask.
+answer what people often ask. Their English is corrected and judged next to that,
+as in the group's chat (private_english.py).
 """
-import tempfile
 import threading
 from pathlib import Path
 
 import call_events
-from meeting_claude import NOTHING, _answer, find_claude, stream
+from corrections import ask_claude
+from meeting_claude import NOTHING, stream
+from private_english import PrivateEnglish
 
 MODEL = "sonnet"
-TIMEOUT = 60
 FAQ = Path(__file__).parent / "faq.md"
 AT_ONCE = 3  # replies being made; others wait their turn
 
@@ -34,10 +35,15 @@ they didn't ask about. Be warm, and help when they ask something.
 - If asked, you're an AI, made by Anthropic, that Convose is trying out in its calls. You can't \
 see here what happened in calls or groups, or what others wrote, and you can't change anything \
 in the app, so never claim to; for that, or for complaints, they can write to the Convose team.
+- Their English is seen to apart from your reply: mistakes get their own messages with ❌ and ✅, \
+and their level (A1 to C2) comes by itself once they've said enough, also as the rating of English \
+on their profile. So don't correct, repeat or praise their English in your reply unless they ask \
+about it. If they ask for their level, go by the "Right now" lines, and get them talking about \
+something: typing or voice messages both count, and they needn't join a call for it.
 - In the groups you do remove people who post ads or stay abusive after a warning. If someone \
 asks why they were removed, say that may be why, that you can't look it up here, and that they \
 can join another group. Never deny it or argue.
-- A "Right now" line before the chat says whether you're in a group call people can join. \
+- The "Right now" lines before the chat say whether you're in a group call people can join. \
 Bring the call up only when they want to talk or call. To invite them, end your message with the link \
 alone on its last line, exactly as given: it shows as a card with a Join button. Never make up \
 a link, or send the same one twice in a row.
@@ -63,9 +69,9 @@ def prompt() -> str:
     return f"{PROMPT}\nHow to answer what people often ask, for you only:\n\n{faq}\n"
 
 
-def as_text(name: str, messages, call: str | None = None) -> str:
+def as_text(name: str, messages, call: str | None = None, english: str | None = None) -> str:
     now = f"you're in a group call they can join: {call}" if call else "you're in no group call they can join."
-    return "\n".join([f"Right now {now}", f"The chat with {name} so far, the latest last:",
+    return "\n".join([f"Right now {now}", *([english] if english else []), f"The chat with {name} so far, the latest last:",
                       *(f"{'You' if m.get('me') else name}: {' '.join(str(m.get('text', '')).split())}" for m in messages)])
 
 
@@ -73,21 +79,43 @@ class DirectMessages:
     def __init__(self, run=stream, claude=None):
         self.run, self.claude = run, claude
         self.turns = threading.Semaphore(AT_ONCE)
+        self.english = PrivateEnglish(self.ask)
+
+    def ask(self, prompt: str, text: str, model: str) -> str:
+        return ask_claude(prompt, text, model, self.run, self.claude)
 
     # The voice server's threads: each request has its own, and waits here
-    def reply(self, name: str, messages: list[dict], call: str | None = None) -> str | None:
-        """What to write back, or None for nothing. `call`: the link of the group whose call it's in."""
-        args = [self.claude or find_claude(), "-p", "--output-format", "stream-json", "--verbose",
-                "--model", MODEL, "--effort", "low", "--system-prompt", prompt(),
-                "--tools", "", "--strict-mcp-config", "--setting-sources", "project,local"]
+    def reply(self, name: str, messages: list[dict], call: str | None = None, chat: str | None = None) -> dict | None:
+        """What to write back: any of "corrections" (messages to send first), "text", and "judge"
+        (the tab is to ask for level() now). None for nothing. `call`: the link of the group whose
+        call it's in. `chat`: the chat's id, without which their English is left alone."""
         name = " ".join(name.split())
+        out, checking, found = {}, None, []
         with self.turns:
-            done = self.run(args, input=as_text(name, messages, call), on_line=lambda line: None, timeout=TIMEOUT,
-                            cwd=tempfile.gettempdir())
-        answer = _answer(done.stdout)
-        if answer.get("is_error"):
-            raise RuntimeError(answer.get("result"))
-        text = (answer.get("result") or "").strip()
-        text = None if not text or text.rstrip(".").upper() == NOTHING else text
-        call_events.add("direct", name=name, text=str(messages[-1].get("text", "")), reply=text)
-        return text
+            lines = self.english.hear(chat, messages) if chat else []
+            if lines:  # meanwhile, so the reply doesn't wait for it to start
+                checking = threading.Thread(target=self.check, args=(lines, found), daemon=True)
+                checking.start()
+            text = self.ask(prompt(), as_text(name, messages, call, self.english.about(chat) if chat else None), MODEL).strip()
+            if checking:
+                checking.join()
+        text = None if text.rstrip(".").upper() in ("", NOTHING) else text
+        call_events.add("direct", name=name, text=str(messages[-1].get("text", "")), reply=text, corrections=found)
+        if found:
+            out["corrections"] = found
+        if text:
+            out["text"] = text
+        if chat and self.english.missing(chat) == 0:
+            out["judge"] = True
+        return out or None
+
+    def check(self, lines: list[str], found: list[str]) -> None:
+        try:
+            found += self.english.corrections(lines)
+        except Exception as error:  # the reply still goes
+            print(f"[private english] not checked: {error}", flush=True)
+
+    def level(self, chat: str) -> dict | None:
+        """Their level, when it's due: takes too long to hold up a reply."""
+        with self.turns:
+            return self.english.level(chat)

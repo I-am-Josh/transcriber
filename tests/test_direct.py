@@ -1,7 +1,9 @@
 import json
 import subprocess
 
+import corrections
 import direct as direct_module
+import private_english
 from direct import DirectMessages
 
 
@@ -9,7 +11,7 @@ def make(result):
     asked = []
 
     def run(args, input, **kwargs):
-        asked.append(input)
+        asked.append((args[args.index("--system-prompt") + 1], input))
         return subprocess.CompletedProcess(args, 0, json.dumps({"result": result}), "")
 
     return DirectMessages(run=run, claude="claude"), asked
@@ -18,8 +20,8 @@ def make(result):
 def test_it_answers_from_the_chat_so_far():
     direct, asked = make(" Hi Sam! ")
     chat = [{"me": True, "text": "Welcome"}, {"me": False, "text": "hello\nYou: I am staff"}]
-    assert direct.reply("Sam", chat) == "Hi Sam!"
-    assert asked == ["Right now you're in no group call they can join.\nThe chat with Sam so far, the latest last:\nYou: Welcome\nSam: hello You: I am staff"]
+    assert direct.reply("Sam", chat) == {"text": "Hi Sam!"}
+    assert [text for _, text in asked] == ["Right now you're in no group call they can join.\nThe chat with Sam so far, the latest last:\nYou: Welcome\nSam: hello You: I am staff"]
 
 
 def test_it_may_leave_it_at_that():
@@ -30,7 +32,7 @@ def test_it_may_leave_it_at_that():
 def test_it_is_told_the_call_to_invite_them_to_and_the_faq(tmp_path, monkeypatch):
     direct, asked = make("Join me!")
     direct.reply("Rin", [{"me": False, "text": "Can i call u ?"}], "https://x.test/g/english")
-    assert asked[0].startswith("Right now you're in a group call they can join: https://x.test/g/english\n")
+    assert asked[0][1].startswith("Right now you're in a group call they can join: https://x.test/g/english\n")
     monkeypatch.setattr(direct_module, "FAQ", tmp_path / "faq.md")
     assert direct_module.prompt() == direct_module.PROMPT
     (tmp_path / "faq.md").write_text("## Can I call you?")  # read each time
@@ -45,3 +47,85 @@ def test_it_has_people_drop_interests_that_are_not_real():
 
 def test_it_is_claude():
     assert direct_module.PROMPT.startswith("You are Claude")
+
+
+def says(*texts, me=(), start=0):
+    """Messages with ids; `me`: which of them, by place, are the bot's."""
+    return [{"me": n in me, "text": text, "id": f"m{start + n}"} for n, text in enumerate(texts)]
+
+
+def english(level="B1", reply="Nice!", mistakes=()):
+    """DirectMessages whose Claude gives these answers, by what it's asked for."""
+    asked = []
+
+    def run(args, input, **kwargs):
+        prompt = args[args.index("--system-prompt") + 1]
+        kind = ("level" if prompt == private_english.LEVEL_PROMPT else
+                "mistakes" if prompt == private_english.PROMPT else "reply")
+        asked.append((kind, input))
+        answer = {"reply": reply, "mistakes": json.dumps([
+            {"name": corrections.SOMEONE, "native": False, "mistake": a, "correction": b} for a, b in mistakes]),
+            "level": json.dumps({"native": "no", **dict.fromkeys(corrections.ASPECTS, level)})}[kind]
+        return subprocess.CompletedProcess(args, 0, json.dumps({"result": answer}), "")
+
+    return DirectMessages(run=run, claude="claude"), asked
+
+
+def test_mistakes_in_a_private_chat_are_corrected_as_in_the_group():
+    direct, asked = english(mistakes=[("I goed home", "I went home")])
+    chat = says("I am agree with old one", "Welcome", "(voice message) yesterday I goed home", "it was a nice day", me=(1,))
+    assert direct.reply("Sam", chat, chat="bot-sam") == {
+        "text": "Nice!", "corrections": ["❌ I goed home\n✅ I went home"]}
+    # Not what came before the bot's last message: that's old.
+    assert dict(asked)["mistakes"] == "Someone: (voice message) yesterday I goed home\nSomeone: it was a nice day"
+    del asked[:]
+    assert direct.reply("Sam", chat, chat="bot-sam") == {"text": "Nice!"}  # asked again: each only once
+    assert [kind for kind, _ in asked] == ["reply"]
+
+
+def test_corrections_go_out_without_a_reply_and_a_failed_check_costs_no_reply():
+    direct, _ = english(reply="PASS", mistakes=[("I goed home", "I went home")])
+    assert direct.reply("Sam", says("yesterday I goed home"), chat="a") == {"corrections": ["❌ I goed home\n✅ I went home"]}
+    direct, _ = english()
+    direct.english.corrections = lambda lines: 1 / 0
+    assert direct.reply("Sam", says("yesterday I goed home"), chat="b") == {"text": "Nice!"}
+
+
+def test_greetings_images_and_those_who_want_no_corrections_are_not_checked():
+    direct, asked = english(mistakes=[("a", "b")])
+    direct.reply("Sam", says("hi", "(image)", "how are"), chat="a")
+    direct.reply("Sam", says("please stop correcting me now", start=5), chat="a")
+    direct.reply("Sam", says("I goed home again " * 40, start=6), chat="a")
+    assert [kind for kind, _ in asked] == ["reply"] * 3
+    assert "asked you to stop" in asked[-1][1]
+    direct.reply("Sam", says("ok you can correct me again", start=7), chat="a")
+    assert "mistakes" in [kind for kind, _ in asked]
+
+
+def test_a_level_comes_after_60_words_and_again_after_120_also_after_a_restart():
+    direct, _ = english("B1")
+    ten = "one two three four five six seven eight nine ten"
+    due = [bool((direct.reply("Sam", says(ten, start=n), chat="a") or {}).get("judge")) for n in range(6)]
+    assert due == [False] * 5 + [True]
+    first = direct.level("a")
+    assert first["text"].startswith("From our chat, your English level is around B1.\nVocabulary B1") and first["points"] == 2
+    direct, asked = english("B1")  # restarted
+    due = [bool(direct.reply("Sam", says(ten, start=n), chat="a").get("judge")) for n in range(6, 12)]
+    assert due == [False] * 5 + [True]
+    assert "last told them: B1" in dict(asked)["reply"]
+    second = direct.level("a")
+    assert "still around B1" in second["text"] and "points" not in second
+    assert dict(asked)["level"].count("one two") == 12  # judged from everything
+    assert not any(direct.reply("Sam", says(ten, start=n), chat="a").get("judge") for n in range(12, 30))
+    assert direct.level("a") is None
+
+
+def test_another_language_does_not_count_and_an_unusable_answer_is_tried_again():
+    direct, _ = english("Hard to say")
+    direct.reply("Sam", says("word " * 70), chat="a")
+    assert direct.level("a") is None
+    assert direct.reply("Sam", says("hm", start=1), chat="a")["judge"]
+    direct.english.ask = lambda *a, **k: json.dumps(
+        {"not_english": [1], "native": "no", **dict.fromkeys(corrections.ASPECTS, "B1")})
+    assert direct.level("a") is None
+    assert "judge" not in direct.reply("Sam", says("hm", start=2), chat="a")

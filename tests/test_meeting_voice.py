@@ -512,9 +512,21 @@ def test_a_private_message_is_answered_in_the_same_request(served):
             method="POST", headers={"Origin": "http://localhost:3012"}), timeout=5)
 
     assert write([{"me": False, "text": "hi"}]).status == 204  # ClaudeBot isn't there
-    served.on_direct = lambda name, messages, call: f"Hi {name}, {messages[-1]['text']}!" if len(messages) == 1 else None
+    served.on_direct = lambda name, messages, call, chat: (
+        {"text": f"Hi {name}, {messages[-1]['text']}!"} if len(messages) == 1 else None)
     assert json.loads(write([{"me": False, "text": "hi"}]).read()) == {"text": "Hi Sam, hi!"}
     assert write([{"me": False, "text": "hi"}] * 2).status == 204
+
+
+def test_the_tab_asks_for_someones_level_in_a_request_of_its_own(served):
+    def ask():
+        return urllib.request.urlopen(urllib.request.Request(
+            "http://127.0.0.1:8793/direct", data=json.dumps({"chat": "a-b", "judge": True}).encode(),
+            method="POST", headers={"Origin": "http://localhost:3012"}), timeout=5)
+
+    assert ask().status == 204
+    served.on_direct_level = lambda chat: {"text": f"B1 in {chat}", "points": 2}
+    assert json.loads(ask().read()) == {"text": "B1 in a-b", "points": 2}
 
 
 def test_a_group_waits_for_the_tab_and_is_handed_over_once(tmp_path, clock, monkeypatch):

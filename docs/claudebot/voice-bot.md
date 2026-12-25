@@ -312,3 +312,14 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   put in for Users and moving on after 5 minutes (`Voice.auto_groups`). Whatever changes in the
   voice bot goes for Users and Team alike (Josh); only what they're about differs: talk of the
   code, and new public groups, which stay off for Team because anyone can join them.
+- 2026-12-25, night: private chats get the same corrections (❌ ✅, a message each, before the reply)
+  and the same level at 60 and 120 of their words, also set on their profile (Josh). Typed and
+  voice messages both count (`private_english.py`). The replying Claude no longer corrects by
+  itself. What was said till the second level is kept in Application Support's
+  `private-english.json`, so a restart judges nobody anew; "stop correcting me" lasts until
+  "correct me". The level is a second request from the tab, as it takes too long for a reply.
+  Level messages are about 16% shorter, in easier words (Josh), in the group too.
+- Same night, messages left unanswered: a missed call right after a voice message hid it, and the
+  phone app adds a transcript only after sending, which the tab didn't notice. Calls are now
+  skipped, a transcript is waited for (up to about 80 s), and messages from the last 24 hours, not
+  1, are answered when the bot is switched on.

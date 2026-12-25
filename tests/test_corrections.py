@@ -52,8 +52,7 @@ def test_a_level_is_posted_once_when_enough_was_heard():
         corrector.check()
     corrector.hear("Josh", line, 3.0)
     corrector.check()
-    assert [post.split("\n")[0] for post in posted] == ["Now that I've heard enough words from Josh, I have assessed their "
-                      "English level to be around B2."]
+    assert [post.split("\n")[0] for post in posted] == ["From what I've heard, Josh's English level is around B2."]
 
 
 def test_no_level_is_posted_when_the_answer_isnt_one():
@@ -132,7 +131,8 @@ def test_another_language_does_not_count_towards_a_level():
     assert len(posts) == 1 and "B2" in posts[0] and "moths" not in asked[1]
 
 
-@pytest.mark.parametrize("second, said", [("B2", "still assess"), ("C1", "from B2 to around C1")])
+@pytest.mark.parametrize("second, said", [
+    ("B2", "I've now heard more from Ann: still around B2."), ("C1", "I've now heard more from Ann: around C1, not B2.")])
 def test_the_level_is_looked_at_again_after_more_words(second, said):
     posts, asked = [], []
     corrector = corrections.Corrector(posts.append)
@@ -199,3 +199,9 @@ def test_the_level_goes_on_their_profile_and_again_only_if_it_changed(second, gi
 
 def test_a1_and_a2_are_one_point_and_c2_is_five():
     assert [corrections.points(level) for level in corrections.LEVELS] == [1, 1, 2, 3, 4, 5]
+
+
+def test_a_level_in_a_private_chat_is_told_to_them():
+    assert corrections.level_message(None, "B1") == "From our chat, your English level is around B1."
+    assert corrections.level_message(None, "B1", "B1") == "We've chatted more now: your English level is still around B1."
+    assert corrections.level_message(None, "B2", "B1") == "We've chatted more now: your English level is around B2, not B1."
