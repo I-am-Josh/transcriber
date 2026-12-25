@@ -134,6 +134,9 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   before; in noise that is never quiet, still 0.8 s. Transcriber and voice are used
   once as someone joins, since the first use after a minute is slow, and the
   chirp before its first words goes 1.5 s after they join. Not yet heard live.
+- 2026-12-25: Kokoro says a "?" like a "." (measured, both voices), so "Want to try
+  it?" sounded like a statement. The prompt now asks for questions that are ones by
+  their words ("Would you like to try it?"); "Want…?" that slips by is said "Do you want…?".
 - Next: check it live in the Convose Team Private Group and log real reply gaps.
 - 2026-12-18 evening: a reply is dropped when someone in the call has started
   talking again before it's spoken (it answered "um, my question is" with "Go

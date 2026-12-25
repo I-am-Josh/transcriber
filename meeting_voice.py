@@ -86,7 +86,13 @@ COMMA_GAP = 0.18  # seconds
 CAPITALS = re.compile(r"\b(?!(?:IELTS|UEFA|ASMR)\b)(?=[A-Z]*[AEIOUY])[A-Z]{4,}\b")
 
 
+# Kokoro's voice doesn't rise at a "?": "Want to try it?" sounded like a statement.
+# The prompt asks for whole questions (meeting_claude.py); this one still slips by.
+WANT = re.compile(r"(^|[.?!,]\s+)(want)\b(?=[^.?!]*\?)", re.IGNORECASE)
+
+
 def speakable(text: str) -> str:
+    text = WANT.sub(lambda m: m[1] + ("Do" if m[2][0] == "W" else "do") + " you want", text)
     return CAPITALS.sub(lambda name: name[0].capitalize(), PATH.sub(r"\1", text))
 
 

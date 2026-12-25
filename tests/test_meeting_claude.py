@@ -653,6 +653,14 @@ def test_the_call_prompt_waits_out_an_unfinished_sentence():
 
 
 
+def test_its_questions_are_worded_as_questions():
+    # Kokoro says "Want to try it?" just like "Want to try it." (2026-12-25)
+    assert '"Would you like to try it?", not "Want to try it?"' in mc.CALL_PROMPT
+    # It copies the prompt's own examples: "Something about clothes?"
+    assert "something about" not in mc.CALL_PROMPT
+    assert "So your rule is" not in mc.USERS_PROMPT
+
+
 def test_users_prompt_fits_how_many_are_in_the_call():
     assert "With one person and you" in mc.USERS_PROMPT
     assert "interests they share" in mc.USERS_PROMPT

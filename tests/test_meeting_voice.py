@@ -16,6 +16,14 @@ def test_file_paths_are_said_as_file_names():
     assert mv.speakable("See src/bot/elevenLabs.js:108 and meeting.py.") == "See elevenLabs.js and meeting.py."
 
 
+def test_want_to_is_said_as_a_whole_question():
+    assert mv.speakable("Use simple words. Want to try it?") == "Use simple words. Do you want to try it?"
+    assert mv.speakable("Ashish, want a simple example?") == "Ashish, do you want a simple example?"
+    assert mv.speakable("Want me to explain one?") == "Do you want me to explain one?"
+    for whole in ("What do you want to try?", "If you want, we can stop. Okay?", "Would you want to?", "People want it."):
+        assert mv.speakable(whole) == whole
+
+
 def test_resample_length():
     assert len(mv.resample_24k_to_16k(np.zeros(2400, np.int16))) == 1600
 
