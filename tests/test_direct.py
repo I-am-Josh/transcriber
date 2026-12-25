@@ -31,7 +31,7 @@ def test_it_may_leave_it_at_that():
 
 def test_it_is_told_the_call_to_invite_them_to_and_the_faq(tmp_path, monkeypatch):
     direct, asked = make("Join me!")
-    direct.reply("Rin", [{"me": False, "text": "Can i call u ?"}], "https://x.test/g/english")
+    direct.reply("Mia", [{"me": False, "text": "Can i call u ?"}], "https://x.test/g/english")
     assert asked[0][1].startswith("Right now you're in a group call they can join: https://x.test/g/english\n")
     monkeypatch.setattr(direct_module, "FAQ", tmp_path / "faq.md")
     assert direct_module.prompt() == direct_module.PROMPT

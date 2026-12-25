@@ -851,7 +851,7 @@ def answered_call():
 
 
 def test_a_finished_answer_is_replied_to_soon_also_when_someone_types():
-    # 2026-12-23 17:12: Gamer DD's finished answer waited 14 s for a reply.
+    # 2026-12-23 17:12: A caller's finished answer waited 14 s for a reply.
     call, clock = answered_call()
     clock.now += 2
     call.hear([typed(clock, "No worries")])
@@ -1015,7 +1015,7 @@ def test_who_says_its_name_to_it(text, called):
 
 
 def test_the_latest_question_wins_over_a_reply_to_an_older_one():
-    # 2026-12-23 17:22: M. asked it something as it answered Gamer DD, and it went on with that.
+    # 2026-12-23 17:22: another asked it something as it answered a caller, and it went on with that.
     call, clock = group_call()
     older = answer(clock, "Give us some topics.")
     call.dropped = True  # one reply was left out already
@@ -1165,10 +1165,10 @@ def test_what_it_is_asked_to_write_goes_in_the_chat():
     call, clock = group_call()
     written = []
     call.on_write = written.append
-    call.run = fake_claude(['{"say": "It\'s in the chat, Rin.", "write": "Add sculpting to your profile."}',
+    call.run = fake_claude(['{"say": "It\'s in the chat, Mia.", "write": "Add sculpting to your profile."}',
                             '{"write": "Demon Slayer"}', '{"say": "Hi"}'], [])
     call.owed_from = clock()
-    assert call.ask([said(clock, "He asked you to write it, Claude.")]).say == "It's in the chat, Rin."
+    assert call.ask([said(clock, "He asked you to write it, Claude.")]).say == "It's in the chat, Mia."
     call.owed_from = clock()
     assert call.ask([said(clock, "Write the film's name, Claude.")]) is None
     assert call.owed_from is None  # that was the answer

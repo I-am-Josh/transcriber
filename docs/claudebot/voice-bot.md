@@ -325,7 +325,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   1, are answered when the bot is switched on.
 - 2026-12-25, later that night: levels came far too late (Josh), and mostly not for want of words. A
   line counted only when one person was surely its speaker, by who the call showed speaking, and a
-  noisy mic is shown all the time: 65 of Samson's 1178 words counted, none of Fareed's 625. The tab
+  noisy mic is shown all the time: 65 of one caller's 1178 words counted, none of another's 625. The tab
   now sends how loud each person's own sound is with the audio (`levels` on `/hear`), and who spoke
   goes by that; warnings still need one person shown alone. The first level comes at 40 words, not
   60 (`LEVEL_WORDS` says how well that does), in private chats too, and is judged at once in a

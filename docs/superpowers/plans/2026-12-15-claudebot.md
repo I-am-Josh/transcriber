@@ -331,7 +331,7 @@ The message's shape must match what the chat input sends for a plain text messag
 
 ### Task 9: End-to-end check
 
-- [ ] Start convose-web (`npm start` in `~/Desktop/convose-web`); in local Playwright, open two tabs: the test account (`10@2.in` / `asdfasdf`) in the owned test group `/g/claude-test-group`, and a bot tab with `?bot=1&voice=claude` logged into a second account, both in the group call.
+- [ ] Start convose-web (`npm start` in `~/Desktop/convose-web`); in local Playwright, open two tabs: the test account in the owned test group `/g/claude-test-group`, and a bot tab with `?bot=1&voice=claude` logged into a second account, both in the group call.
 - [ ] Start meeting notes in Transcriber, Invite ClaudeBot. Feed it lines (play speech near the mic or use a test hook) and check: a spoken line plays in the call; with constant talking it shows up as a chat message after about 8 s; a `Takeaways:` message appears in the group chat; switching Puck/Heart changes the next line.
 - [ ] "ClaudeBot, change the text X to Y in convose-web-next" with no other session active → a checkpoint commit if needed, then ClaudeBot's commit, visible on localhost:3000. With this session actively working in that repo → it holds off and says so.
 - [ ] Update the spec's "Settled" section with anything learned; commit.
