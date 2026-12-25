@@ -307,3 +307,8 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   words in all) if the points changed. The tab does it through the admin API
   (convose-web-next's `bot-level.ts`), which adds English if they don't list it and locks the
   level: they can't change it themselves after that.
+- 2026-12-25, later: with ElevenLabs talking there is no chirp or hum: Josh took them for the
+  old voice. "Auto create and join groups" in the window turns off both the group it opens when
+  put in for Users and moving on after 5 minutes (`Voice.auto_groups`). Whatever changes in the
+  voice bot goes for Users and Team alike (Josh); only what they're about differs: talk of the
+  code, and new public groups, which stay off for Team because anyone can join them.

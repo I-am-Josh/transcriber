@@ -215,3 +215,20 @@ def test_the_buttons_say_what_they_do():
     assert find(content, "Voice bot → call · Users") and find(content, "Voice bot → call · Team")
     window.set_call("Users")
     assert find(content, "Take the voice bot out of the call · Users")
+
+
+def test_auto_groups_can_be_turned_off_and_the_users_tip_says_what_it_does_then():
+    done = []
+    window = mw.MainWindow(on_call=print, on_meeting=print, voices=["Puck"], voice="Puck", on_voice=print,
+                           auto_groups=True, on_auto_groups=done.append)
+    content = window.window.contentView()
+    assert window.groups_box.title() == "Auto create and join groups" and window.groups_box.state()
+    assert "new English group" in find(content, "Voice bot → call · Users").toolTip()
+    window.groups_box.performClick_(None)
+    assert done == [False] and not window.groups_box.state()
+    tip = find(content, "Voice bot → call · Users").toolTip()
+    assert "new English group" not in tip and "join a call from" in tip
+    window.groups_box.performClick_(None)
+    assert done == [False, True]
+    assert not mw.MainWindow(on_call=print, on_meeting=print, voices=["Puck"], voice="Puck", on_voice=print,
+                             auto_groups=False).groups_box.state()

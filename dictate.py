@@ -1573,7 +1573,8 @@ class Dictation:
     def open_window(self):
         self.main_window = MainWindow(on_call=self.set_call_bot, on_meeting=self.toggle_meeting_notes,
                                       voices=list(CHOICES), voice=self.voice.voice_name,
-                                      on_voice=self.set_voice)
+                                      on_voice=self.set_voice, auto_groups=self.voice.auto_groups,
+                                      on_auto_groups=self.voice.set_auto_groups)
         self.voice_log = VoiceLog(self.main_window.log_pane, bottom_space=BAR_SPACE)
         call_events.listener = lambda event: self.ui(self.voice_log.add, event)
         self.main_window.show()

@@ -55,7 +55,7 @@ A bar floats at the bottom of the window:
 
 - **Voice bot → call · Users** / **Voice bot → call · Team** put the voice bot
   chosen in the menu above them in a Convose call, with or without meeting notes.
-  With **Users** it opens a new English group and starts its call, unless its
+  With **Users** it opens a new English group and starts its call (see below), unless its
   browser tab is in a call already, and talks like a friendly guest, never about
   the code, the repos or internal plans; with **Team** you join the call from its
   browser tab, and it's the usual: Josh and Eapen, the code, the product.
@@ -63,6 +63,11 @@ A bar floats at the bottom of the window:
 - **Voice bot log** shows, beside the notes, exactly what Claude hears in the
   call and is sent, as it happens, and what the voice bot says and writes. It
   starts with who does what.
+- **Auto create and join groups** (on unless you turn it off, remembered): with
+  Users, the voice bot creates a new English group and joins its call, and moves
+  on to another when people there have talked with each other for 5 minutes
+  without needing it. Off, it creates none and stays in the call you put it in.
+  In Team calls it never creates groups.
 - The menu above the buttons says who decides what to say and who does the chat
   (remembered; it can be changed during a call):
   - **ElevenLabs voice · ElevenLabs decides what to say, Claude does the chat**:

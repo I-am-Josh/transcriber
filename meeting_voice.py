@@ -303,6 +303,7 @@ class Voice:
         self.clock = clock
         self.settings = Path(settings)
         self.voice_name = self.saved_voice()
+        self.auto_groups = self.saved().get("auto_groups") is not False  # it opens groups by itself
         self.audience = self.saved_audience()
         self.in_call = False  # it was put in the call: dictate.py says so
         self.work = queue.Queue()  # items said but not yet made into audio
@@ -351,7 +352,7 @@ class Voice:
             return {}
         return data if isinstance(data, dict) else {}
 
-    def save(self, key: str, value: str):
+    def save(self, key: str, value: str | bool):
         """Remember one setting, keeping the others."""
         data = self.saved()
         data[key] = value
@@ -596,12 +597,22 @@ class Voice:
         Like a message, not taken back by withdraw() or forget()."""
         return self.add("post", text, pin=pin)
 
+    def set_auto_groups(self, on: bool) -> None:
+        """Whether it opens groups by itself from now on, remembered."""
+        self.auto_groups = on
+        self.save("auto_groups", on)
+        if not on:
+            self.group = None  # nor one the tab hasn't opened yet
+
     def open_group(self, bye: str | None = None, after_load: bool = False) -> None:
         """Have the tab create a group, with one of the English icons, and start
         a call in it: when it next asks, even if it's still to be opened.
         With `bye` it leaves the call it's in for it, posting that in its chat.
         `after_load`: the dev server is only starting, and a tab that's open already will
-        reload for it, dropping its call (2026-12-24 18:48): it waits for that."""
+        reload for it, dropping its call (2026-12-24 18:48): it waits for that.
+        Nothing with `auto_groups` off."""
+        if not self.auto_groups:
+            return
         icon = group_icon.pick(self.saved().get("icon"))
         if icon is not None:
             self.save("icon", icon[0])

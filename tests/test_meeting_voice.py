@@ -532,6 +532,23 @@ def test_a_group_waits_for_the_tab_and_is_handed_over_once(tmp_path, clock, monk
     assert voice.next_speech(0.1) is None  # a tab opened much later doesn't either
 
 
+def test_with_auto_groups_off_none_is_opened_and_the_choice_is_remembered(tmp_path, monkeypatch):
+    monkeypatch.setattr(mv.group_icon, "pick", lambda last: None)
+    voice = mv.Voice(settings=tmp_path / "c.json")
+    assert voice.auto_groups  # on until it's turned off
+    voice.open_group()
+    voice.set_auto_groups(False)
+    assert voice.next_speech(0.1) is None  # also one the tab hasn't opened yet
+    voice.open_group()  # put in the call for users
+    voice.open_group(bye="Bye!")  # people don't need it any more
+    assert voice.next_speech(0.1) is None
+    voice = mv.Voice(settings=tmp_path / "c.json")
+    assert not voice.auto_groups
+    voice.set_auto_groups(True)
+    voice.open_group()
+    assert json.loads(voice.next_speech(5))["kind"] == "group"
+
+
 def test_a_group_waits_for_the_page_when_the_dev_server_is_starting(served, monkeypatch):
     # 2026-12-24 18:48: it was opened, then the page reloaded and dropped its call.
     monkeypatch.setattr(mv.group_icon, "pick", lambda last: None)

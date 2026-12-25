@@ -19,7 +19,7 @@ HINT = "Press Start meeting notes to write down both sides of a call.\nNothing i
 LOG_SHARE = 1 / 3  # of the window's width the voice log takes when open
 BUTTON_RADIUS = 6
 FADE = 0.15  # s a button takes to come back after a press
-BAR_SPACE = 164  # pt kept clear under the notes, so the bar never covers them
+BAR_SPACE = 194  # pt kept clear under the notes, so the bar never covers them
 BAR_GAP = 18  # pt between the bar and the window's bottom edge
 BAR_BUTTON_HEIGHT = 44  # every control in the bar, menu included
 BAR_FONT = 15
@@ -32,9 +32,16 @@ MEETING_TITLES = {False: "Start meeting notes", True: "End meeting notes"}
 CALL_TIPS = {
     "Users": "Puts the voice bot chosen above in a call with Convose users: in a new English group, or in "
              "the call its browser tab is already in. Opens that tab, and starts the web app, if they aren't open yet.",
+    # With GROUPS_TITLE off.
+    "Users, no group": "Puts the voice bot chosen above in a call with Convose users: join a call from the bot's "
+                       "browser tab. Opens that tab, and starts the web app, if they aren't open yet.",
     "Team": "Puts the voice bot chosen above in a call with the Convose team: join the call from the bot's "
             "browser tab. Opens that tab, and starts the web app, if they aren't open yet.",
 }
+GROUPS_TITLE = "Auto create and join groups"
+GROUPS_TIP = ("On: with Users, the voice bot creates a new English group and joins its call. When people there have "
+              "talked with each other for 5 minutes without needing it, it leaves and does the same again. "
+              "Off: it creates no groups and stays in the call you put it in. In Team calls it never creates groups.")
 MEETING_TIPS = {
     False: "Your private meeting notes: both sides of the call written down, "
            "with ClaudeBot's notes and the tasks you ask it for",
@@ -176,6 +183,9 @@ class MainDelegate(AppKit.NSObject):
     def logClicked_(self, sender):
         self.owner.toggle_log()
 
+    def groupsClicked_(self, sender):
+        self.owner.set_auto_groups(bool(sender.state()))
+
     def voiceChanged_(self, sender):
         self.owner.on_voice(self.owner.voices[sender.indexOfSelectedItem()])
 
@@ -189,13 +199,16 @@ def fill(view, parent):
 
 class MainWindow:
     def __init__(self, on_call: Callable[[str | None], None], on_meeting: Callable[[], None],
-                 voices: list[str], voice: str | None, on_voice: Callable[[str], None]):
+                 voices: list[str], voice: str | None, on_voice: Callable[[str], None],
+                 auto_groups: bool = True, on_auto_groups: Callable[[bool], None] = lambda on: None):
         """`on_call` puts ClaudeBot in the call for "Users" or "Team" (None
         takes it out), `on_meeting` starts or ends meeting notes (shown in
-        `notes_pane`), and `on_voice` picks one of `voices` (`voice` is shown)."""
+        `notes_pane`), and `on_voice` picks one of `voices` (`voice` is shown).
+        `on_auto_groups` is told when that is turned on or off."""
         self.on_call = on_call
         self.on_meeting = on_meeting
         self.voices, self.voice, self.on_voice = voices, voice, on_voice
+        self.auto_groups, self.on_auto_groups = auto_groups, on_auto_groups
         self.call = None  # the audience ClaudeBot is in the call for, if it is
         self.meeting = False  # meeting notes are running
         self.delegate = MainDelegate.alloc().init()
@@ -267,6 +280,8 @@ class MainWindow:
         self.bar_rows.setEdgeInsets_(AppKit.NSEdgeInsets(12, 14, 12, 14))
         self.bar_rows.setTranslatesAutoresizingMaskIntoConstraints_(False)
         self.bar_rows.addArrangedSubview_(self.voice_menu())
+        self.groups_box = self.make_groups_box()
+        self.bar_rows.addArrangedSubview_(self.groups_box)
         self.bar_rows.addArrangedSubview_(self.bar_row)
         self.bar.addSubview_(self.bar_rows)
         for constraint in (
@@ -316,12 +331,25 @@ class MainWindow:
                          "It can be changed during a call.")
         return menu
 
+    def make_groups_box(self):
+        box = AppKit.NSButton.checkboxWithTitle_target_action_(GROUPS_TITLE, self.delegate, "groupsClicked:")
+        box.setFont_(AppKit.NSFont.systemFontOfSize_weight_(BAR_FONT, AppKit.NSFontWeightSemibold))
+        box.setState_(self.auto_groups)
+        box.setToolTip_(GROUPS_TIP)
+        return box
+
+    def set_auto_groups(self, on: bool) -> None:
+        self.auto_groups = on
+        self.on_auto_groups(on)
+        self.build_bar()  # the Users button's tip says whether it creates a group
+
     def build_bar(self) -> None:
         for view in list(self.bar_row.arrangedSubviews()):
             self.bar_row.removeView_(view)
         if self.call is None:
             for audience, title in CALL_TITLES.items():
-                self.add_button(title, "callClicked:", CALL_TIPS[audience], audience)
+                tip = "Users, no group" if audience == "Users" and not self.auto_groups else audience
+                self.add_button(title, "callClicked:", CALL_TIPS[tip], audience)
         else:
             self.add_button(f"Take the voice bot out of the call · {self.call}", "callClicked:",
                             "The voice bot stops listening, talking and writing. Its browser tab stays in the call.", "remove")
