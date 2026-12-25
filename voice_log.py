@@ -15,9 +15,9 @@ import AppKit
 import Quartz
 
 import call_events
+from jump import JumpButton
 
 PAD = 18
-FOLLOW_SLACK = 20  # pt from the end that still counts as "at the bottom"
 EMPTY = "What Claude hears, and what the voice bot says and writes, shows here once it's in a call."
 FATES = {"too late": "Not played: it was too late", "replaced": "Not played: a newer reply took its place"}
 
@@ -96,6 +96,7 @@ class VoiceLog:
             scroll.bottomAnchor().constraintEqualToAnchor_constant_(pane.bottomAnchor(), -bottom_space),
         ):
             constraint.setActive_(True)
+        self.jump = JumpButton(scroll, self.to_end)
         paragraph = AppKit.NSMutableParagraphStyle.alloc().init()
         paragraph.setParagraphSpacing_(6)
         white = AppKit.NSColor.whiteColor()
@@ -135,8 +136,7 @@ class VoiceLog:
 
     def at_bottom(self) -> bool:
         self.text.layoutManager().ensureLayoutForTextContainer_(self.text.textContainer())
-        visible = self.scroll.contentView().documentVisibleRect()
-        return AppKit.NSMaxY(visible) >= self.text.frame().size.height - FOLLOW_SLACK
+        return self.jump.at_bottom()
 
     def to_end(self) -> None:
         self.text.scrollRangeToVisible_((self.text.textStorage().length(), 0))

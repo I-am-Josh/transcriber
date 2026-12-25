@@ -43,7 +43,8 @@ call: **Me** from the microphone, **Them** from whatever the Mac plays (Zoom,
 Meet, Teams, a browser tab…). Each line shows a second or two after the
 speaker pauses, like `[14:32] Them: …`, with the newest at the bottom. Select
 text and copy it with Cmd+C at any time; scroll up and the page stays put
-while new lines arrive. The icon turns into a waveform while a meeting runs;
+while new lines arrive, until you press **↓ Jump to bottom**, which shows while
+you're scrolled up (the voice bot log has one too). The icon turns into a waveform while a meeting runs;
 **Show meeting notes** brings the window back.
 
 Works with headphones or speakers: on speakers, the microphone hears the other

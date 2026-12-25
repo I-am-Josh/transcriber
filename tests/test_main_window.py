@@ -6,6 +6,7 @@ import AppKit
 import Quartz
 
 import main_window as mw
+from flat import FlatButton, FlatMenu
 from meeting import Line
 from meeting_voice import CHOICES, powered_by
 from meeting_window import MeetingWindow
@@ -31,7 +32,7 @@ def offscreen():
 
 
 def find(view, title):
-    if isinstance(view, mw.FlatButton) and view.title() == title:
+    if isinstance(view, FlatButton) and view.title() == title:
         return view
     return next((found for sub in view.subviews() if (found := find(sub, title))), None)
 
@@ -108,7 +109,7 @@ def test_button_removed_by_its_own_click():
 
 
 def voice_menu(window):
-    return next(v for v in window.bar_rows.arrangedSubviews() if isinstance(v, mw.FlatMenu))
+    return next(v for v in window.bar_rows.arrangedSubviews() if isinstance(v, FlatMenu))
 
 
 def test_menu_keeps_the_fill_and_hovers():

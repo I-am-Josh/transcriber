@@ -12,19 +12,16 @@ import AppKit
 import objc
 import Quartz
 
+from flat import FILL, FlatMenu, flat_button
 from meeting_voice import powered_by
 
 TITLE = "Transcriber"
 HINT = "Press Start meeting notes to write down both sides of a call.\nNothing is recorded until then."
 LOG_SHARE = 1 / 3  # of the window's width the voice log takes when open
-BUTTON_RADIUS = 6
-FADE = 0.15  # s a button takes to come back after a press
 BAR_SPACE = 194  # pt kept clear under the notes, so the bar never covers them
 BAR_GAP = 18  # pt between the bar and the window's bottom edge
 BAR_BUTTON_HEIGHT = 44  # every control in the bar, menu included
 BAR_FONT = 15
-BAR_FILL = (0.25, 0.25, 0.28)  # one colour for the whole bar
-BAR_TEXT = (0.97, 0.97, 0.97)
 CALL_TITLES = {"Users": "Voice bot → call · Users", "Team": "Voice bot → call · Team"}
 LOG_TITLES = {False: "Voice bot log", True: "Hide voice bot log"}
 MEETING_TITLES = {False: "Start meeting notes", True: "End meeting notes"}
@@ -47,105 +44,6 @@ MEETING_TIPS = {
            "with ClaudeBot's notes and the tasks you ask it for",
     True: "Ends the meeting notes; you're asked whether to save them",
 }
-
-
-class Flat:
-    """What a flat button and the menu share: its fill lightens under the
-    pointer and darkens while pressed."""
-
-    @objc.python_method
-    def set_fill(self, fill: tuple):
-        self.fill, self.hovered, self.pressed = fill, False, False
-        self.setWantsLayer_(True)
-        self.layer().setCornerRadius_(BUTTON_RADIUS)
-        self.addTrackingArea_(AppKit.NSTrackingArea.alloc().initWithRect_options_owner_userInfo_(
-            ((0, 0), (0, 0)), AppKit.NSTrackingMouseEnteredAndExited | AppKit.NSTrackingActiveAlways
-            | AppKit.NSTrackingInVisibleRect, self, None))
-        self.paint()
-
-    @objc.python_method
-    def paint(self, fade=False):
-        r, g, b = self.fill
-        if self.pressed:
-            r, g, b = (c * 0.7 for c in self.fill)
-        elif self.hovered:
-            r, g, b = (c + (1 - c) * 0.15 for c in self.fill)
-        layer = self.layer()
-        before = layer.backgroundColor()
-        layer.removeAnimationForKey_("fade")
-        layer.setBackgroundColor_(Quartz.CGColorCreateGenericRGB(r, g, b, 1))
-        if fade:
-            animation = Quartz.CABasicAnimation.animationWithKeyPath_("backgroundColor")
-            animation.setFromValue_(before)
-            animation.setDuration_(FADE)
-            layer.addAnimation_forKey_(animation, "fade")
-
-    @objc.python_method
-    def under_pointer(self) -> bool:
-        if self.window() is None:
-            return False
-        point = self.convertPoint_fromView_(self.window().mouseLocationOutsideOfEventStream(), None)
-        return self.mouse_inRect_(point, self.visibleRect())
-
-    @objc.python_method
-    def press(self, down: bool):
-        released = self.pressed and not down
-        self.pressed = down
-        if not down:
-            self.hovered = self.under_pointer()  # exits can go missing while the mouse is held
-        self.paint(fade=released)
-        if down:
-            Quartz.CATransaction.flush()  # shown even if the click's action redraws at once
-
-    @objc.python_method
-    def hover(self, over: bool):
-        self.hovered = over
-        self.paint()
-
-
-class FlatCell(AppKit.NSButtonCell):
-    def highlight_withFrame_inView_(self, down, frame, view):
-        """Called on press and release, and on dragging off and back on."""
-        objc.super(FlatCell, self).highlight_withFrame_inView_(down, frame, view)
-        view.press(bool(down))
-
-
-class FlatButton(AppKit.NSButton, Flat):
-    @classmethod
-    def cellClass(cls):
-        return FlatCell
-
-    def updateTrackingAreas(self):
-        """Laid out: a new button under a still pointer gets no enter."""
-        objc.super(FlatButton, self).updateTrackingAreas()
-        self.hover(self.under_pointer())
-
-    def mouseEntered_(self, event):
-        self.hover(True)
-
-    def mouseExited_(self, event):
-        self.hover(False)
-
-    def mouseDown_(self, event):
-        objc.super(FlatButton, self).mouseDown_(event)  # returns on release
-        self.press(False)
-
-
-class FlatMenu(AppKit.NSPopUpButton, Flat):
-    def updateTrackingAreas(self):
-        objc.super(FlatMenu, self).updateTrackingAreas()
-        self.hover(self.under_pointer())
-
-    def mouseEntered_(self, event):
-        self.hover(True)
-
-    def mouseExited_(self, event):
-        self.hover(False)
-
-    def mouseDown_(self, event):
-        self.press(True)
-        objc.super(FlatMenu, self).mouseDown_(event)  # returns when the menu closes
-        self.press(False)
 
 
 class PageWindow(AppKit.NSWindow):
@@ -299,13 +197,7 @@ class MainWindow:
 
     def add_button(self, title: str, action: str, tip: str, identifier: str | None = None) -> None:
         """A flat button in the bar: all the same colour and height."""
-        button = FlatButton.buttonWithTitle_target_action_(title, self.delegate, action)
-        button.setBordered_(False)
-        button.set_fill(BAR_FILL)
-        button.setAttributedTitle_(AppKit.NSAttributedString.alloc().initWithString_attributes_(title, {
-            AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_weight_(BAR_FONT, AppKit.NSFontWeightSemibold),
-            AppKit.NSForegroundColorAttributeName: AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(*BAR_TEXT, 1),
-        }))
+        button = flat_button(title, self.delegate, action, BAR_FONT)
         button.widthAnchor().constraintEqualToConstant_(
             button.attributedTitle().size().width + 2 * BAR_BUTTON_HEIGHT * 0.6).setActive_(True)
         button.heightAnchor().constraintEqualToConstant_(BAR_BUTTON_HEIGHT).setActive_(True)
@@ -321,7 +213,7 @@ class MainWindow:
             menu.selectItemWithTitle_(powered_by(self.voice))
         menu.setBordered_(False)
         menu.setFont_(AppKit.NSFont.systemFontOfSize_weight_(BAR_FONT, AppKit.NSFontWeightSemibold))
-        menu.set_fill(BAR_FILL)
+        menu.set_fill(FILL)
         menu.heightAnchor().constraintEqualToConstant_(BAR_BUTTON_HEIGHT).setActive_(True)
         menu.widthAnchor().constraintEqualToConstant_(
             menu.intrinsicContentSize().width + 2 * BAR_BUTTON_HEIGHT * 0.4).setActive_(True)

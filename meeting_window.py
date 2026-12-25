@@ -11,10 +11,10 @@ import AppKit
 import objc
 import Quartz
 
+from jump import JumpButton
 from meeting import BOT, Line, format_line
 
 PAD = 18  # around the transcript, like the dictation box
-FOLLOW_SLACK = 20  # pt from the end that still counts as "at the bottom"
 PARAGRAPH_GAP = 6  # pt between lines of the transcript
 STATUS_GAP = 10  # between the transcript and the status line, and below it
 CONTROL_GAP = 10  # between the things in the bar under the transcript
@@ -135,6 +135,7 @@ class MeetingWindow:
         self.text.setAutoresizingMask_(AppKit.NSViewWidthSizable)
         self.scroll.setDocumentView_(self.text)
         view.addSubview_(self.scroll)
+        self.jump = JumpButton(self.scroll, self.scroll_to_end)
 
         # The system font, with digits of equal width so every time is too.
         font = AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(15, AppKit.NSFontWeightRegular)
@@ -282,8 +283,7 @@ class MeetingWindow:
 
     def at_bottom(self) -> bool:
         self.lay_out_text()
-        visible = self.scroll.contentView().documentVisibleRect()
-        return AppKit.NSMaxY(visible) >= self.text.frame().size.height - FOLLOW_SLACK
+        return self.jump.at_bottom()
 
     def scroll_to_end(self) -> None:
         self.lay_out_text()
