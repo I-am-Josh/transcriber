@@ -355,9 +355,11 @@ class CallBot:
 
     # The corrector's and the moderator's threads
     def post(self, text, pin=False):
-        self.voice.post(text, pin)
+        if not self.voice.post(text, pin):
+            return False
         # Someone may ask about it.
         self.claude.hear_room("You posted in the group's chat: " + " ".join(text.split()), self.clock())
+        return True
 
     def shown_speaking(self, start, end):
         """How long the call showed each person speaking in start..end."""

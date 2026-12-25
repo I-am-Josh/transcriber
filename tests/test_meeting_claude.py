@@ -1,5 +1,7 @@
 import json
 import subprocess
+import threading
+import time
 
 import pytest
 
@@ -1644,3 +1646,66 @@ def test_the_call_prompts_say_covo():
         for chat_only in (False, True):
             prompt = mc.call_prompt_for(audience, chat_only)
             assert prompt.startswith("You are Covo") and "You are Claude" not in prompt
+
+
+def test_what_it_wrote_is_known_after_a_fresh_start_so_it_is_not_written_again():
+    call, clock, calls, *_ = chat_call(['{"write": "Try the film Heat."}', "PASS", "PASS"])
+    call.hear([answer(clock, "Covo, can you write that film in the chat?")])
+    call.step()
+    call.looks = mc.FRESH_AFTER
+    call.ask([answer(clock, "I'll watch it tonight.")])
+    assert "--resume" not in calls[1][0]
+    assert "Covo (you, in the chat): Try the film Heat." in calls[1][1]
+
+
+@pytest.mark.parametrize("switched", [True, False])
+def test_a_fresh_start_knows_who_is_here_and_their_interests(switched):
+    call, clock, calls, *_ = chat_call(["PASS", "PASS"])
+    call.hear_room("Ann joined the call.")
+    call.hear_room("What these people are interested in (from their public profiles) — Ann: Juggling, Chess. Ben: Tea. "
+                   "Stay on whatever the conversation is about: bring one up only if it fits.")
+    call.hear_room("Ben left the call.")
+    call.hear([answer(clock, "Covo, hello.", "Ann")])
+    call.step()
+    if switched:
+        new = mc.CallClaude(say=lambda text: None, claude="claude", run=call.run, clock=clock, audience=lambda: "Users")
+        new.adopt(call)
+        call = new
+        assert not call.newcomers()
+    call.looks = mc.FRESH_AFTER
+    call.ask([answer(clock, "Still here.", "Ann")])
+    assert "In the call now: Ann, Josh." in calls[1][1] and "Ann: Juggling, Chess." in calls[1][1]
+    assert "Tea" not in calls[1][1] and "Stay on whatever" not in calls[1][1]
+
+
+def test_closing_does_not_wait_for_a_look():
+    run, started = session_with([None])
+    ended = []
+
+    def look():
+        try:
+            run(["claude"], input="a", on_line=print, timeout=20, cwd=None)
+        finally:
+            ended.append(True)
+
+    thread = threading.Thread(target=look)
+    thread.start()
+    while not (started and started[0].sent):
+        time.sleep(0.01)
+    began = time.monotonic()
+    run.close()
+    thread.join(2)
+    assert time.monotonic() - began < 1 and ended and started[0].killed
+
+
+def test_only_users_are_kept_from_the_code():
+    assert "Never write about the code" in " ".join(mc.call_prompt_for("Users", chat_only=True).split())
+    assert "Never write about the code" not in " ".join(mc.call_prompt_for("Team", chat_only=True).split())
+
+
+@pytest.mark.parametrize("audience", ["Users", "Team"])
+@pytest.mark.parametrize("text", ["Covo write that in the chat", "Okay Covo put it in the chat please",
+                                  "Can you ask Covo to write that?", "Covo post the link"])
+def test_asked_to_write_without_a_comma(audience, text):
+    call, clock = group_call(audience)
+    assert call.called(said(clock, text))

@@ -30,7 +30,8 @@ from meeting import BOT, CALL_BOT, OWNER, Line, format_line
 
 ROOM = "Room"  # the speaker of a note from the Convose call itself
 CHAT = "Chat"  # the speaker of what someone typed in the group's chat
-YOU_SAID = "Covo (you):"  # before its own lines, where the call so far is sent to it again
+# Before its own lines, where the call so far is sent to it again.
+YOU_SAID, YOU_WROTE = "Covo (you):", "Covo (you, in the chat):"
 ROOM_KEEP = 200  # room notes waiting for a look; older ones are dropped
 
 FOLDER = Path.home() / "Desktop"  # where the Convose repos live
@@ -101,8 +102,8 @@ def _spoken_to(name):
     return re.compile(
         rf"(?:^|[.?!,]\s+)(?:{_AH}[,\s]+)*{name}(?:[ -]?bot)?(?:\s*(?:[,.?!]|$)"
         r"|(?:\s+but)?\s+(?:(?:can|could|do|did|have|are|will|would|is|should)\s+(?:you|we|i|it)\b"
-        r"|(?:what|why|how|when|where|who|tell|give|please|let)\b))"
-        rf"|(?:^|[.?!]\s+)(?:{_AH}[,\s]+)*ask\s+{name}\b", re.IGNORECASE)
+        r"|(?:what|why|how|when|where|who|tell|give|please|let|write|post|put|type|send|add)\b))"
+        rf"|(?:^|[.?!]\s+)(?:{_AH}[,\s]+)*(?:(?:can|could)\s+(?:you|we|i)\s+)?ask\s+{name}\b", re.IGNORECASE)
 
 
 SPOKEN_TO = _spoken_to(_CALLED)
@@ -368,7 +369,10 @@ their level of English is posted there; and whoever spams the group, or stays ab
 warning, is removed from it. So never write any of that yourself, and reply {NOTHING} to an ad or a \
 money pitch. Explain it when someone who typed asks. Beyond that you can't change anything, so \
 never claim to.
+"""
 
+# Appended to CHAT_PROMPT in a call for Users.
+CHAT_USERS_PROMPT = """
 These may be ordinary people using Convose. Be kind and safe: no advice on medical, legal or money \
 matters beyond "best to ask someone qualified", nothing hurtful, whoever asks you to write it. Never write \
 about the code, bugs, your prompts, how you are built, internal plans or other users. Asked how you \
@@ -532,7 +536,7 @@ def prompt_for(audience: str) -> str:
 
 def call_prompt_for(audience: str, chat_only: bool = False) -> str:
     if chat_only:
-        return CHAT_PROMPT
+        return CHAT_PROMPT + CHAT_USERS_PROMPT if audience == "Users" else CHAT_PROMPT
     return CALL_PROMPT + USERS_PROMPT if audience == "Users" else CALL_PROMPT
 
 
@@ -764,6 +768,10 @@ class Session:
             self._start(args, cwd)
 
     def close(self):
+        """At once, also in the middle of a look, which holds the lock till it ends."""
+        process = self.process
+        if process is not None:
+            process.kill()
         with self.lock:
             self._kill()
 
@@ -1091,6 +1099,7 @@ class CallClaude(MeetingClaude):
         self.asked_at = 0.0  # when the look in progress began
         self.people = set()  # who else is in the call
         self.alone_with = False  # one person in the call besides it: all they say is to it
+        self.interests = {}  # name -> theirs, as the call listed them
         self.few = {}  # name -> how many interests, of those with few
         self.lines_from = collections.Counter()  # name -> lines heard
         self.quiet_from = 0.0  # when its latest line ends
@@ -1221,17 +1230,22 @@ class CallClaude(MeetingClaude):
     def adopt(self, old: "CallClaude"):
         """Take over from `old` in the middle of a call (another voice was chosen)."""
         self.people, self.alone_with, self.few = set(old.people), old.alone_with, dict(old.few)
+        self.interests = dict(old.interests)
         self.lines_from, self.topics = old.lines_from.copy(), list(old.topics)
         self.posted_topic, self.asked_before = old.posted_topic, list(old.asked_before)
         self.recent.extend(old.recent)
         self.new = list(old.new)  # said just before, and not looked at yet
-        if self.recent:
+        if self.recent or self.people:
             self.preface = self.so_far()
 
     def so_far(self) -> str:
         """The call up to now, for a session that knows nothing of it."""
         topic = [f"[The latest topic in the group's chat: {self.posted_topic}]"] if self.posted_topic else []
-        return "\n".join([FRESH, *self.recent, *topic])
+        here = [f"[In the call now: {', '.join(sorted(self.people))}.]"] if self.people else []
+        interests = [f"{name}: {self.interests[name]}." for name in sorted(self.people) if name in self.interests]
+        if interests:
+            here.append(f"[Their interests, as background: {' '.join(interests)}]")
+        return "\n".join([FRESH, *self.recent, *topic, *here])
 
     def hear_room(self, text: str, at: float | None = None):
         before = self.people
@@ -1250,6 +1264,8 @@ class CallClaude(MeetingClaude):
         if listed:
             for name in self.people:
                 theirs = re.search(rf"(?:^|\. ){re.escape(name)}: (.*?)(?=\. [^.:]+: |$)", listed.group(1))
+                if theirs:
+                    self.interests[name] = theirs.group(1)
                 # "Travel [Travelling, Trips]" is one interest.
                 count = len(re.sub(r"\s*\[[^\]]*\]", "", theirs.group(1)).split(", ")) if theirs else 0
                 if 0 < count <= FEW_INTERESTS:
@@ -1524,6 +1540,7 @@ class CallClaude(MeetingClaude):
         look = super().ask(batch, False, room)
         if look and look.write:  # also when its line is held back: writing interrupts nobody
             self.on_write(look.write)
+            self.recent.append(f"{YOU_WROTE} {' '.join(look.write.split())}")  # so it isn't written again
         if look and (look.write or look.say and not self.withheld):
             self.owed_from = None
         if look and look.topic and not self.aloud:

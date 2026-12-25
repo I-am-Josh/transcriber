@@ -664,3 +664,11 @@ def test_the_log_says_what_powers_the_voice(monkeypatch):
     assert [more["text"] for kind, more in seen if kind == "voice"] == [
         "Covo voice · ElevenLabs talks, Claude does the chat",
         "Heart voice · Claude talks (Kokoro, on this Mac) and does the chat"]
+
+
+def test_whether_a_post_went_out_is_passed_on():
+    bot, voice = make_covo()
+    assert bot.post("Hi") is True
+    told = len(bot.claude.room)
+    voice.post = lambda text, pin=False: False  # no tab is there
+    assert bot.post("Hi") is False and len(bot.claude.room) == told

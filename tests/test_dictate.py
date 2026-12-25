@@ -713,8 +713,10 @@ def test_covo_talks_only_while_it_is_in_the_call_and_its_voice_can_change_there(
     assert dictation.voice.chosen == "Covo" and dictation.call_bot.voice_changes == 1
     dictation.call_moved()
     assert dictation.voice.in_call  # in the new group's call
+    bot, seen = dictation.call_bot, []
+    bot.stop = lambda: seen.append(dictation.voice.in_call)
     dictation.set_call_bot(None)
-    assert not dictation.voice.in_call
+    assert seen == [False] and not dictation.voice.in_call  # silent first: stopping can take a moment
 
 
 def test_a_new_call_gets_a_claude_that_knows_nothing_of_the_last(monkeypatch):

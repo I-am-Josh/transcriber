@@ -1624,12 +1624,13 @@ class Dictation:
     # Main thread: the window's "Covo → call" buttons. `audience` is
     # "Team" or "Users"; None takes it out of the call.
     def set_call_bot(self, audience):
+        self.voice.in_call = False  # ElevenLabs stops at once, whatever Claude is doing
         if self.call_bot is not None:
             self.call_bot.stop()
             self.call_bot = None
         self.voice.group = None
-        self.voice.in_call = audience is not None
         if audience is not None:
+            self.voice.in_call = True
             self.voice.set_audience(audience)  # the notes ClaudeBot follows it too
             self.voice.start()
             self.voice.load()

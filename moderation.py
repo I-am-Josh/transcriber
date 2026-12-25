@@ -99,7 +99,7 @@ def decisions(answer: str, count: int) -> list[dict]:
 
 class Moderator:
     def __init__(self, post, remove, run=stream, claude=None, clock=time.time):
-        """`post(text)` puts a warning in the chat, also for what was said aloud;
+        """`post(text)` puts a warning in the chat, also for what was said aloud, and returns whether it could;
         `remove(name, reason, typed, wipe)` takes someone out of the group:
         the sender of the message with id `typed`, or (None) that name in the call."""
         self.post, self.remove = post, remove
@@ -216,6 +216,6 @@ class Moderator:
         if action == "remove":
             self.remove(line.name, reason, line.id, line.typed and kind == SPAM)
         elif action == "warn":
-            with self.lock:
-                self.warned[line.name] = self.clock() + (GRACE if line.typed else GRACE_ALOUD)
-            self.post(chat_warning(line.name, kind))
+            if self.post(chat_warning(line.name, kind)):  # else they never saw it
+                with self.lock:
+                    self.warned[line.name] = self.clock() + (GRACE if line.typed else GRACE_ALOUD)

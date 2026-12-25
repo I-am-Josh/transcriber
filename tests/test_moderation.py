@@ -9,10 +9,15 @@ from moderation import GRACE, GRACE_ALOUD, Moderator, chat_warning
 
 class Group:
     def __init__(self):
-        self.now, self.answer = 100.0, []
+        self.now, self.answer, self.connected = 100.0, [], True
         self.posted, self.removed, self.asked = [], [], []
-        self.moderator = Moderator(self.posted.append, lambda *who: self.removed.append(who),
+        self.moderator = Moderator(self.post, lambda *who: self.removed.append(who),
                                    run=self.run, claude="claude", clock=lambda: self.now)
+
+    def post(self, text):
+        if self.connected:
+            self.posted.append(text)
+        return self.connected
 
     def run(self, args, input, **kwargs):
         self.asked.append(input)
@@ -127,3 +132,14 @@ def test_a_failed_check_is_tried_again_but_not_for_ever(group):
     with pytest.raises(RuntimeError):
         group.moderator.check()
     assert group.moderator.new == []
+
+
+def test_a_warning_that_could_not_be_posted_does_not_count(group):
+    group.connected = False
+    group.moderator.hear_voice("Sam", "…")
+    group.decide("warn", "conduct")
+    group.connected = True
+    group.now += 60
+    group.moderator.hear_voice("Sam", "…")
+    group.decide("warn", "conduct")
+    assert group.removed == [] and group.posted == [chat_warning("Sam")]

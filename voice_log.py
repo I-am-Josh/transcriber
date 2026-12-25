@@ -113,7 +113,7 @@ class VoiceLog:
 
     def write(self, style: str, text: str) -> None:
         for line in text.split("\n"):
-            own = style == "sent" and line.startswith("Covo (you): ")
+            own = style == "sent" and line.startswith("Covo (you")
             self.text.textStorage().appendAttributedString_(
                 AppKit.NSAttributedString.alloc().initWithString_attributes_(
                     line + "\n", self.styles["claude" if own else style]))
