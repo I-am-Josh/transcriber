@@ -22,6 +22,7 @@ TIMEOUT = 15  # seconds for its answer; a page that is still loading comes first
 # How Josh names his projects, as the transcription hears them. In this order: a
 # name is taken out once found, so "convose web next" isn't also "convose web".
 PROJECTS = [
+    (r"convo\W?s\w* terminal( app)?", "convose-terminal"),
     (r"(convo\W?s\w* )?web ?ne\w+", "convose-web-next"),
     (r"old (convose )?web( ?app)?", "convose-web"),
     (r"(convo\W?s\w* )?web ?app|convo\W?s\w* web", "convose-web-next"),
@@ -47,7 +48,8 @@ def folder_for(said: str, desktop: Path = DESKTOP) -> Path:
 
 
 def ask_claude(said: str, **app) -> bool:
-    """Start Claude on what Josh said, word for word, in a chat of its own.
+    """Start Claude on what Josh said, word for word, in a chat of its own. It
+    opens minimized, and its strip shows the start of what he said.
     False if it couldn't be. The command is typed into a shell, which cuts a
     line off at 1024 bytes, so the words go through a file only he can read
     (macOS clears it away in time)."""
@@ -57,7 +59,7 @@ def ask_claude(said: str, **app) -> bool:
             file.write(said)
     except OSError:
         return False
-    return open_agent_chat(said[:60], str(folder_for(said)), f'claude -- "$(<{shlex.quote(path)})"', **app)
+    return open_agent_chat(" ".join(said.split())[:200], str(folder_for(said)), f'claude -- "$(<{shlex.quote(path)})"', **app)
 
 
 def start_app() -> None:
@@ -70,7 +72,7 @@ def start_app() -> None:
 def open_agent_chat(title: str, cwd: str, command: str, path: Path = SOCKET, start=start_app,
                     wait: float = START_WAIT) -> bool:
     """Run `command` in a new Claude chat in the folder `cwd`. False if there is
-    none: the app isn't installed, or its page is full of chats."""
+    none, as when the app isn't installed."""
     try:
         start()
         give_up = time.monotonic() + wait

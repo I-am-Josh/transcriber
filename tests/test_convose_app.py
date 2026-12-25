@@ -67,7 +67,7 @@ def test_what_was_said_starts_claude_word_for_word(tmp_path, monkeypatch):
     path, got = app(b'{"ok": true}\n')
     assert convose_app.ask_claude(said, path=path, start=lambda: None)
     [request] = got
-    assert request["title"] == said[:60] and request["cwd"] == str(convose_app.DESKTOP)
+    assert request["title"] == " ".join(said.split())[:200] and request["cwd"] == str(convose_app.DESKTOP)
     command = request["command"]
     # Typed into a shell: one short line, and nothing of what was said in it.
     assert command.startswith("claude ") and len(command) < 512 and "\n" not in command and "very" not in command
@@ -99,11 +99,14 @@ def test_false_when_what_was_said_cant_be_handed_over(monkeypatch):
     ("In the Convose mobile app I can see my name", "convose-mobile-latest"),
     ("Restart the Convose animations dev server", "convose-animations"),
     ("open the transcriber folder", "transcriber"),
+    ("In the Convose Terminal, make the arrow smaller", "convose-terminal"),
+    ("in the Convo's terminal app, change the colours", "convose-terminal"),
+    ("open a terminal in the web app", "convose-web-next"),  # any terminal
     ("in the web app and the mobile app, can we add a feature", None),  # two: from the Desktop
     ("Who can see my YouTube comments?", None),
 ])
 def test_a_request_starts_in_the_folder_it_is_about(tmp_path, said, name):
-    for folder in ("convose-web-next", "convose-web", "convose-mobile-latest", "convose-animations", "transcriber"):
+    for folder in ("convose-web-next", "convose-web", "convose-mobile-latest", "convose-animations", "transcriber", "convose-terminal"):
         (tmp_path / folder).mkdir()
     assert convose_app.folder_for(said, tmp_path) == (tmp_path / name if name else tmp_path)
 
