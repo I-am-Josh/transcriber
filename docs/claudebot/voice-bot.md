@@ -301,3 +301,9 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   calls it in Team calls too ("Covo", its name for a few hours, still works). The tab tells
   ElevenLabs its name as each conversation opens, since its dashboard prompt says Covo. In
   Transcriber the choices go by what runs them: ElevenLabs, Puck, Heart.
+- 2026-12-25, evening: the bot's account is an admin now, and a level given in the call is
+  also set on the person's profile (Josh): the rating of their English interest, A1 and A2 1
+  point, B1 2, B2 3, C1 4, C2 5. At the first level (60 words), and again at the second (120
+  words in all) if the points changed. The tab does it through the admin API
+  (convose-web-next's `bot-level.ts`), which adds English if they don't list it and locks the
+  level: they can't change it themselves after that.

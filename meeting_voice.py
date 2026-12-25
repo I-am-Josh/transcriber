@@ -631,6 +631,11 @@ class Voice:
         False if no tab is there. Not taken back by withdraw() or forget()."""
         return self.add("remove", reason, name, typed, wipe)
 
+    def rate_english(self, name: str, points: int) -> bool:
+        """Set the English of `name`, in the call, to 1-5 on their profile; the
+        bot's account must be an admin. False if no tab is there."""
+        return self.add("level", str(points), name)
+
     def add(self, kind: str, text: str, to: str | None = None, typed: str | None = None,
             wipe: bool = False, pin: bool = False) -> bool:
         if self.server is None or not self.connected():

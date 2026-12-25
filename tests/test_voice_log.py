@@ -5,6 +5,7 @@ import meeting_claude as mc
 import main_window as mw
 from meeting import Line
 from test_meeting_claude import Clock, fake_claude
+import voice_log
 from voice_log import EMPTY, VoiceLog
 
 app = AppKit.NSApplication.sharedApplication()
@@ -84,3 +85,8 @@ def test_a_call_starts_with_what_powers_the_voice_and_shows_what_elevenlabs_said
     log.add({"at": 1002.0, "kind": "tab", "text": "[bot] line 3 playing: Hi."})  # shown when it was made
     lines = [line.split("] ", 1)[1] for line in log.text.string().splitlines()]
     assert lines == [title, "ElevenLabs: Hi Sam."]
+
+
+def test_a_level_set_on_a_profile_or_not_shows():
+    for text in ("English level set on their profile: Ann, 3 of 5", "English level not set: Ann (Forbidden (403))"):
+        assert voice_log.entry({"at": 1000.0, "kind": "tab", "text": f"[bot] {text}"}) == ("dim", text)

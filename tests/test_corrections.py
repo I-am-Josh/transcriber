@@ -182,3 +182,20 @@ def test_the_judge_is_told_what_is_no_fault():
     # 2026-12-23: "You reuse "correct" and "right"", said to someone talking about corrections.
     assert "Using the same word again is no fault" in corrections.LEVEL_PROMPT
     assert "believe them" in corrections.LEVEL_PROMPT
+
+
+@pytest.mark.parametrize("second, given", [("B2", [("Ann", 3)]), ("C1", [("Ann", 3), ("Ann", 4)])])
+def test_the_level_goes_on_their_profile_and_again_only_if_it_changed(second, given):
+    levels, rated = ["B2", second], []
+    corrector = Corrector(lambda text: True, rate=lambda name, points: rated.append((name, points)))
+    corrector.ask = lambda prompt, text, model="": (
+        json.dumps({"native": "no", **dict.fromkeys(corrections.ASPECTS, levels.pop(0))})
+        if prompt == corrections.LEVEL_PROMPT else "[]")
+    for _ in range(12):  # 240 words
+        corrector.hear("Ann", "word " * 20, 8.0)
+        corrector.check()
+    assert levels == [] and rated == given
+
+
+def test_a1_and_a2_are_one_point_and_c2_is_five():
+    assert [corrections.points(level) for level in corrections.LEVELS] == [1, 1, 2, 3, 4, 5]

@@ -79,6 +79,9 @@ class FakeVoice:
     def remove(self, *who):
         return True
 
+    def rate_english(self, name, points):
+        return True
+
     def withdraw(self):
         self.withdrawals += 1
 

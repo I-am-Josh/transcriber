@@ -191,7 +191,7 @@ class CallBot:
         self.claudes = {False: claude, True: chat_claude}  # by whether ElevenLabs talks
         self.with_elevenlabs = voice.elevenlabs
         self.claude = self.new_claude()
-        self.corrector = Corrector(self.post)
+        self.corrector = Corrector(self.post, rate=self.voice.rate_english)
         self.together = TalkingTogether()
         self.direct = DirectMessages()
         self.moderator = Moderator(self.post, self.voice.remove)

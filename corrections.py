@@ -1,6 +1,7 @@
 """English corrections for everyone in the call, and twice per person their level
-of English, posted in the group's chat by the bot tab. Someone who says "stop
-correcting me" gets no more.
+of English, posted in the group's chat by the bot tab and set as the rating of
+their English interest on their profile. Someone who says "stop correcting me"
+gets no more.
 
 Its own Claude, apart from the one that talks, so replies aren't held up.
 """
@@ -26,6 +27,12 @@ LEVEL_AGAIN = 120  # words in all when it's judged once more, from all of them
 STOP = re.compile(r"\b(?:stop|don't|do not) correct(?:ing)?\b", re.IGNORECASE)
 SOMEONE = "Someone"  # said by who knows whom
 LEVELS = ("A1", "A2", "B1", "B2", "C1", "C2")
+
+
+def points(level: str) -> int:
+    """`level` on Convose's scale for an interest, 1 to 5: A1 and A2 are both 1."""
+    return max(1, LEVELS.index(level))
+
 
 PROMPT = f"""\
 You help people in a voice call with their spoken English. You get lines from a voice \
@@ -212,9 +219,11 @@ def found(answer: str, names) -> list[tuple[str, str]]:
 
 
 class Corrector:
-    def __init__(self, post, run=stream, claude=None):
-        """`post(text)` puts a message in the group's chat."""
+    def __init__(self, post, run=stream, claude=None, rate=lambda name, points: None):
+        """`post(text)` puts a message in the group's chat; `rate(name, points)`
+        sets someone's English on their profile."""
         self.post = post
+        self.rate = rate
         self.run = run
         self.claude = claude
         self.unwanted = set()  # names of those who asked it to stop
@@ -293,3 +302,5 @@ class Corrector:
                 self.levels[name] = level
             if level and not self.stopped.is_set():
                 self.post(level_message(name, level, before) + level_reasons(answer))
+                if before is None or points(level) != points(before):
+                    self.rate(name, points(level))

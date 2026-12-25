@@ -461,6 +461,14 @@ def test_a_removal_outlives_a_withdrawn_reply(voice_with_tab):
     assert [item[k] for k in ("kind", "to", "text", "typed", "wipe")] == ["remove", "Sam", "an ad", "m1", True]
 
 
+def test_a_level_for_someones_profile_outlives_a_withdrawn_reply(voice_with_tab):
+    assert voice_with_tab.rate_english("Ann", 3)
+    voice_with_tab.work.join()
+    voice_with_tab.withdraw()
+    item = json.loads(voice_with_tab.next_speech(5))
+    assert (item["kind"], item["to"], item["text"], item["pcm"]) == ("level", "Ann", "3", None)
+
+
 def test_a_gap_before_it_turns_to_someone():
     text = "The team will read it. Sarah, want to chat? It is e.g. fun. Really."
     assert mv.TURN_TO.split(text) == ["The team will read it.", "Sarah, want to chat? It is e.g. fun. Really."]

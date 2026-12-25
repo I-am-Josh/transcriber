@@ -66,9 +66,10 @@ def entry(event: dict) -> tuple[str, str] | None:
             return "claude", f"ElevenLabs: {text[len(call_events.ELEVENLABS):]}"
         if "giving the line up" in text:
             return "dim", "Stopped, someone talked over it"
-        if text.startswith(("[bot] message not sent", "[bot] removed ", "[bot] not removed", "[bot] not pinned", "[bot] opened a group", "[bot] left the call",
+        if text.startswith(("[bot] message not sent", "[bot] removed ", "[bot] not removed", "[bot] English level ", "[bot] not pinned", "[bot] opened a group", "[bot] left the call",
                             "[bot] group not opened", "[bot] no sound yet")):
-            return "dim", text[len("[bot] "):].capitalize()
+            said = text[len("[bot] "):]
+            return "dim", said[0].upper() + said[1:]
         found = re.match(r"\[bot\] line \d+ (too late|replaced)", text)
         if found:
             return "dim", FATES[found[1]]

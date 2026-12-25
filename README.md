@@ -68,7 +68,7 @@ A bar floats at the bottom of the window:
   - **ElevenLabs voice · ElevenLabs decides what to say, Claude does the chat**:
     ElevenLabs hears the call and answers aloud by itself. Claude hears it too and
     does all the rest: what people ask to have written, topics, corrections,
-    levels, warnings and removals, answers to what is typed, and moving on to a
+    levels (in the chat and on their profile), warnings and removals, answers to what is typed, and moving on to a
     new group.
   - **Puck voice** / **Heart voice · Claude decides what to say and does the chat
     (spoken by Kokoro on this Mac)**: Claude does both.
