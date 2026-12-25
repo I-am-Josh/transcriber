@@ -1114,7 +1114,7 @@ class Meeting:
     # Main thread
     def show_claude(self, claude, state):
         if claude is self.claude and not self.ended:
-            self.window.set_claude(state, self.dictation.voice.connected())
+            self.window.set_claude(state)
 
     # Main thread
     def set_status(self, text):
@@ -1621,7 +1621,7 @@ class Dictation:
             return bot.feed(pcm, time.time(), speech, shown)
         return speech
 
-    # Main thread: the window's "Covo → call" buttons. `audience` is
+    # Main thread: the window's "Voice bot" buttons. `audience` is
     # "Team" or "Users"; None takes it out of the call.
     def set_call_bot(self, audience):
         self.voice.in_call = False  # ElevenLabs stops at once, whatever Claude is doing

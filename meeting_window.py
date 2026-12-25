@@ -29,9 +29,9 @@ DEV_TITLES = {
 CLAUDE_STATES = {"listening": "ClaudeBot is listening", "thinking": "ClaudeBot is thinking…"}
 # What things do, shown on hover.
 DEV_TIPS = {
-    None: "Starts the web app (convose-web-next) on this Mac. ClaudeBot needs it to speak in the call.",
+    None: "Starts the web app (convose-web-next) on this Mac. The voice bot needs it to be in a call.",
     "starting": "The web app (convose-web-next) is starting up. Click to stop it.",
-    "on": "Stops the web app (convose-web-next) that Transcriber started. ClaudeBot needs it to speak in the call.",
+    "on": "Stops the web app (convose-web-next) that Transcriber started. The voice bot needs it to be in a call.",
     "elsewhere": "Something not started by Transcriber is already using the dev server's port, so it's left alone.",
 }
 INVITE_TIP = (
@@ -43,7 +43,6 @@ CLAUDE_TIPS = {
     "listening": "ClaudeBot is following the meeting and will reply when it has something to say",
     "thinking": "ClaudeBot is working out what to say",
 }
-VOICE_ON_TIP = ". Voice on: its replies are also spoken aloud in the call."
 
 
 class MeetingNotesDelegate(AppKit.NSObject):
@@ -296,15 +295,14 @@ class MeetingWindow:
         self.status.setHidden_(text is None)
         self.layout()
 
-    def set_claude(self, state: str | None, voice: bool = False) -> None:
-        """None: not invited. "listening" or "thinking", or a problem to show.
-        `voice`: a bot tab in the call is speaking its lines."""
+    def set_claude(self, state: str | None) -> None:
+        """None: not invited. "listening" or "thinking", or a problem to show."""
         self.claude_button.setTitle_("Invite ClaudeBot" if state is None else "Dismiss ClaudeBot")
         self.claude_button.setToolTip_(INVITE_TIP if state is None else DISMISS_TIP)
         text = CLAUDE_STATES.get(state, state or "")
-        self.claude_label.setStringValue_(text + " · voice on" if voice and state in CLAUDE_STATES else text)
+        self.claude_label.setStringValue_(text)
         tip = CLAUDE_TIPS.get(state, text)  # a problem may be cut short: show all of it
-        self.claude_label.setToolTip_(tip + VOICE_ON_TIP if voice and state in CLAUDE_STATES else tip)
+        self.claude_label.setToolTip_(tip)
         self.claude_label.setHidden_(state is None)
         self.layout()
 

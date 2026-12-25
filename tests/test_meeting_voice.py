@@ -177,10 +177,15 @@ def test_voice_choice_persists(tmp_path):
     assert json.loads((tmp_path / "c.json").read_text()) == {"voice": "Heart"}
 
 
-def test_covo_is_the_default_voice(tmp_path):
-    assert mv.Voice(settings=tmp_path / "missing" / "c.json").voice_name == "Covo"
+def test_elevenlabs_is_the_default_voice(tmp_path):
+    assert mv.Voice(settings=tmp_path / "missing" / "c.json").voice_name == "ElevenLabs"
     (tmp_path / "bad.json").write_text("{not json")
-    assert mv.Voice(settings=tmp_path / "bad.json").voice_name == "Covo"
+    assert mv.Voice(settings=tmp_path / "bad.json").voice_name == "ElevenLabs"
+
+
+def test_a_choice_saved_under_its_old_name_still_counts(tmp_path):
+    (tmp_path / "c.json").write_text('{"voice": "Covo"}')
+    assert mv.Voice(settings=tmp_path / "c.json").voice_name == "ElevenLabs"
 
 
 def test_unknown_voice_is_refused(tmp_path):
@@ -316,7 +321,7 @@ def test_call_audio_is_answered_with_how_likely_it_is_speech(served):
     reply = send_hear([1000] * 4000)
     assert reply.status == 200
     assert reply.headers["Access-Control-Allow-Origin"] == "http://localhost:3001"
-    assert json.loads(reply.read()) == {"speech": 0.875, "withdrawn": 0, "voice": "Puck", "hums": 0, "covo": False}
+    assert json.loads(reply.read()) == {"speech": 0.875, "withdrawn": 0, "voice": "Puck", "hums": 0, "elevenLabs": False}
     assert len(heard) == 1 and len(heard[0]) == 4000
 
 
@@ -327,7 +332,7 @@ def test_call_audio_still_goes_through_when_the_speech_check_fails(served):
     def broken(pcm):
         raise RuntimeError("no model")
     served.detect_speech = broken
-    assert json.loads(send_hear([0] * 4000).read()) == {"withdrawn": 0, "voice": "Puck", "hums": 0, "covo": False}
+    assert json.loads(send_hear([0] * 4000).read()) == {"withdrawn": 0, "voice": "Puck", "hums": 0, "elevenLabs": False}
     assert len(heard) == 1
 
 
@@ -422,7 +427,7 @@ def test_the_tab_is_told_which_lines_are_withdrawn(served):
     assert served.next_speech(0) is None  # a tab is there
     assert served.say("Sorry about that.")
     served.withdraw()
-    assert json.loads(send_hear([0] * 4000).read()) == {"withdrawn": 1, "voice": "Puck", "hums": 0, "covo": False}
+    assert json.loads(send_hear([0] * 4000).read()) == {"withdrawn": 1, "voice": "Puck", "hums": 0, "elevenLabs": False}
     assert served.next_speech(0.3) is None  # and it's never handed over
     assert served.say("A newer one.")
     assert json.loads(get_speech(served))["text"] == "A newer one."
@@ -537,23 +542,23 @@ def tell(path, data=b"[bot] ready"):
 
 
 @pytest.mark.parametrize("path, data", [("/log", b"[bot] ready"), ("/hear", bytes(3200))])
-def test_the_tab_is_told_when_covo_is_to_talk(served, path, data):
-    def covo():
-        return tell(path, data)["covo"]
+def test_the_tab_is_told_when_elevenlabs_is_to_talk(served, path, data):
+    def told():
+        return tell(path, data)["elevenLabs"]
 
-    assert not covo()
+    assert not told()
     served.in_call = True
-    assert not covo()  # Puck talks
-    served.set_voice("Covo")
-    assert covo()
+    assert not told()  # Puck talks
+    served.set_voice("ElevenLabs")
+    assert told()
     served.in_call = False
-    assert not covo()
+    assert not told()
 
 
-def test_with_covo_no_speech_is_made_but_posts_go_out(voice_with_tab):
+def test_with_elevenlabs_no_speech_is_made_but_posts_go_out(voice_with_tab):
     made = []
     voice_with_tab.synthesize = lambda text, v: made.append(text) or b"pcm"
-    voice_with_tab.set_voice("Covo")
+    voice_with_tab.set_voice("ElevenLabs")
     voice_with_tab.say("Hi.")
     voice_with_tab.warm()
     voice_with_tab.post("Topic: Tea?")
@@ -563,12 +568,12 @@ def test_with_covo_no_speech_is_made_but_posts_go_out(voice_with_tab):
 def test_a_line_not_yet_spoken_is_dropped_when_another_voice_is_chosen(voice_with_tab):
     voice_with_tab.say("Hi.")
     voice_with_tab.work.join()
-    voice_with_tab.set_voice("Covo")
+    voice_with_tab.set_voice("ElevenLabs")
     assert voice_with_tab.next_speech(0) is None
 
 
 def test_the_menu_says_what_powers_each_voice():
     assert [mv.powered_by(name) for name in mv.CHOICES] == [
-        "Covo voice · ElevenLabs talks, Claude does the chat",
-        "Puck voice · Claude talks (Kokoro, on this Mac) and does the chat",
-        "Heart voice · Claude talks (Kokoro, on this Mac) and does the chat"]
+        "ElevenLabs voice · ElevenLabs decides what to say, Claude does the chat",
+        "Puck voice · Claude decides what to say and does the chat (spoken by Kokoro on this Mac)",
+        "Heart voice · Claude decides what to say and does the chat (spoken by Kokoro on this Mac)"]

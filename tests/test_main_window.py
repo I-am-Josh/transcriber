@@ -185,21 +185,21 @@ def test_closing_ends_running_notes_and_only_hides_an_idle_window():
 def test_the_voice_menu_says_what_powers_each_voice():
     done = []
     window = mw.MainWindow(on_call=print, on_meeting=print, voices=list(CHOICES), voice="Heart", on_voice=done.append)
-    titles = ["Covo voice · ElevenLabs talks, Claude does the chat",
-              "Puck voice · Claude talks (Kokoro, on this Mac) and does the chat",
-              "Heart voice · Claude talks (Kokoro, on this Mac) and does the chat"]
+    titles = ["ElevenLabs voice · ElevenLabs decides what to say, Claude does the chat",
+              "Puck voice · Claude decides what to say and does the chat (spoken by Kokoro on this Mac)",
+              "Heart voice · Claude decides what to say and does the chat (spoken by Kokoro on this Mac)"]
     menu = voice_menu(window)
     assert list(menu.itemTitles()) == titles and menu.titleOfSelectedItem() == titles[2]
     for title in titles:
         menu.selectItemWithTitle_(title)
         window.delegate.voiceChanged_(menu)
-    assert done == ["Covo", "Puck", "Heart"]
+    assert done == ["ElevenLabs", "Puck", "Heart"]
     window.set_call("Users")  # the bar is rebuilt: still the one chosen
     assert voice_menu(window).titleOfSelectedItem() == titles[2]
 
 
 def test_the_bar_fits_the_smallest_window():
-    window = mw.MainWindow(on_call=print, on_meeting=print, voices=list(CHOICES), voice="Covo", on_voice=print)
+    window = mw.MainWindow(on_call=print, on_meeting=print, voices=list(CHOICES), voice="ElevenLabs", on_voice=print)
     smallest = window.window.contentMinSize().width
     for call in (None, "Users", "Team"):
         window.set_call(call)
@@ -209,9 +209,9 @@ def test_the_bar_fits_the_smallest_window():
             assert size.width <= smallest and size.height + mw.BAR_GAP < mw.BAR_SPACE
 
 
-def test_the_buttons_say_covo():
+def test_the_buttons_say_what_they_do():
     window, _ = offscreen()
     content = window.window.contentView()
-    assert find(content, "Covo → call · Users") and find(content, "Covo → call · Team")
+    assert find(content, "Voice bot → call · Users") and find(content, "Voice bot → call · Team")
     window.set_call("Users")
-    assert find(content, "Take Covo out of the call · Users")
+    assert find(content, "Take the voice bot out of the call · Users")

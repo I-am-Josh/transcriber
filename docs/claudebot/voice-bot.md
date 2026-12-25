@@ -290,11 +290,14 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-24, later still: it reads voice messages by their transcript, private
   and in the group's chat, marked "(voice message)". One without a transcript
   gets no reply. In moderation it counts as speech: a warning always comes first.
-- 2026-12-25: one bot, Covo, in two parts. ElevenLabs talks by default, since its turn-taking,
+- 2026-12-25: one bot in two parts. ElevenLabs talks by default, since its turn-taking,
   pronunciation and voice are far better than what we built; Claude hears the same call and does
   all that's written or done (`ChatClaude` in `meeting_claude.py`: it never speaks and starts no
   look for silences or newcomers). Puck and Heart, where Claude does both, stay in the menu. The
   two may differ a little; each is told what the other said or posted. The tab does the ElevenLabs
-  side (convose-web-next's `covo.ts`) while the answers to `/hear` and `/log` say `"covo": true`.
+  side (convose-web-next's `eleven-labs.ts`) while the answers to `/hear` and `/log` say `"elevenLabs": true`.
   Moderation warnings are only written now, never spoken; one counts after 20 s for someone talking.
-  Everywhere in calls its name is Covo ("Claude" still works with users).
+  To people in the call its name is Claude, whichever voice is chosen, and "Claude" said to it now
+  calls it in Team calls too ("Covo", its name for a few hours, still works). The tab tells
+  ElevenLabs its name as each conversation opens, since its dashboard prompt says Covo. In
+  Transcriber the choices go by what runs them: ElevenLabs, Puck, Heart.

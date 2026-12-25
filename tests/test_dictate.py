@@ -178,7 +178,7 @@ class FakeWindow:
     def set_status(self, text):
         self.status = text
 
-    def set_claude(self, state, voice=False):
+    def set_claude(self, state):
         self.claude = state
 
     def set_dev(self, state):
@@ -703,14 +703,14 @@ def test_claudebot_joins_the_call_for_an_audience_without_meeting_notes(monkeypa
     assert dictation.dev_server.stops == 0  # the dev server stays up for the bot tab
 
 
-def test_covo_talks_only_while_it_is_in_the_call_and_its_voice_can_change_there(monkeypatch):
+def test_elevenlabs_talks_only_while_it_is_in_the_call_and_its_voice_can_change_there(monkeypatch):
     dictation = call_dictation(monkeypatch)
     dictation.set_voice("Puck")  # not in a call
     assert dictation.voice.chosen == "Puck" and not dictation.voice.in_call
     dictation.set_call_bot("Users")
     assert dictation.voice.in_call
-    dictation.set_voice("Covo")
-    assert dictation.voice.chosen == "Covo" and dictation.call_bot.voice_changes == 1
+    dictation.set_voice("ElevenLabs")
+    assert dictation.voice.chosen == "ElevenLabs" and dictation.call_bot.voice_changes == 1
     dictation.call_moved()
     assert dictation.voice.in_call  # in the new group's call
     bot, seen = dictation.call_bot, []

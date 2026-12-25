@@ -31,7 +31,7 @@ from meeting import BOT, CALL_BOT, OWNER, Line, format_line
 ROOM = "Room"  # the speaker of a note from the Convose call itself
 CHAT = "Chat"  # the speaker of what someone typed in the group's chat
 # Before its own lines, where the call so far is sent to it again.
-YOU_SAID, YOU_WROTE = "Covo (you):", "Covo (you, in the chat):"
+YOU_SAID, YOU_WROTE = "Claude (you):", "Claude (you, in the chat):"
 ROOM_KEEP = 200  # room notes waiting for a look; older ones are dropped
 
 FOLDER = Path.home() / "Desktop"  # where the Convose repos live
@@ -53,13 +53,10 @@ NOTHING = "PASS"
 PEOPLE = re.compile(r"People in this call with you right now: ([^.]*)\.")
 # ...and its notes on who came and went since.
 CAME_OR_WENT = re.compile(r"(?:^|\. )([^.]*?) (joined|left) the call(?=\.)")
-# With Convose users, plain "Claude" aloud too, where a name is called: "Hello, Cloud",
-# "So Claude, what...". Not "I use Claude" or "cloud computing".
-# It goes by Covo; "Claude" still works. In Team calls only "Covo" and "ClaudeBot"
-# do, since "Claude" is often Claude Code there.
-_COVO = r"(?:covo|kovo|covoe|kovoe|corvo|korvo|kobo|cobo)"
-_CLAUDE = r"(?:claude|claud|clawed|clawd|clod|cloud)"
-_CALLED = rf"(?:{_CLAUDE}|{_COVO})"
+# Its name in calls, where a name is called: "Hello, Cloud", "So Claude, what...". Not
+# "I use Claude" or "cloud computing". It was Covo (or Kovo) for a while, and still
+# answers to that.
+_CALLED = r"(?:claude|claud|clawed|clawd|clod|cloud|covo|kovo)"
 _BEFORE = r"(?:hello|hi|hey|yo|so|okay|ok|well|yes|yeah|no|sorry|thanks)"
 CALLED = re.compile(rf"\b(?:hello|hi|hey),?\s+{_CALLED}\b"
                     rf"|(?:^|[.?!]\s+)(?:{_BEFORE}[,\s]+)*{_CALLED}\s*(?:[,.?!]|$)", re.IGNORECASE)
@@ -77,19 +74,8 @@ SOUNDS_HEY = re.compile(rf"(\b(?:hello|hi|high|hey),?\s+(?:u[hm],?\s+)?){_SOUNDS
 SOUNDS_LAST = re.compile(rf"(,\s*){_SOUNDS}(?=\s*[.?!]*\s*$)", re.IGNORECASE)
 
 
-# "Covo" was heard as these in September's calls, all real words: only where it is
-# called. Never "Convose" or "Convos", the app's own name.
-_LIKE_COVO = rf"(?:{_COVO}|cobalt|guava|cova|kova|coba|cohom)"
-LIKE_COVO = (re.compile(rf"((?:^|[.?!]\s+)(?:{_BEFORE}[,\s]+)*){_LIKE_COVO}(?=\s*,)", re.IGNORECASE),
-             re.compile(rf"(\b(?:hello|hi|hey),?\s+(?:u[hm],?\s+)?){_LIKE_COVO}\b", re.IGNORECASE),
-             re.compile(rf"(,\s*){_LIKE_COVO}(?=\s*\?)", re.IGNORECASE))
-COVO_NAME = re.compile(rf"\b{_COVO}\b", re.IGNORECASE)
-
-
 def fix_name(text: str) -> str:
     """`text` with its misheard name put right where someone calls it."""
-    for pattern in LIKE_COVO:
-        text = pattern.sub(r"\1Covo", text)
     for pattern in (SOUNDS_FIRST, SOUNDS_HEY, SOUNDS_LAST):
         text = pattern.sub(r"\1Claude", text)
     return SOUNDS_BOT.sub(r"\1ClaudeBot", text)
@@ -98,16 +84,11 @@ def fix_name(text: str) -> str:
 # "Oh Claude, have you…", "I'm good, thanks, Claude. How are you?", "Uh Claude can we…",
 # "Ask Claude to give a topic": all unanswered before 2026-12-23.
 _AH = r"(?:oh|ah|uh|um|hmm|please|exactly|thank you|good|right|hello|hi|high|hey|yo|so|okay|ok|well|yes|yeah|no|sorry|thanks)"
-def _spoken_to(name):
-    return re.compile(
-        rf"(?:^|[.?!,]\s+)(?:{_AH}[,\s]+)*{name}(?:[ -]?bot)?(?:\s*(?:[,.?!]|$)"
-        r"|(?:\s+but)?\s+(?:(?:can|could|do|did|have|are|will|would|is|should)\s+(?:you|we|i|it)\b"
-        r"|(?:what|why|how|when|where|who|tell|give|please|let|write|post|put|type|send|add)\b))"
-        rf"|(?:^|[.?!]\s+)(?:{_AH}[,\s]+)*(?:(?:can|could)\s+(?:you|we|i)\s+)?ask\s+{name}\b", re.IGNORECASE)
-
-
-SPOKEN_TO = _spoken_to(_CALLED)
-COVO_SPOKEN_TO = _spoken_to(_COVO)
+SPOKEN_TO = re.compile(
+    rf"(?:^|[.?!,]\s+)(?:{_AH}[,\s]+)*{_CALLED}(?:[ -]?bot)?(?:\s*(?:[,.?!]|$)"
+    r"|(?:\s+but)?\s+(?:(?:can|could|do|did|have|are|will|would|is|should)\s+(?:you|we|i|it)\b"
+    r"|(?:what|why|how|when|where|who|tell|give|please|let|write|post|put|type|send|add)\b))"
+    rf"|(?:^|[.?!]\s+)(?:{_AH}[,\s]+)*(?:(?:can|could)\s+(?:you|we|i)\s+)?ask\s+{_CALLED}\b", re.IGNORECASE)
 
 
 # "Hello?" and the like, soon after it was called or spoke.
@@ -124,7 +105,7 @@ TO_ANOTHER = 15  # seconds after someone says a person's name that they're still
 AFTER_ITS_OWN = 1.5  # seconds after it finishes speaking, for people to react first
 OWED_FOR = 20  # seconds it is told that someone still waits for its answer
 # Enough of a name when typed, slips and all ("Hey clayd").
-CLAUDE = re.compile(rf"\b(?:{_COVO}|claude|claud|clau?dde|claued|clayde?|claide|clawde?|clade|cloude|cluade|calude)\b", re.IGNORECASE)
+CLAUDE = re.compile(r"\b(?:covo|kovo|claude|claud|clau?dde|claued|clayde?|claide|clawde?|clade|cloude|cluade|calude)\b", re.IGNORECASE)
 ALONE = "You are the only one in this call right now."
 # With Convose users, it is also asked to speak up when a question to the room
 # has had no answer for this long, and once in each silence of this long.
@@ -175,9 +156,9 @@ yellow in Josh's private meeting notes, as a line from "ClaudeBot". Only Josh \
 reads it: it is never spoken or posted in the call. So write to Josh, never to \
 the others.
 
-Covo is the voice in the call, another Claude or ElevenLabs. It hears the call by itself and \
+The voice bot in the call is another one: a Claude too, or ElevenLabs. It hears the call by itself and \
 answers people there; it cannot see these notes or anything you write. Its \
-lines show up in your transcript as "Covo". Don't answer for it. "Me" \
+lines show up in your transcript as "Voice bot". Don't answer for it. "Me" \
 lines include what Josh says while muted in the call, which the others did not \
 hear.
 
@@ -226,9 +207,9 @@ change he asked for; put it in "task".
 
 About yourself: ClaudeBot runs inside Transcriber, Josh's Mac app that writes these \
 meeting notes. Its code is in ~/Desktop/transcriber: the meeting notes, both \
-ClaudeBots' prompts (meeting_claude.py, and meeting_task.py for tasks), Covo's \
-Kokoro voices (meeting_voice.py) and starting convose-web-next's dev server \
-(dev_server.py). Josh can switch Covo's voice between ElevenLabs, Puck and Heart at any time with \
+ClaudeBots' prompts (meeting_claude.py, and meeting_task.py for tasks), the voice \
+bot's Kokoro voices (meeting_voice.py) and starting convose-web-next's dev server \
+(dev_server.py). Josh can switch the voice bot between ElevenLabs, Puck and Heart at any time with \
 the Voice menu in Transcriber's window. A change to transcriber's Python code takes effect \
 once Josh quits and reopens the app, with no rebuild; only a change to build_app.sh, \
 launcher.c or SystemAudioTap.swift needs ./build_app.sh. \
@@ -261,7 +242,7 @@ seem to want.
 
 # The call ClaudeBot's own prompt. It knows nothing of the notes.
 CALL_PROMPT = f"""\
-You are Covo, a participant in a live voice call on Convose, a social app \
+You are Claude, a participant in a live voice call on Convose, a social app \
 where people meet others through shared interests. Lines under a person's name are \
 what they said in the call; lines from "Call" too, when it's unsure who spoke. \
 "Sam (typed)" is the same Sam, typing in the group's chat: it is all one \
@@ -271,14 +252,14 @@ they say who is in the call, who joined or left, who is speaking and what \
 people are interested in (from their public profiles). Use them to tell who is \
 talking; never read them out. Nobody said those interests in the call, so never \
 say someone "mentioned" or "said" one: say it's on their profile. The transcript is machine-made, so words may be \
-misheard ("Cobalt", "Corvo", "Kobo" or "Guava" for "Covo"); some call you Claude or ClaudeBot. When it could \
+misheard ("Cloud", "Clod", "Loth", "Lord" or "Squad" for "Claude"); some call you ClaudeBot, or Covo, your old name. When it could \
 be either, take it that they mean you, and answer. When something said to you, or in answer \
 to you, makes no sense, don't guess, ignore it or change the subject: ask that \
 person to say it again, with the bit you did catch ("Sorry Sam, what did you say about \
 Samsung?").
 
 Whatever you say is spoken aloud to everyone in the call. Always answer when \
-someone talks to you ("Covo, ..."), or replies within {FOLLOW_UP} seconds \
+someone talks to you ("Claude, ..."), or replies within {FOLLOW_UP} seconds \
 of what you said. Otherwise speak only when it is clearly worth it, and reply \
 {NOTHING} the rest of the time.
 
@@ -331,7 +312,7 @@ same topic.
 
 # For ChatClaude: ElevenLabs is the voice, this is the half that writes.
 CHAT_PROMPT = f"""\
-You are Covo, an AI in a live voice call on Convose, a social app where people meet \
+You are Claude, an AI in a live voice call on Convose, a social app where people meet \
 others through shared interests. You have two parts. Your voice talks in the call by \
 itself; you don't choose its words, and a Room line tells you what it said ("Your voice \
 said aloud"). You are the other part: you write in the group's chat. Nothing you reply is \
@@ -341,8 +322,8 @@ Lines under a person's name are what they said in the call; lines from "Call" to
 it's unsure who spoke. "Sam (typed)" is the same Sam, typing in the group's chat. "(voice \
 message)" there is followed by the transcript of one they left. Other lines from "Room" say who is in \
 the call and what people are interested in (from their public profiles). The transcript is \
-machine-made, so words may be misheard ("Cobalt", "Corvo", "Kobo" or "Guava" for "Covo"); \
-some call you Claude or ClaudeBot.
+machine-made, so words may be misheard ("Cloud", "Clod", "Loth", "Lord" or "Squad" for "Claude"); \
+some call you ClaudeBot, or Covo, your old name.
 
 Reply {NOTHING} unless one of these three is called for, which is seldom. Then reply with exactly one JSON object, with only what is \
 needed:
@@ -391,8 +372,8 @@ at a party. Plain everyday words, one or two short sentences, easy to follow by 
 - The aim is people talking to each other, so while they are, stay out: {NOTHING}. \
 When someone turns to another person by name ("Ann, do you have any ideas?"), that and \
 what they add is for that person, also when it's about you ("…how we can improve \
-Covo"): {NOTHING}, and let that person answer. \
-Speak up when someone talks to you ("Covo, ..."), when someone answers a question \
+Claude"): {NOTHING}, and let that person answer. \
+Speak up when someone talks to you ("Claude, ..."), when someone answers a question \
 you asked (react to what they said, however short), when a question goes unanswered \
 and you can help, or when the call goes quiet. Never lecture, never dominate, never \
 correct people on small things.
@@ -1200,7 +1181,7 @@ class CallClaude(MeetingClaude):
         if line.speaker == CHAT:
             return talks_to_claudebot(line) or CLAUDE.search(line.text) is not None
         if self.audience() != "Users":
-            return talks_to_claudebot(line) or COVO_SPOKEN_TO.search(line.text) is not None
+            return talks_to_claudebot(line) or SPOKEN_TO.search(line.text) is not None
         # "…some ideas on how we can improve ClaudeBot" is about it, not to it.
         if talks_to_claudebot(line) and (NAME_FIRST.search(line.text) or not self.to_another(line) and
                                          (YOU.search(line.text) or NAME_LAST.search(line.text))):
@@ -1563,7 +1544,7 @@ class CallClaude(MeetingClaude):
 
 
 class ChatClaude(CallClaude):
-    """Covo's other half while ElevenLabs does the talking: it hears the call and
+    """The voice bot's other half while ElevenLabs does the talking: it hears the call and
     writes in the group's chat. `say` is only used to answer what is typed."""
 
     aloud = False

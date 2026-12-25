@@ -40,7 +40,7 @@ def test_what_was_skipped_said_and_played_shows_too():
                   {"kind": "tab", "text": "[bot] filler: hmm"}, {"kind": "tab", "text": "[bot] mic is live"}):
         log.add({"at": 1000.0, **event})
     lines = [line.split("] ", 1)[1] for line in log.text.string().splitlines()]
-    assert lines == ["Skipped, may be its own voice: Okay.", "Heard Josh: Hi.", "Covo: Hello.", "Filler sound: hmm"]
+    assert lines == ["Skipped, may be its own voice: Okay.", "Heard Josh: Hi.", "Claude: Hello.", "Filler sound: hmm"]
 
 
 def test_the_windows_button_shows_and_hides_it_beside_the_notes():
@@ -65,7 +65,7 @@ def test_the_windows_button_shows_and_hides_it_beside_the_notes():
 
 def test_what_claude_said_is_yellow_in_the_call_so_far_too():
     log, _ = make_log()
-    log.add({"at": 1000.0, "kind": "look", "input": "[20:57] Call: Hi.\nCovo (you): Hello, Josh.\n[20:57] Call: Bye."})
+    log.add({"at": 1000.0, "kind": "look", "input": "[20:57] Call: Hi.\nClaude (you): Hello, Josh.\n[20:57] Call: Bye."})
     storage = log.text.textStorage()
 
     def color(text):
@@ -78,9 +78,9 @@ def test_what_claude_said_is_yellow_in_the_call_so_far_too():
 
 def test_a_call_starts_with_what_powers_the_voice_and_shows_what_elevenlabs_said():
     log, _ = make_log()
-    title = "Covo voice · ElevenLabs talks, Claude does the chat"
+    title = "ElevenLabs voice · ElevenLabs decides what to say, Claude does the chat"
     log.add({"at": 1000.0, "kind": "voice", "text": title})
     log.add({"at": 1001.0, "kind": "tab", "text": "[bot] line 0 playing: Hi Sam."})
     log.add({"at": 1002.0, "kind": "tab", "text": "[bot] line 3 playing: Hi."})  # shown when it was made
     lines = [line.split("] ", 1)[1] for line in log.text.string().splitlines()]
-    assert lines == [title, "Covo: Hi Sam."]
+    assert lines == [title, "ElevenLabs: Hi Sam."]

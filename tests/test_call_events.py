@@ -93,8 +93,8 @@ def test_filler_sounds_are_in_the_report():
 
 def test_what_elevenlabs_said_is_in_the_report_and_its_answers_are_not_missed():
     report = ce.report([
-        {"kind": "voice", "at": 100.0, "text": "Covo voice · ElevenLabs talks, Claude does the chat"},
+        {"kind": "voice", "at": 100.0, "text": "ElevenLabs voice · ElevenLabs decides what to say, Claude does the chat"},
         {"kind": "heard", "at": 103.0, "start": 101.0, "end": 102.0, "text": "What did you do last night?", "name": "Sam"},
         {"kind": "tab", "at": 105.0, "text": "[bot] line 0 playing: I watched Heat."}])
-    assert "ElevenLabs talks" in report and "Covo: I watched Heat." in report and "NO REPLY" not in report
+    assert "ElevenLabs decides" in report and "ElevenLabs: I watched Heat." in report and "NO REPLY" not in report
     assert report.index("last night?") < report.index("I watched Heat.")

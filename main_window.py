@@ -1,7 +1,7 @@
 """Transcriber's window: the meeting notes, over the whole page, and a bar
 floating at the bottom with its voice, and what powers that, and what you can
-start: Covo in the Convose call (for users or for the team), the notes and its
-voice log, which opens beside the notes. Until Start is pressed nothing is recorded, and the
+start: the voice bot in a Convose call (for users or for the team), the notes and
+the bot's log, which opens beside the notes. Until Start is pressed nothing is recorded, and the
 page only says so.
 
 Main thread only.
@@ -25,15 +25,15 @@ BAR_BUTTON_HEIGHT = 44  # every control in the bar, menu included
 BAR_FONT = 15
 BAR_FILL = (0.25, 0.25, 0.28)  # one colour for the whole bar
 BAR_TEXT = (0.97, 0.97, 0.97)
-CALL_TITLES = {"Users": "Covo → call · Users", "Team": "Covo → call · Team"}
-LOG_TITLES = {False: "Covo voice log", True: "Hide Covo voice log"}
+CALL_TITLES = {"Users": "Voice bot → call · Users", "Team": "Voice bot → call · Team"}
+LOG_TITLES = {False: "Voice bot log", True: "Hide voice bot log"}
 MEETING_TITLES = {False: "Start meeting notes", True: "End meeting notes"}
 # What things do, shown on hover.
 CALL_TIPS = {
-    "Users": "Puts Covo in the Convose call to talk with Convose users: a friendly guest that "
-             "never talks about the code. The bot tab (?bot=1&voice=claude) must be in the call.",
-    "Team": "Puts Covo in the Convose call to talk with the Convose team. "
-            "The bot tab (?bot=1&voice=claude) must be in the call.",
+    "Users": "Puts the voice bot chosen above in a call with Convose users: in a new English group, or in "
+             "the call its browser tab is already in. Opens that tab, and starts the web app, if they aren't open yet.",
+    "Team": "Puts the voice bot chosen above in a call with the Convose team: join the call from the bot's "
+            "browser tab. Opens that tab, and starts the web app, if they aren't open yet.",
 }
 MEETING_TIPS = {
     False: "Your private meeting notes: both sides of the call written down, "
@@ -312,7 +312,7 @@ class MainWindow:
             menu.intrinsicContentSize().width + 2 * BAR_BUTTON_HEIGHT * 0.4).setActive_(True)
         menu.setTarget_(self.delegate)
         menu.setAction_("voiceChanged:")
-        menu.setToolTip_("Who talks as Covo in the call, and who writes in its chat. "
+        menu.setToolTip_("Which voice bot goes in the call, and who does what in it. "
                          "It can be changed during a call.")
         return menu
 
@@ -323,11 +323,11 @@ class MainWindow:
             for audience, title in CALL_TITLES.items():
                 self.add_button(title, "callClicked:", CALL_TIPS[audience], audience)
         else:
-            self.add_button(f"Take Covo out of the call · {self.call}", "callClicked:",
-                            "Covo stops listening, talking and writing in the Convose call", "remove")
+            self.add_button(f"Take the voice bot out of the call · {self.call}", "callClicked:",
+                            "The voice bot stops listening, talking and writing. Its browser tab stays in the call.", "remove")
         self.add_button(MEETING_TITLES[self.meeting], "meetingClicked:", MEETING_TIPS[self.meeting])
         self.add_button(LOG_TITLES[not self.log_pane.isHidden()], "logClicked:",
-                        "Exactly what Claude hears in the call and is sent, as it happens, and what Covo says and writes")
+                        "Exactly what Claude hears in the call and is sent, as it happens, and what the voice bot says and writes")
 
     def set_call(self, audience: str | None) -> None:
         self.call = audience
@@ -415,7 +415,7 @@ if __name__ == "__main__":
             window.set_meeting(True)
 
     window = MainWindow(on_call=lambda audience: window.set_call(audience), on_meeting=start_or_end,
-                        voices=["Covo", "Puck", "Heart"], voice="Covo", on_voice=print)
+                        voices=["ElevenLabs", "Puck", "Heart"], voice="ElevenLabs", on_voice=print)
     VoiceLog(window.log_pane, bottom_space=BAR_SPACE)
     notes = MeetingWindow(window.notes_pane, on_claude=lambda: notes.set_claude("listening"), bottom_space=BAR_SPACE)
     timer = AppKit.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(0.5, True, lambda timer: add_line())

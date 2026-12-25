@@ -5,7 +5,7 @@ The bot tab in the call sends what it hears (meeting_voice's /hear); this cuts
 it into lines, the dictation worker transcribes them (has_work /
 next_utterance / write_down, like a meeting's), and the call ClaudeBot
 (meeting_claude.CallClaude) hears them and says its replies through the voice.
-With Covo's voice ElevenLabs talks, and Claude only writes (ChatClaude).
+With ElevenLabs chosen, that talks, and Claude only writes (ChatClaude).
 It talks to one audience, chosen when it's added: the Convose team or users.
 Nothing from Josh's mic or his notes reaches it.
 """
@@ -22,7 +22,7 @@ import call_log
 from corrections import Corrector
 from direct import DirectMessages
 from meeting import CALL, CALL_BOT, Line
-from meeting_claude import CHAT, COVO_NAME, NAME, CallClaude, ChatClaude, only_filler
+from meeting_claude import CHAT, NAME, SPOKEN_TO, CallClaude, ChatClaude, only_filler
 from meeting_voice import LineSpeech, TurnEnd, powered_by
 from moderation import Moderator
 from speech import SAMPLE_RATE, Segmenter
@@ -189,7 +189,7 @@ class CallBot:
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.claudes = {False: claude, True: chat_claude}  # by whether ElevenLabs talks
-        self.with_covo = voice.covo
+        self.with_elevenlabs = voice.elevenlabs
         self.claude = self.new_claude()
         self.corrector = Corrector(self.post)
         self.together = TalkingTogether()
@@ -197,7 +197,7 @@ class CallBot:
         self.moderator = Moderator(self.post, self.voice.remove)
 
     def new_claude(self):
-        claude = self.claudes[self.with_covo](
+        claude = self.claudes[self.with_elevenlabs](
             say=self.say, audience=lambda: self.audience, talking=self.talking,
             behind=lambda: self.writing or bool(self.lines), speech_at=lambda: self.speech_at or 0.0)
         claude.on_topic = lambda topic: self.post(f"Topic: {topic}", pin=True)
@@ -209,9 +209,9 @@ class CallBot:
         """Another voice was chosen during the call. The Claude that goes with
         it takes over; who was corrected or warned stays known."""
         call_events.add("voice", text=powered_by(self.voice.voice_name))
-        if self.with_covo == self.voice.covo:
+        if self.with_elevenlabs == self.voice.elevenlabs:
             return
-        self.with_covo = self.voice.covo
+        self.with_elevenlabs = self.voice.elevenlabs
         old, new = self.claude, self.new_claude()
         old.stop()
         new.adopt(old)
@@ -491,7 +491,7 @@ class CallBot:
         with self.lock:
             shown = [on for at, on in self.shown
                      if utterance.start - SHOWN_BEFORE <= at <= utterance.end + SHOWN_AFTER]
-        return bool(shown) and not any(shown) and not (NAME.search(text) or COVO_NAME.search(text))
+        return bool(shown) and not any(shown) and not (NAME.search(text) or SPOKEN_TO.search(text))
 
     def withdraw(self, at, end=None, words=STOP_WORDS, to_it=False):
         """Someone said something real, from `at`: a reply still waiting to
@@ -504,7 +504,7 @@ class CallBot:
         nor for the end of what they said before it, unless that was a question
         or to it (`to_it`): they'd stopped talking, and it was cut off for
         something old (2026-12-23 18:07)."""
-        if self.with_covo:
+        if self.with_elevenlabs:
             return  # ElevenLabs sees to its own lines
         with self.lock:
             _, began, until = self.spoken[-1] if self.spoken else (None, 0.0, 0.0)

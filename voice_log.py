@@ -1,9 +1,9 @@
-"""The window's Covo voice log: what Claude hears in the call, as it hears it.
+"""The window's voice bot log: what Claude hears in the call, as it hears it.
 
 Fed by call_events, so it shows what really went to Claude, not the meeting
 notes: Josh's words here come through the Convose call, transcribed apart from
 his microphone. Dim: heard, or skipped, or what became of a reply. White: the
-text sent to Claude, word for word. Yellow: what it said as Covo, also where the
+text sent to Claude, word for word. Yellow: what the bot said, also where the
 call so far is sent to it again.
 
 Main thread only.
@@ -18,7 +18,7 @@ import call_events
 
 PAD = 18
 FOLLOW_SLACK = 20  # pt from the end that still counts as "at the bottom"
-EMPTY = "What Claude hears in the call shows here once it's in one."
+EMPTY = "What Claude hears, and what the voice bot says and writes, shows here once it's in a call."
 FATES = {"too late": "Not played: it was too late", "replaced": "Not played: a newer reply took its place"}
 
 
@@ -44,7 +44,7 @@ def entry(event: dict) -> tuple[str, str] | None:
     if kind == "silent":
         return "dim", "Claude chose to say nothing"
     if kind == "said":
-        return "claude", f"Covo: {text}"
+        return "claude", f"Claude: {text}"
     if kind == "message":
         return "claude", f"Message to {event['to']}:\n{text}"
     if kind == "direct":
@@ -63,7 +63,7 @@ def entry(event: dict) -> tuple[str, str] | None:
         if text.startswith("[bot] filler: "):
             return "dim", f"Filler sound: {text[len('[bot] filler: '):]}"
         if text.startswith(call_events.ELEVENLABS):
-            return "claude", f"Covo: {text[len(call_events.ELEVENLABS):]}"
+            return "claude", f"ElevenLabs: {text[len(call_events.ELEVENLABS):]}"
         if "giving the line up" in text:
             return "dim", "Stopped, someone talked over it"
         if text.startswith(("[bot] message not sent", "[bot] removed ", "[bot] not removed", "[bot] not pinned", "[bot] opened a group", "[bot] left the call",
@@ -113,7 +113,7 @@ class VoiceLog:
 
     def write(self, style: str, text: str) -> None:
         for line in text.split("\n"):
-            own = style == "sent" and line.startswith("Covo (you")
+            own = style == "sent" and line.startswith("Claude (you")
             self.text.textStorage().appendAttributedString_(
                 AppKit.NSAttributedString.alloc().initWithString_attributes_(
                     line + "\n", self.styles["claude" if own else style]))

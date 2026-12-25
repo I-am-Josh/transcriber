@@ -198,7 +198,7 @@ def report(events: list[dict]) -> str:
         elif e["kind"] == "voice":
             talk.append((e["at"], f"[{clock(e['at'])}] ({e['text']})"))
         elif e["kind"] == "tab" and e["text"].startswith(ELEVENLABS):
-            talk.append((e["at"], f"[{clock(e['at'])}] Covo: {e['text'][len(ELEVENLABS):]}"))
+            talk.append((e["at"], f"[{clock(e['at'])}] ElevenLabs: {e['text'][len(ELEVENLABS):]}"))
         elif e["kind"] == "moderated":
             talk.append((e["at"], f"[{clock(e['at'])}] (moderation, {e['action']}: {e.get('name') or 'someone'}, "
                                   f"{e['reason']}: {e['text']})"))
@@ -211,7 +211,7 @@ def report(events: list[dict]) -> str:
     for r in replies:
         if r["play"]:
             how = ", ".join(f"{name} {took:.1f}s" for name, took in stages(r)) if r["lines"] else "not a reply"
-            talk.append((r["play"], f"[{clock(r['play'])}-{clock(r['end'])}] Covo: {r['text']}"
+            talk.append((r["play"], f"[{clock(r['play'])}-{clock(r['end'])}] Claude: {r['text']}"
                          + (f" ({r['fate']})" if r["fate"] else "") + f"\n    {how}"))
     return "\n".join(out + [text for _, text in sorted(talk)]) + "\n"
 

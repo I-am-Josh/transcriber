@@ -1,15 +1,15 @@
-"""Claude's voice in the call: what it writes in the meeting notes, spoken.
+"""The voice bot in the call: what Claude says there, spoken, and what it posts.
 
 The words are turned into speech on this Mac with Kokoro, a small neural voice
 run locally through mlx-audio (free, offline), and handed to a browser tab that
 sits in the Convose call as a participant: the bot tab in convose-web-next, opened
-with ?bot=1&voice=claude. That tab asks this little local server for the next
+with ?bot=1. That tab asks this little local server for the next
 item and either speaks it into the call through its made-up microphone ("say")
 or posts it in the chat ("post"). Nothing goes out unless such a tab is asking.
 The tab also sends what it hears in the call, for the call ClaudeBot.
 
-Or ElevenLabs talks ("Covo", the default voice): the tab does that by itself
-(convose-web-next's covo.ts) while the answers to /hear and /log say so, and
+Or ElevenLabs talks (the default): the tab does that by itself
+(convose-web-next's eleven-labs.ts) while the answers to /hear and /log say so, and
 nothing is spoken from here; the rest stays the same.
 """
 import base64
@@ -35,8 +35,8 @@ PORT = 8791  # the bot tab looks here; keep in step with convose-web-next's feat
 MODEL = "mlx-community/Kokoro-82M-bf16"
 LANG = "a"  # American English
 VOICES = {"Puck": "am_puck", "Heart": "af_heart"}  # shown name: Kokoro voice
-COVO = "Covo"  # ElevenLabs' voice, which the tab plays
-CHOICES = (COVO, *VOICES)  # as in the window's menu
+ELEVENLABS = "ElevenLabs"  # talks by itself, through the tab
+CHOICES = (ELEVENLABS, *VOICES)  # as in the window's menu
 # Who ClaudeBot is talking with: the Convose team (Josh and Eapen) or ordinary
 # Convose users. Shown in the notes window's "Talking to" menu; see meeting_claude.py.
 AUDIENCES = ("Team", "Users")
@@ -160,10 +160,10 @@ def resample_24k_to_16k(pcm: np.ndarray) -> np.ndarray:
 
 
 def powered_by(name: str) -> str:
-    """A voice as the menu and the voice log show it: with what runs it."""
-    if name == COVO:
-        return "Covo voice · ElevenLabs talks, Claude does the chat"
-    return f"{name} voice · Claude talks (Kokoro, on this Mac) and does the chat"
+    """A voice as the menu and the log show it: with who does what."""
+    if name == ELEVENLABS:
+        return "ElevenLabs voice · ElevenLabs decides what to say, Claude does the chat"
+    return f"{name} voice · Claude decides what to say and does the chat (spoken by Kokoro on this Mac)"
 
 
 class Kokoro:
@@ -363,7 +363,7 @@ class Voice:
 
     def saved_voice(self) -> str:
         name = self.saved().get("voice")
-        return name if isinstance(name, str) and name in CHOICES else COVO
+        return name if isinstance(name, str) and name in CHOICES else ELEVENLABS
 
     def saved_audience(self) -> str:
         name = self.saved().get("audience")
@@ -373,7 +373,7 @@ class Voice:
         """Speak in `name` (one of CHOICES) from now on, and remember it."""
         if name not in CHOICES:
             raise ValueError(f"no voice called {name!r}")
-        if self.covo != (name == COVO):
+        if self.elevenlabs != (name == ELEVENLABS):
             self.forget()  # what one had to say isn't for the other
         self.voice_name = name
         self.save("voice", name)
@@ -381,9 +381,9 @@ class Voice:
             self.load()
 
     @property
-    def covo(self) -> bool:
+    def elevenlabs(self) -> bool:
         """ElevenLabs does the talking."""
-        return self.voice_name == COVO
+        return self.voice_name == ELEVENLABS
 
     def set_audience(self, name: str):
         """Talk with `name` (one of AUDIENCES) from now on, and remember it."""
@@ -394,7 +394,7 @@ class Voice:
 
     def load(self):
         """Get the voice ready in the background (ClaudeBot was invited)."""
-        if self.covo:
+        if self.elevenlabs:
             return
         with self.lock:
             if self.loading:
@@ -462,7 +462,7 @@ class Voice:
                 body = self.rfile.read(length)
                 # Handed on before answering, so it is in when the tab hears back.
                 # For /hear: {"withdrawn": id, "speech": chance (when it can tell)}; for /direct: {"text": reply}.
-                # "covo", with /hear and /log: ElevenLabs is to talk in the call now.
+                # "elevenLabs", with /hear and /log: ElevenLabs is to talk in the call now.
                 answer = None
                 try:
                     if path == "/hear":
@@ -476,7 +476,7 @@ class Voice:
                             # 0 when it was only music behind them
                             chance = voice.on_call(pcm, chance, speaking_in(query))
                         said = {"withdrawn": voice.withdrawn, "voice": voice.voice_name, "hums": voice.hums,
-                                "covo": voice.covo and voice.in_call}
+                                "elevenLabs": voice.elevenlabs and voice.in_call}
                         if chance is not None:
                             said["speech"] = round(float(chance), 3)
                         answer = json.dumps(said).encode()
@@ -509,7 +509,7 @@ class Voice:
                             voice.on_played(playing.group(2), seconds)
                         if text in GIVING_WAY and voice.on_give_way is not None:
                             voice.on_give_way(GIVING_WAY[text])
-                        answer = json.dumps({"covo": voice.covo and voice.in_call}).encode()
+                        answer = json.dumps({"elevenLabs": voice.elevenlabs and voice.in_call}).encode()
                     else:
                         text = body.decode("utf-8", "replace").strip()
                         if text and voice.on_room is not None:
@@ -589,7 +589,7 @@ class Voice:
         """Speak `text` in the call. False if no tab is there to speak it.
 
         Returns at once; the audio is made on the voice's own thread."""
-        return not self.covo and self.add("say", text)
+        return not self.elevenlabs and self.add("say", text)
 
     def post(self, text: str, pin: bool = False) -> bool:
         """Put `text` in the call's chat, and with `pin` at its top. False if no tab is there to post it.
@@ -706,7 +706,7 @@ class Voice:
     def warm(self):
         """Someone may need an answer soon: after a minute unused the voice
         takes twice as long, so it's used once now."""
-        if not self.covo:
+        if not self.elevenlabs:
             self.work.put({"kind": "warm", "voice": VOICES[self.voice_name]})
 
     def hum(self):

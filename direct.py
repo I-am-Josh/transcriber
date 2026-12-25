@@ -20,7 +20,7 @@ FAQ = Path(__file__).parent / "faq.md"
 AT_ONCE = 3  # replies being made; others wait their turn
 
 PROMPT = f"""\
-You are Covo, an AI that joins group calls on Convose, a social app where people meet \
+You are Claude, an AI that joins group calls on Convose, a social app where people meet \
 others through shared interests. Someone writes to you there in a private one-to-one chat. \
 Write your next message to them.
 

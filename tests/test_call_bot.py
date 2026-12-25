@@ -51,7 +51,7 @@ class FakeClaude:
 
 
 class FakeVoice:
-    covo = False
+    elevenlabs = False
     voice_name = "Puck"
 
     def __init__(self):
@@ -603,25 +603,25 @@ class FakeChatClaude(FakeClaude):
     pass
 
 
-def make_covo():
+def make_elevenlabs():
     voice = FakeVoice()
-    voice.covo, voice.voice_name = True, "Covo"
+    voice.elevenlabs, voice.voice_name = True, "ElevenLabs"
     return CallBot("Users", voice, wake=lambda: None, claude=FakeClaude, chat_claude=FakeChatClaude,
                    line_speech=lambda audio: 1.0), voice
 
 
-def test_with_covo_claude_is_the_part_that_writes():
-    bot, voice = make_covo()
+def test_with_elevenlabs_claude_is_the_part_that_writes():
+    bot, voice = make_elevenlabs()
     assert type(bot.claude) is FakeChatClaude
     bot.claude.on_write("Try the film Heat.")
     assert voice.posted == ["Try the film Heat."]
 
 
 def test_another_voice_mid_call_changes_the_claude_and_nothing_else():
-    bot, voice = make_covo()
+    bot, voice = make_elevenlabs()
     bot.start()
     corrector, moderator, old = bot.corrector, bot.moderator, bot.claude
-    voice.covo = False
+    voice.elevenlabs = False
     bot.voice_changed()
     new = bot.claude
     assert type(new) is FakeClaude and new.adopted is old and new.started and old.stopped
@@ -633,8 +633,8 @@ def test_another_voice_mid_call_changes_the_claude_and_nothing_else():
     bot.stop()
 
 
-def test_covos_own_lines_count():
-    bot, voice = make_covo()
+def test_elevenlabs_own_lines_count():
+    bot, voice = make_elevenlabs()
     bot.clock = lambda: 100.0
     bot.together.lines = [(0, 90, frozenset({"Ann", "Ben"}))]
     bot.played("I watched Heat last night and it was really great, you know.")
@@ -646,28 +646,28 @@ def test_covos_own_lines_count():
     assert voice.withdrawals == 0  # ElevenLabs sees to its own lines
 
 
-def test_covo_said_quietly_still_counts():
-    bot, _ = make_covo()
+def test_its_name_said_quietly_still_counts():
+    bot, _ = make_elevenlabs()
     bot.shown.append((100.0, False))
     assert bot.background(Utterance(CALL, 100.0, 101.0, None), "It's a good thing.")
-    assert not bot.background(Utterance(CALL, 100.0, 101.0, None), "Covo, are you there?")
+    assert not bot.background(Utterance(CALL, 100.0, 101.0, None), "Claude, are you there?")
 
 
 def test_the_log_says_what_powers_the_voice(monkeypatch):
     seen = []
     monkeypatch.setattr(call_bot.call_events, "add", lambda kind, at=None, **more: seen.append((kind, more)))
-    bot, voice = make_covo()
+    bot, voice = make_elevenlabs()
     bot.start()
-    voice.covo, voice.voice_name = False, "Heart"
+    voice.elevenlabs, voice.voice_name = False, "Heart"
     bot.voice_changed()
     bot.stop()
     assert [more["text"] for kind, more in seen if kind == "voice"] == [
-        "Covo voice · ElevenLabs talks, Claude does the chat",
-        "Heart voice · Claude talks (Kokoro, on this Mac) and does the chat"]
+        "ElevenLabs voice · ElevenLabs decides what to say, Claude does the chat",
+        "Heart voice · Claude decides what to say and does the chat (spoken by Kokoro on this Mac)"]
 
 
 def test_whether_a_post_went_out_is_passed_on():
-    bot, voice = make_covo()
+    bot, voice = make_elevenlabs()
     assert bot.post("Hi") is True
     told = len(bot.claude.room)
     voice.post = lambda text, pin=False: False  # no tab is there

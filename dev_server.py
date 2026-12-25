@@ -16,7 +16,7 @@ from pathlib import Path
 # convose-web-next's dev branch.
 FOLDER = Path.home() / "Desktop" / "convose-web-next-voice-bot"
 PORT = 3012  # a login belongs to its port: changing this logs the bot account out
-TAB = f"http://localhost:{PORT}/?bot=1&voice=claude"  # ClaudeBot's voice tab
+TAB = f"http://localhost:{PORT}/?bot=1"  # the voice bot's tab
 LOG = Path.home() / "Library" / "Logs" / "Transcriber-devserver.log"
 START_TIMEOUT = 180  # seconds for the port to start listening
 STARTING = "starting dev server…"  # the note ensure() gives while it starts
