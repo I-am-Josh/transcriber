@@ -20,7 +20,6 @@ class FakeDictation:
         self.calls = []  # (method name, args) the meeting asked the main thread to run
         self.voice = FakeVoice()
         self.dev_server = FakeDevServer()
-        self.tasks = None  # the Claude tasks list
 
     def ui(self, method, *args):
         self.calls.append((method.__name__, args))
@@ -301,6 +300,7 @@ def test_meeting_started_after_a_worker_error_says_so(monkeypatch):
     monkeypatch.setattr(dictate, "MeetingWindow", lambda *args, **kwargs: FakeWindow())
     monkeypatch.setattr(dictate.SystemAudio, "start", lambda self: None)
     dictation = dictate.Dictation(overlay=None, menu=FakeMenu())
+    dictation.main_window = FakeMainWindow()
     error = "Transcriber stopped because of an error. Quit and open it again."
     dictation.worker_stopped(error)  # before any meeting
     dictation.meeting_notes()
@@ -551,8 +551,8 @@ def test_room_notes_reach_claudebot_and_a_later_one_catches_up(monkeypatch):
 class FakeRunner:
     made = []
 
-    def __init__(self, say, late_say=None, board=None):
-        self.say, self.late_say, self.board = say, late_say, board
+    def __init__(self, say, late_say=None):
+        self.say, self.late_say = say, late_say
         self.started, self.stopped = [], False
         FakeRunner.made.append(self)
 
@@ -612,7 +612,9 @@ def test_task_report_is_written_but_never_spoken(monkeypatch):
     assert all(l.speaker == BOT for l in meeting.claude_said)
 
 
-class FakeDashboard:
+class FakeMainWindow:
+    notes_pane = None
+
     def __init__(self):
         self.call = None
         self.meeting = False
@@ -658,24 +660,24 @@ class NoticeOverlay:
         pass
 
 
-def dashboard_dictation(monkeypatch, dev_server=None):
+def call_dictation(monkeypatch, dev_server=None):
     monkeypatch.setattr(dictate, "open_tab", lambda wait=0: None)
     monkeypatch.setattr(dictate, "CallBot", FakeCallBot)
     dictation = dictate.Dictation(overlay=NoticeOverlay(), menu=FakeMenu())
     dictation.voice = FakeVoice()
     dictation.voice.set_audience = lambda name: setattr(dictation.voice, "audience", name)
     dictation.dev_server = dev_server or FakeDevServer()
-    dictation.tasks_window = FakeDashboard()
+    dictation.main_window = FakeMainWindow()
     dictation.ui = lambda method, *args: method(*args)
     return dictation
 
 
 def test_claudebot_joins_the_call_for_an_audience_without_meeting_notes(monkeypatch):
-    dictation = dashboard_dictation(monkeypatch)
+    dictation = call_dictation(monkeypatch)
     dictation.set_call_bot("Users")
     bot = dictation.call_bot
     assert bot.started and bot.audience == "Users" and dictation.voice.audience == "Users"
-    assert dictation.tasks_window.call == "Users"
+    assert dictation.main_window.call == "Users"
     assert len(dictation.dev_server.ensured) == 1  # the voice tab needs the dev server
     assert dictation.events.get_nowait() == "meeting_start"
     dictation.call_audio(np.zeros(10, np.float32))
@@ -689,12 +691,12 @@ def test_claudebot_joins_the_call_for_an_audience_without_meeting_notes(monkeypa
     assert bot.stopped and dictation.call_bot.audience == "Team"
     assert len(dictation.dev_server.ensured) == 1  # already running
     dictation.set_call_bot(None)
-    assert dictation.call_bot is None and dictation.tasks_window.call is None
+    assert dictation.call_bot is None and dictation.main_window.call is None
     assert dictation.dev_server.stops == 0  # the dev server stays up for the bot tab
 
 
 def test_a_new_call_gets_a_claude_that_knows_nothing_of_the_last(monkeypatch):
-    dictation = dashboard_dictation(monkeypatch)
+    dictation = call_dictation(monkeypatch)
     dictation.call_moved()  # taken out meanwhile: nothing to do
     dictation.set_call_bot("Users")
     dictation.voice.group = None
@@ -707,7 +709,7 @@ def test_a_new_call_gets_a_claude_that_knows_nothing_of_the_last(monkeypatch):
 
 
 def test_what_the_call_claudebot_says_reaches_running_meeting_notes(monkeypatch):
-    dictation = dashboard_dictation(monkeypatch)
+    dictation = call_dictation(monkeypatch)
     dictation.call_bot_said(dictate.Line(CALL_BOT, 1.0, 1.0, "Hi!"))  # no meeting: nothing to do
     dictation.meeting = Meeting(dictation, FakeWindow())
     dictation.call_bot_said(dictate.Line(CALL_BOT, 1.0, 1.0, "Hi!"))
@@ -715,7 +717,7 @@ def test_what_the_call_claudebot_says_reaches_running_meeting_notes(monkeypatch)
 
 
 def test_with_claudebot_in_the_call_the_notes_name_the_other_side(monkeypatch):
-    dictation = dashboard_dictation(monkeypatch)
+    dictation = call_dictation(monkeypatch)
     dictation.meeting = meeting = Meeting(dictation, FakeWindow())
     dictation.set_call_bot("Team")
     heard = dictation.call_bot.on_heard
@@ -730,7 +732,7 @@ def test_with_claudebot_in_the_call_the_notes_name_the_other_side(monkeypatch):
 
 
 def test_claudebot_opens_its_tab_once_the_dev_server_is_up(monkeypatch):
-    dictation = dashboard_dictation(monkeypatch)
+    dictation = call_dictation(monkeypatch)
     opened = []
     monkeypatch.setattr(dictate, "open_tab", lambda wait=0: opened.append(wait))
     dictation.set_call_bot("Users")
@@ -746,7 +748,7 @@ def test_claudebot_opens_its_tab_once_the_dev_server_is_up(monkeypatch):
 
 
 def test_dev_server_problem_stops_it_and_is_shown(monkeypatch):
-    dictation = dashboard_dictation(monkeypatch)
+    dictation = call_dictation(monkeypatch)
     dictation.set_call_bot("Users")
     status = dictation.dev_server.ensured[0]
     status(dictate.DEV_STARTING)
@@ -837,7 +839,7 @@ def test_the_notes_claudebot_keeps_quiet_while_claudebot_is_in_the_call(monkeypa
 def test_a_call_claudebot_added_later_still_hears_who_is_in_the_call(monkeypatch):
     # The tab tells who joined and their interests once; ClaudeBot may be
     # added to the call after that.
-    dictation = dashboard_dictation(monkeypatch)
+    dictation = call_dictation(monkeypatch)
     dictation.room_note("Sarah joined the call.")
     dictation.room_note("What these people are interested in — Sarah: juggling.")
     dictation.set_call_bot("Users")
@@ -853,7 +855,9 @@ def test_meeting_notes_start_without_claudebot_until_it_is_invited(monkeypatch):
     monkeypatch.setattr(dictate.SystemAudio, "start", lambda self: None)
     monkeypatch.setattr(dictate, "MeetingClaude", FakeClaude)
     dictation = dictate.Dictation(overlay=None, menu=FakeMenu())
+    dictation.main_window = FakeMainWindow()
     dictation.meeting_notes()
+    assert dictation.main_window.meeting
     try:
         assert dictation.meeting.claude is None
         made[0]["on_claude"]()  # the notes' Invite ClaudeBot button
@@ -869,6 +873,7 @@ def test_a_restart_drops_running_meeting_notes_without_asking(monkeypatch, tmp_p
     monkeypatch.setattr(dictate, "MeetingWindow", lambda *args, **kwargs: FakeWindow())
     monkeypatch.setattr(dictate.SystemAudio, "start", lambda self: None)
     dictation = dictate.Dictation(overlay=None, menu=FakeMenu())
+    dictation.main_window = FakeMainWindow()
     stops = []
     dictation.dev_server.stop = lambda wait=False: stops.append(wait)
     dictation.meeting_notes()
@@ -876,7 +881,7 @@ def test_a_restart_drops_running_meeting_notes_without_asking(monkeypatch, tmp_p
     flag.touch()
     try:
         assert dictation.should_quit() == dictate.AppKit.NSTerminateNow
-        assert dictation.meeting is None and not flag.exists()
+        assert dictation.meeting is None and not flag.exists() and not dictation.main_window.meeting
         assert stops == []  # the dev server stays up for the bot tab
     finally:
         meeting.raw.put(None)

@@ -2,7 +2,7 @@ import AppKit
 
 import call_events
 import meeting_claude as mc
-import tasks_window as tw
+import main_window as mw
 from meeting import Line
 from test_meeting_claude import Clock, fake_claude
 from voice_log import EMPTY, VoiceLog
@@ -43,11 +43,10 @@ def test_what_was_skipped_said_and_played_shows_too():
     assert lines == ["Skipped, may be its own voice: Okay.", "Heard Josh: Hi.", "Claude: Hello.", "Filler sound: hmm"]
 
 
-def test_the_dashboards_button_shows_and_hides_it_beside_the_notes():
-    window = tw.TasksWindow(list, print, print, on_call=print, on_meeting=print, voices=["Puck"])
-    window.timer.invalidate()
+def test_the_windows_button_shows_and_hides_it_beside_the_notes():
+    window = mw.MainWindow(on_call=print, on_meeting=print, voices=["Puck"], voice="Puck", on_voice=print)
     window.window.setFrame_display_(((-20000, -20000), (1500, 800)), False)
-    VoiceLog(window.log_pane, bottom_space=tw.BAR_SPACE)
+    VoiceLog(window.log_pane, bottom_space=mw.BAR_SPACE)
 
     def width(view):
         window.window.contentView().layoutSubtreeIfNeeded()
@@ -57,10 +56,10 @@ def test_the_dashboards_button_shows_and_hides_it_beside_the_notes():
     window.set_call("Team")  # opens by itself as ClaudeBot joins
     assert not window.log_pane.isHidden() and abs(width(window.log_pane) - 500) < 5
     window.set_meeting(True)
-    assert abs(width(window.log_pane) - 500) < 5 and abs(width(window.notes_pane) - 500) < 5
+    assert abs(width(window.log_pane) - 500) < 5 and abs(width(window.notes_pane) - 1000) < 5
     assert window.bar.fittingSize().width < 1400  # all its buttons fit a laptop's screen
     window.toggle_log()
-    assert window.log_pane.isHidden() and abs(width(window.notes_pane) - 500) < 5
+    assert window.log_pane.isHidden() and abs(width(window.notes_pane) - 1500) < 5
     window.window.close()
 
 

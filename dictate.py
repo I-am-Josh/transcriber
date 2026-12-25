@@ -33,11 +33,9 @@ from parakeet_mlx.audio import get_logmel
 from PyObjCTools import AppHelper
 
 from meeting import BOT, OWNER, Line, format_line, SilenceWatch, Transcript, default_file_name, is_claude_voice
-import bg_jobs
 import call_events
 import call_log
 import convose_app
-from claude_tasks import FOLDER, Tasks, resume_command
 from dev_server import STARTING as DEV_STARTING, DevServer, TAB_RECONNECTS, open_tab
 from call_bot import LINE_SPEECH, CallBot
 from meeting_claude import ROOM_KEEP, MeetingClaude, fix_name
@@ -45,7 +43,7 @@ from meeting_task import TaskRunner
 from meeting_voice import VOICES, LineSpeech, Voice
 from voice_log import VoiceLog
 from meeting_window import MeetingWindow
-from tasks_window import BAR_SPACE, TITLE as TASKS_TITLE, TasksWindow
+from main_window import BAR_SPACE, MainWindow
 from speech import (
     DICTATION_ABOVE_NOISE, MIN_SECONDS, SAMPLE_RATE, Segmenter, loudest_run, speech_level, speech_start,
 )
@@ -212,36 +210,6 @@ def control_held():
     key-up was swallowed too. Held as fn comes up means "send to Claude"."""
     flags = Quartz.CGEventSourceFlagsState(Quartz.kCGEventSourceStateHIDSystemState)
     return bool(flags & Quartz.kCGEventFlagMaskControl)
-
-
-def applescript_string(text):
-    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-TERMINAL_WIDTH = 600  # pt, about 80 columns
-
-
-def terminal_script(command, visible, screen_height):
-    """AppleScript running a shell command in a new Terminal window: thin, as
-    tall as the screen's `visible` frame and within it. AppleScript measures
-    from the top of the main screen (`screen_height` tall), AppKit from its bottom."""
-    (left, bottom), (width, height) = visible
-    top, last = screen_height - bottom - height, left + width - TERMINAL_WIDTH
-    return f"""tell application "Terminal"
- do script {applescript_string(command)}
- set x to item 1 of (get bounds of front window)
- if x > {last:.0f} then set x to {last:.0f}
- if x < {left:.0f} then set x to {left:.0f}
- set bounds of front window to {{x, {top:.0f}, x + {TERMINAL_WIDTH}, {screen_height - bottom:.0f}}}
- activate
-end tell"""
-
-
-# Main thread
-def open_terminal(command):
-    visible = AppKit.NSScreen.mainScreen().visibleFrame()
-    whole = AppKit.NSScreen.screens()[0].frame().size.height
-    subprocess.Popen(["osascript", "-e", terminal_script(command, visible, whole)])
 
 
 def fn_held():
@@ -493,7 +461,7 @@ class Overlay:
     PAD, WAVE_WIDTH = 18, 70
     MARGIN = 40  # gap to the screen edges once it's as wide as it gets
     MAX_HEIGHT = 0.6  # of the screen; past this the oldest words scroll off
-    BOTTOM = 120  # pt above the screen's bottom edge: over the dashboard's bar, not on it
+    BOTTOM = 120  # pt above the screen's bottom edge: over the window's bar, not on it
     LIVE_WIDTH = 1100  # the box keeps this width for the whole dictation, Listening… included
 
     def __init__(self):
@@ -570,7 +538,7 @@ class Overlay:
             text = "…" + " ".join(text.split()[max(1, len(text.split()) // 10):])
         height = max(self.HEIGHT, text_height + 2 * self.PAD)
         x = screen.origin.x + (screen.size.width - width) / 2
-        # From the bottom: clear of the dashboard's bar of buttons.
+        # From the bottom: clear of the window's bar of buttons.
         y = screen.origin.y + (screen.size.height - height - 12 if self.top else self.BOTTOM)
         self.panel.setFrame_display_(((x, y), (width, height)), True)
         self.label.setFrame_(((left, (height - text_height) / 2), (text_width, text_height)))
@@ -621,8 +589,8 @@ class MenuActions(AppKit.NSObject):
     def meetingNotes_(self, sender):
         self.dictation.meeting_notes()
 
-    def claudeTasks_(self, sender):
-        self.dictation.show_tasks()
+    def openWindow_(self, sender):
+        self.dictation.main_window.show()
 
     def editWords_(self, sender):
         subprocess.run(["open", "-t", str(WORDS_FILE)])
@@ -644,9 +612,9 @@ class MenuActions(AppKit.NSObject):
 class AppDelegate(AppKit.NSObject):
     def applicationShouldHandleReopen_hasVisibleWindows_(self, app, has_windows):
         # Opening the app again (Dock, Spotlight) while it runs: say it's on,
-        # and bring back the Claude tasks to check.
+        # and bring back its window.
         self.dictation.announce()
-        self.dictation.show_tasks()
+        self.dictation.main_window.show()
         return False
 
     def applicationShouldTerminate_(self, app):
@@ -708,8 +676,8 @@ class MenuBar:
         menu.addItem_(AppKit.NSMenuItem.separatorItem())
         self.meeting_item = menu.addItemWithTitle_action_keyEquivalent_("Start meeting notes", "meetingNotes:", "")
         self.meeting_item.setTarget_(self.actions)
-        tasks_item = menu.addItemWithTitle_action_keyEquivalent_("Claude tasks", "claudeTasks:", "")
-        tasks_item.setTarget_(self.actions)
+        window_item = menu.addItemWithTitle_action_keyEquivalent_("Open Transcriber", "openWindow:", "")
+        window_item.setTarget_(self.actions)
         words = menu.addItemWithTitle_action_keyEquivalent_("Edit word list…", "editWords:", "")
         words.setTarget_(self.actions)
 
@@ -1065,8 +1033,7 @@ class Meeting:
             self.claude = None
             self.window.set_claude(None)
             return
-        tasks = self.tasks = TaskRunner(say=self.claude_notes, late_say=self.claude_notes,
-                                        board=self.dictation.tasks)
+        tasks = self.tasks = TaskRunner(say=self.claude_notes, late_say=self.claude_notes)
         claude = MeetingClaude(
             say=self.notes_claude_says,
             post=self.claudebot_posts,
@@ -1195,8 +1162,7 @@ class Dictation:
         self.to_claude = False  # Control was held as fn came up: the text goes to Claude
         self.touched = 0.0  # when a key or the mouse was last pressed, as of fn-down
         self.unstopped_at = 0.0  # when the last take was pasted without its full stop
-        self.tasks = None  # Claude tasks and their window, from start_tasks()
-        self.tasks_window = None
+        self.main_window = None  # from open_window()
         self.status = "Starting Transcriber…"
         # "start" / "stop" (fn), "switch" (model), "meeting_start" / "meeting" (lines to write down)
         self.events = queue.Queue()
@@ -1593,8 +1559,7 @@ class Dictation:
             AppKit.NSEventMaskFlagsChanged, self.on_flags_changed
         )
         # A global monitor only sees keys meant for other apps: while one of
-        # Transcriber's own windows (Claude tasks, meeting notes) is in front,
-        # fn reaches only this one.
+        # Transcriber's own windows is in front, fn reaches only this one.
         self.local_monitor = AppKit.NSEvent.addLocalMonitorForEventsMatchingMask_handler_(
             AppKit.NSEventMaskFlagsChanged, self.on_own_flags_changed
         )
@@ -1605,22 +1570,13 @@ class Dictation:
         return event
 
     # Main thread
-    def start_tasks(self):
-        self.tasks = Tasks(lambda: self.ui(self.tasks_window.refresh))
-        self.tasks_window = TasksWindow(self.tasks.items, self.task_checked, self.open_task,
-                                        bg_jobs.everything, bg_jobs.stop, self.tasks.undo,
-                                        self.tasks.cancel,
-                                        on_call=self.set_call_bot, on_meeting=self.toggle_meeting_notes,
-                                        voices=list(VOICES), voice=self.voice.voice_name,
-                                        on_voice=self.voice.set_voice)
-        self.voice_log = VoiceLog(self.tasks_window.log_pane, bottom_space=BAR_SPACE)
+    def open_window(self):
+        self.main_window = MainWindow(on_call=self.set_call_bot, on_meeting=self.toggle_meeting_notes,
+                                      voices=list(VOICES), voice=self.voice.voice_name,
+                                      on_voice=self.voice.set_voice)
+        self.voice_log = VoiceLog(self.main_window.log_pane, bottom_space=BAR_SPACE)
         call_events.listener = lambda event: self.ui(self.voice_log.add, event)
-        self.tasks_window.show()
-
-    # Main thread
-    def show_tasks(self):
-        if self.tasks_window is not None:
-            self.tasks_window.show()
+        self.main_window.show()
 
     # Its own thread: Convose Terminal may have to open first
     def send_to_claude(self, said, board=None):
@@ -1633,23 +1589,6 @@ class Dictation:
         board.clearContents()
         board.setString_forType_(said, AppKit.NSPasteboardTypeString)
         self.ui(self.overlay.notice, "Couldn't open a Claude chat — copied to clipboard", 6)
-
-    # Main thread
-    def task_checked(self, task_id):
-        self.tasks.check(task_id)
-
-    # Main thread
-    def open_task(self, task):
-        """Resume the task's conversation, to reply or fix something."""
-        command = resume_command(task, self.tasks.claude)
-        threading.Thread(target=self.show_claude, args=(task, command, command), daemon=True).start()
-
-    # Its own thread
-    def show_claude(self, task, in_convose, in_terminal):
-        """Run a command in a Claude chat in Convose Terminal, in the task's
-        folder, or the other in a Terminal window if it can't."""
-        if not convose_app.open_agent_chat(task["said"][:60], task.get("cwd") or str(FOLDER), in_convose):
-            self.ui(open_terminal, in_terminal)
 
     # The voice server's threads: a note from the call, for both ClaudeBots
     def room_note(self, text):
@@ -1682,7 +1621,7 @@ class Dictation:
             return bot.feed(pcm, time.time(), speech, shown)
         return speech
 
-    # Main thread: the dashboard's "ClaudeBot → call" buttons. `audience` is
+    # Main thread: the window's "Claude → call" buttons. `audience` is
     # "Team" or "Users"; None takes it out of the call.
     def set_call_bot(self, audience):
         if self.call_bot is not None:
@@ -1702,8 +1641,7 @@ class Dictation:
                 open_tab()
             else:  # dev_status opens the tab once it's up
                 self.dev_server.ensure(lambda text: self.ui(self.dev_status, text))
-        if self.tasks_window is not None:
-            self.tasks_window.set_call(audience)
+        self.main_window.set_call(audience)
 
     def start_call_bot(self, audience):
         bot = CallBot(audience, self.voice, wake=lambda: self.events.put("meeting"),
@@ -1758,14 +1696,14 @@ class Dictation:
             self.dev_server.stop()
             self.overlay.notice(text, 6)
 
-    # Main thread: the notes window is kept for the next meeting, so its
+    # Main thread: the notes view is kept for the next meeting, so its
     # button goes to whichever meeting is running.
     def toggle_notes_claude(self):
         if self.meeting is not None:
             self.meeting.toggle_claude()
 
     def toggle_meeting_notes(self):
-        """The dashboard's button: start meeting notes, or end them."""
+        """The window's button: start meeting notes, or end them."""
         if self.meeting is not None:
             self.close_meeting()
         else:
@@ -1777,13 +1715,8 @@ class Dictation:
             self.meeting.window.front()
             return
         if self.notes_window is None:
-            # Beside the tasks in the dashboard when there is one.
-            if self.tasks_window is not None:
-                self.notes_window = MeetingWindow(self.close_meeting, on_claude=self.toggle_notes_claude,
-                                                  pane=self.tasks_window.notes_pane,
-                                                  title_prefix=f"{TASKS_TITLE} · ", bottom_space=BAR_SPACE)
-            else:
-                self.notes_window = MeetingWindow(self.close_meeting, on_claude=self.toggle_notes_claude)
+            self.notes_window = MeetingWindow(self.main_window.notes_pane, on_claude=self.toggle_notes_claude,
+                                              bottom_space=BAR_SPACE)
         meeting = Meeting(self, self.notes_window)
         self.meeting = meeting
         meeting.start()
@@ -1793,11 +1726,10 @@ class Dictation:
             # It records meanwhile; the worker clears this once it can write lines down.
             meeting.set_status(LOADING_MODEL)
         self.menu.set_meeting(True)
-        if self.tasks_window is not None:
-            self.tasks_window.set_meeting(True)
+        self.main_window.set_meeting(True)
         self.events.put("meeting_start")
 
-    # Main thread: the window's red button or Cmd+W, or Quit
+    # Main thread: the End button, the window's red button or Cmd+W, or Quit
     def close_meeting(self):
         meeting = self.meeting
         if meeting is None or meeting.finishing:
@@ -1863,8 +1795,7 @@ class Dictation:
         meeting.end()
         meeting.window.close()
         self.menu.set_meeting(False)
-        if self.tasks_window is not None:
-            self.tasks_window.set_meeting(False)
+        self.main_window.set_meeting(False)
         if meeting.problem is not None:
             self.menu.set_status(self.status)
         self.events.put("meeting")  # wakes the worker, which can now free the model
@@ -1912,7 +1843,7 @@ def main():
     delegate.dictation = dictation
     app.setDelegate_(delegate)
     app.setMainMenu_(build_main_menu(menu_bar.actions))
-    dictation.start_tasks()
+    dictation.open_window()
     call_log.prune()
     threading.Thread(target=dictation.run, daemon=True).start()
 

@@ -1,7 +1,7 @@
-"""Meeting notes window: the live transcript of a call, to read and copy from.
+"""Meeting notes: the live transcript of a call, to read and copy from, in a
+pane of Transcriber's window (main_window.py).
 
-Main thread only. The controller (dictate.py) decides when the window really
-closes: the red button and Cmd+W only ask it to, through on_close_requested.
+Main thread only.
 """
 from datetime import datetime
 from pathlib import Path
@@ -11,7 +11,7 @@ import AppKit
 import objc
 import Quartz
 
-from meeting import BOT, Line, default_file_name, format_line
+from meeting import BOT, Line, format_line
 
 PAD = 18  # around the transcript, like the dictation box
 FOLLOW_SLACK = 20  # pt from the end that still counts as "at the bottom"
@@ -46,34 +46,7 @@ CLAUDE_TIPS = {
 VOICE_ON_TIP = ". Voice on: its replies are also spoken aloud in the call."
 
 
-class MeetingNotesWindow(AppKit.NSWindow):
-    """The app's menu bar has no File menu, so Cmd+W would do nothing in this
-    window unless it handles it itself. (Cmd+C and Cmd+A come from the Edit menu.)"""
-
-    def performKeyEquivalent_(self, event):
-        held = event.modifierFlags() & (
-            AppKit.NSEventModifierFlagCommand
-            | AppKit.NSEventModifierFlagShift
-            | AppKit.NSEventModifierFlagOption
-            | AppKit.NSEventModifierFlagControl
-        )
-        if held == AppKit.NSEventModifierFlagCommand:
-            key = (event.charactersIgnoringModifiers() or "").lower()
-            if key == "w":
-                # Not performClose:, which plays the error sound when refused.
-                self.delegate().owner.request_close()
-                return True
-        return objc.super(MeetingNotesWindow, self).performKeyEquivalent_(event)
-
-
 class MeetingNotesDelegate(AppKit.NSObject):
-    def windowShouldClose_(self, window):
-        self.owner.request_close()
-        return False  # the controller calls close() once it's decided
-
-    def windowDidResize_(self, notification):
-        self.owner.layout()
-
     def paneResized_(self, notification):
         self.owner.layout()
 
@@ -93,64 +66,43 @@ class MeetingNotesDelegate(AppKit.NSObject):
 
 
 class MeetingWindow:
-    """An ordinary window (not floating) showing the meeting line by line."""
+    """The meeting, line by line."""
 
-    def __init__(self, on_close_requested: Callable[[], None], on_claude: Callable[[], None] | None = None,
+    def __init__(self, pane, on_claude: Callable[[], None] | None = None,
                  voices: list[str] | None = None, voice: str | None = None,
                  on_voice: Callable[[str], None] | None = None,
                  on_dev_server: Callable[[], None] | None = None,
                  audiences: list[str] | None = None, audience: str | None = None,
                  on_audience: Callable[[str], None] | None = None,
-                 pane=None, title_prefix: str = "", bottom_space: float = 0):
-        """`on_claude` is called when Invite / Dismiss ClaudeBot is clicked;
+                 bottom_space: float = 0):
+        """`pane`: the NSView to fill, already in its window, whose title gets
+        the elapsed time; `bottom_space` pt are left clear at its bottom (the
+        window's floating bar sits there).
+
+        `on_claude` is called when Invite / Dismiss ClaudeBot is clicked;
         without it there's no such button. `voices` are the names in the
         "Voice: …" menu next to it, `voice` the one shown, and `on_voice` is
         called with the one picked. `on_dev_server` is called when the dev
         server button is clicked; without it there's no such button.
         `audiences`, `audience` and `on_audience` are the same for the
-        "Talking to: …" menu (the team, or Convose users).
-
-        `pane`: an NSView in another window (the dashboard's) to show the notes
-        in, instead of a window of their own; the elapsed time then goes in
-        that window's title, after `title_prefix`, and `bottom_space` pt are
-        left clear at its bottom (the dashboard's floating bar sits there)."""
+        "Talking to: …" menu (the team, or Convose users)."""
         self.on_voice = on_voice
         self.on_audience = on_audience
         self.on_dev_server = on_dev_server
-        self.on_close_requested = on_close_requested
         self.on_claude = on_claude
         self.started = None
         self.timer = None
         self.lengths = []  # length of each paragraph, to find where paragraph i starts
-        self.pane = pane
-        self.title_prefix = title_prefix
         self.bottom_space = bottom_space
 
-        style = (
-            AppKit.NSWindowStyleMaskTitled
-            | AppKit.NSWindowStyleMaskClosable
-            | AppKit.NSWindowStyleMaskMiniaturizable
-            | AppKit.NSWindowStyleMaskResizable
-        )
         self.delegate = MeetingNotesDelegate.alloc().init()
         self.delegate.owner = self
-        if pane is not None:
-            self.window = pane.window()  # for its title and its sheets
-            pane.setPostsFrameChangedNotifications_(True)
-            AppKit.NSNotificationCenter.defaultCenter().addObserver_selector_name_object_(
-                self.delegate, "paneResized:", AppKit.NSViewFrameDidChangeNotification, pane)
-        else:
-            self.window = MeetingNotesWindow.alloc().initWithContentRect_styleMask_backing_defer_(
-                ((0, 0), (720, 520)), style, AppKit.NSBackingStoreBuffered, False
-            )
-            self.window.setReleasedWhenClosed_(False)
-            self.window.setContentMinSize_((360, 200))
-            self.window.setAppearance_(AppKit.NSAppearance.appearanceNamed_(AppKit.NSAppearanceNameDarkAqua))
-            self.window.center()
-            self.window.setFrameAutosaveName_("MeetingNotes")  # brings back the last size and place
-            self.window.setDelegate_(self.delegate)
+        self.window = pane.window()  # for its title and its sheets
+        pane.setPostsFrameChangedNotifications_(True)
+        AppKit.NSNotificationCenter.defaultCenter().addObserver_selector_name_object_(
+            self.delegate, "paneResized:", AppKit.NSViewFrameDidChangeNotification, pane)
 
-        view = self.view = pane if pane is not None else self.window.contentView()
+        view = self.view = pane
         view.setWantsLayer_(True)
         view.layer().setBackgroundColor_(Quartz.CGColorCreateGenericGray(0.08, 0.97))
 
@@ -184,8 +136,6 @@ class MeetingWindow:
         self.text.setAutoresizingMask_(AppKit.NSViewWidthSizable)
         self.scroll.setDocumentView_(self.text)
         view.addSubview_(self.scroll)
-        if pane is None:
-            self.window.setInitialFirstResponder_(self.text)
 
         # The system font, with digits of equal width so every time is too.
         font = AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(15, AppKit.NSFontWeightRegular)
@@ -284,7 +234,7 @@ class MeetingWindow:
         hours, rest = divmod(seconds, 3600)
         minutes, seconds = divmod(rest, 60)
         elapsed = f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
-        self.window.setTitle_(f"{self.title_prefix}Meeting notes — {self.started:%H:%M} · {elapsed}")
+        self.window.setTitle_(f"Transcriber · Meeting notes — {self.started:%H:%M} · {elapsed}")
 
     def insert(self, index: int, line: Line) -> None:
         """Show `line` as paragraph `index`. The view follows new lines only
@@ -479,73 +429,12 @@ class MeetingWindow:
             return
         on_done("saved")
 
-    def request_close(self) -> None:
-        if self.window.attachedSheet() is None:  # a sheet means it's already asking
-            self.on_close_requested()
-
     def close(self) -> None:
-        """Really close it (the red button only asks)."""
+        """The notes are over; the window's owner takes them off the page."""
         if self.timer is not None:
             self.timer.invalidate()
             self.timer = None
-        if self.pane is None:  # a pane is hidden by its window's owner
-            self.window.close()
 
     def front(self) -> None:
         self.window.makeKeyAndOrderFront_(None)
         AppKit.NSApplication.sharedApplication().activate()
-
-
-if __name__ == "__main__":
-    # Demo: uv run meeting_window.py, then close the window to try Save… / Delete / Cancel.
-    import signal
-    from PyObjCTools import AppHelper
-
-    signal.signal(signal.SIGINT, signal.SIG_DFL)  # Ctrl+C quits at once
-    app = AppKit.NSApplication.sharedApplication()
-    app.setActivationPolicy_(AppKit.NSApplicationActivationPolicyRegular)
-    started = datetime.now()
-    shown = []  # the demo's own copy of the lines, for the saved text
-    invited = []  # non-empty while Claude is invited
-    words = "so the plan for next week is to finish the release notes and then check the numbers again before Friday".split()
-
-    def add_line():
-        n = len(shown)
-        now = datetime.now().timestamp()
-        if n % 7 == 6:  # an older line turning up late goes in at the top
-            line, index = Line("Me", started.timestamp() - 60, started.timestamp() - 58, f"(late) line {n}"), 0
-        elif invited and n % 5 == 4:
-            line, index = Line(BOT, now, now, f"line {n}: the release notes can wait; the numbers can't."), n
-        else:
-            text = f"line {n}: " + " ".join(words[: 4 + n * 3 % len(words)])
-            line, index = Line(("Me", "Them")[n % 2], now, now + 2, text), n
-        if invited:
-            notes.set_claude("thinking" if n % 5 == 3 else "listening")
-        shown.insert(index, line)
-        notes.insert(index, line)
-
-    def done(result):
-        print(result, flush=True)
-        if result != "cancelled":
-            notes.close()
-            AppHelper.stopEventLoop()
-
-    def close_requested():
-        text = "\n".join(format_line(l) for l in shown) + "\n"
-        notes.ask_save(text, default_file_name(started), done)
-
-    def toggle_claude():
-        if invited:
-            invited.clear()
-        else:
-            invited.append(True)
-        notes.set_claude("listening" if invited else None)
-
-    voices = ["Puck", "Heart"]
-    notes = MeetingWindow(close_requested, toggle_claude, voices, voices[0],
-                          lambda name: print("voice:", name, flush=True))
-    notes.open(started)
-    notes.set_status("Loading the model…")
-    AppHelper.callLater(3, lambda: notes.set_status(None))
-    timer = AppKit.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(0.5, True, lambda t: add_line())
-    AppHelper.runEventLoop()
