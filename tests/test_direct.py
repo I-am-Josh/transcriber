@@ -35,3 +35,9 @@ def test_it_is_told_the_call_to_invite_them_to_and_the_faq(tmp_path, monkeypatch
     assert direct_module.prompt() == direct_module.PROMPT
     (tmp_path / "faq.md").write_text("## Can I call you?")  # read each time
     assert "## Can I call you?" in direct_module.prompt()
+
+
+def test_it_has_people_drop_interests_that_are_not_real():
+    from meeting_claude import USERS_PROMPT
+    assert "encourage them, once, to remove it" in direct_module.PROMPT
+    assert "encourage them kindly, once, to remove it" in USERS_PROMPT

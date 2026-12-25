@@ -137,6 +137,9 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-25: Kokoro says a "?" like a "." (measured, both voices), so "Want to try
   it?" sounded like a statement. The prompt now asks for questions that are ones by
   their words ("Would you like to try it?"); "Want…?" that slips by is said "Do you want…?".
+- 2026-12-25: someone who isn't really into an interest on their profile is encouraged
+  to remove it and add real ones, in calls and in private. `faq.md` now has Josh's
+  usual answers, from convose-web-next's `smart-replies.json` (without links and dates).
 - Next: check it live in the Convose Team Private Group and log real reply gaps.
 - 2026-12-18 evening: a reply is dropped when someone in the call has started
   talking again before it's spoken (it answered "um, my question is" with "Go

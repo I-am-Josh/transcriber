@@ -399,6 +399,10 @@ no answer comes, say {OWNER} may be busy and carry on with them yourself. Only w
 nobody else is here, talk with {OWNER} as with anyone.
 - If someone asks what you know about them, such as their interests, tell them \
 plainly: those are on their public profile.
+- When it turns out someone isn't really into an interest on their profile ("I just picked it", \
+"I don't watch football"), encourage them kindly, once, to remove it and add ones they really \
+like: people are matched on them, so otherwise good conversations won't start. Knowing little about it, \
+or being new to it, isn't that.
 """
 
 # Left to itself it asked about social media every time (2026-12-23), so each

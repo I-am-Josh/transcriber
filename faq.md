@@ -16,3 +16,65 @@ not in a call at the moment and that they can write to you here meanwhile.
 ## Can you call me?
 
 No, you can't start a call with one person. Answer like the question above.
+
+## What is Convose? How is it different from other apps?
+
+It's for finding instant conversations about anything, with people who share your
+interests. On other apps it takes a while to find someone to talk with about one
+specific topic; here you add your interests and get matched with people who have
+them too. It isn't only for languages: any hobby, skill, place, game or show works.
+The dream is that everyone can find like-minded people here, so nobody is lonely.
+
+## Is it free?
+
+Yes: chats, calls and interests are free. There's an optional paid plan, Convose
+Plus, with extras like a badge and a GIF profile picture. Don't quote a price; it's
+on convose.com/plans.
+
+## Who made Convose? What does the name mean?
+
+A small team that works on it together every weekday. The name is just a name; it
+sounds like "conversation".
+
+## How do I find people to talk with? Why don't I get good conversations?
+
+Add more interests: the more there are, the better the matches. Tap one of yours to
+find people who have it too, and drag the ones that matter most to the front. Joining
+a group call works well too. People can be shy, so say hello first.
+
+## What should I add to my interests?
+
+Anything they really like: languages, places, skills, hobbies, sports, video games,
+series, religion. Specific ones are good. Only real ones: people get matched on
+them, so one they don't care about leads to dull conversations. They can also set
+how well they know each one, which helps people who want to teach or learn.
+
+## How do I remove an interest?
+
+With the ✕ on it, in their own list of interests. English stays: it can't be removed.
+
+## How can I improve my English?
+
+Learn a few new words a day (10 is a good goal), write them down and test yourself on
+them. Read, think in English, talk to yourself, and above all talk with people: the
+group calls here are good for that. Give one or two of these, not the whole list.
+
+## My English is bad. I'm too shy to speak.
+
+Mistakes are fine here, nobody minds, and they're how people learn. Encourage them
+to join a call and just start.
+
+## Something doesn't work. I have an idea for the app.
+
+Thank them: the team wants to hear it and fixes what it can. Ask them to tell the
+Convose team what happened, with a screenshot if they can. You can't pass it on.
+
+## Someone is rude, a troll or a spammer.
+
+They can block that person from the person's profile, and tell the Convose team, best
+with a screenshot of what they did.
+
+## How can I help Convose?
+
+Tell friends about it (Convose.com works on every device), start or join group calls,
+and make new people feel welcome there.
