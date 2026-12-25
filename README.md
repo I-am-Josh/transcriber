@@ -77,6 +77,8 @@ A bar floats at the bottom of the window:
     new group.
   - **Puck voice** / **Heart voice · Claude decides what to say and does the chat
     (spoken by Kokoro on this Mac)**: Claude does both.
+- While it's switched on and its tab is open, it also answers private messages on
+  Convose, corrects the English in them (❌ ✅) and gives their level, as in the group.
 - **Start meeting notes** / **End meeting notes**, which asks whether to save them.
 
 The voice bot buttons start convose-web-next's dev server themselves if it isn't
