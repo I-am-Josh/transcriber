@@ -1,5 +1,6 @@
 import json
 import subprocess
+import time
 
 import pytest
 
@@ -20,6 +21,12 @@ def make(answer, level="B2"):
     return corrector, posted, asked
 
 
+def check(corrector):
+    """Both its threads' work."""
+    corrector.check_mistakes()
+    corrector.check_levels()
+
+
 MISTAKE = {"name": "Josh", "native": False, "mistake": "I didn't went there", "correction": "I didn't go there"}
 
 
@@ -27,8 +34,8 @@ def test_everyone_is_corrected_in_the_group_chat():
     corrector, posted, asked = make([MISTAKE, {**MISTAKE, "name": "Someone"}])
     corrector.hear("Josh", "I didn't went there yesterday.", 3.0)
     corrector.hear(None, "I didn't went there either.", 3.0)  # unsure who said it: no name
-    corrector.check()
-    corrector.check()  # nothing new
+    check(corrector)
+    check(corrector)  # nothing new
     assert asked == [("mistakes", "Josh: I didn't went there yesterday.\nSomeone: I didn't went there either.")]
     assert posted == ["Josh:\n❌ I didn't went there\n✅ I didn't go there",
                       "❌ I didn't went there\n✅ I didn't go there"]
@@ -39,7 +46,7 @@ def test_someone_who_says_stop_gets_no_more():
     corrector.hear("Josh", "I didn't went there yesterday.", 3.0)
     corrector.hear("Josh", "Please stop correcting me now.", 3.0)
     corrector.hear("Josh", "I didn't went there yesterday. " * 100, 3.0)
-    corrector.check()
+    check(corrector)
     assert asked == [] and posted == []
 
 
@@ -49,16 +56,16 @@ def test_a_level_is_posted_once_when_enough_was_heard():
     for _ in range(corrections.LEVEL_WORDS // len(line.split())):
         assert posted == []
         corrector.hear("Josh", line, 3.0)
-        corrector.check()
+        check(corrector)
     corrector.hear("Josh", line, 3.0)
-    corrector.check()
+    check(corrector)
     assert [post.split("\n")[0] for post in posted] == ["From what I've heard, Josh's English level is around B2."]
 
 
 def test_no_level_is_posted_when_the_answer_isnt_one():
     corrector, posted, _ = make([], level="Hard to say")
     corrector.hear("Josh", "word " * corrections.LEVEL_WORDS, 3.0)
-    corrector.check()
+    check(corrector)
     assert posted == []
 
 
@@ -99,12 +106,12 @@ def test_a_level_that_failed_is_tried_again():
     corrector.run = lambda *args, **kwargs: 1 / 0
     corrector.hear("Josh", "word " * corrections.LEVEL_WORDS, 30.0)
     try:
-        corrector.check()
+        check(corrector)
     except ZeroDivisionError:
         pass
     corrector.run = run
-    corrector.check()
-    corrector.check()
+    check(corrector)
+    check(corrector)
     assert len(posted) == 1 and "around B2" in posted[0]
 
 
@@ -122,12 +129,12 @@ def test_another_language_does_not_count_towards_a_level():
     corrector.ask = ask
     corrector.hear("Ann", "word " * (corrections.LEVEL_WORDS - 10), 20.0)
     corrector.hear("Ann", "my cake on your roof does that monsieur no moths at all", 5.0)
-    corrector.check()
+    check(corrector)
     assert posts == [] and len(asked) == 1
-    corrector.check()
+    check(corrector)
     assert len(asked) == 1  # only once there's enough English again
     corrector.hear("Ann", "word " * 10, 5.0)
-    corrector.check()
+    check(corrector)
     assert len(posts) == 1 and "B2" in posts[0] and "moths" not in asked[1]
 
 
@@ -147,7 +154,7 @@ def test_the_level_is_looked_at_again_after_more_words(second, said):
     corrector.ask = ask
     for _ in range(12):  # 240 words
         corrector.hear("Ann", "word " * 20, 8.0)
-        corrector.check()
+        check(corrector)
     assert len(asked) == len(posts) == 2
     assert asked[0].count("word ") < asked[1].count("word ")  # judged from everything
     assert said in posts[1]
@@ -174,7 +181,7 @@ def test_the_reasons_are_posted_under_the_level():
         json.dumps({"native": "no", **marks, "good": "Kind questions", "improve": {"fluency": "Longer answers"}})
         if prompt == corrections.LEVEL_PROMPT else "[]")
     corrector.hear("Ann", "word " * corrections.LEVEL_WORDS, 30.0)
-    corrector.check()
+    check(corrector)
     assert len(posts) == 1 and posts[0].endswith("👍 Kind questions\nTo improve:\n• Fluency: Longer answers")
 
 
@@ -193,7 +200,7 @@ def test_the_level_goes_on_their_profile_and_again_only_if_it_changed(second, gi
         if prompt == corrections.LEVEL_PROMPT else "[]")
     for _ in range(12):  # 240 words
         corrector.hear("Ann", "word " * 20, 8.0)
-        corrector.check()
+        check(corrector)
     assert levels == [] and rated == given
 
 
@@ -205,3 +212,17 @@ def test_a_level_in_a_private_chat_is_told_to_them():
     assert corrections.level_message(None, "B1") == "From our chat, your English level is around B1."
     assert corrections.level_message(None, "B1", "B1") == "We've chatted more now: your English level is still around B1."
     assert corrections.level_message(None, "B2", "B1") == "We've chatted more now: your English level is around B2, not B1."
+
+
+def test_a_level_is_judged_as_soon_as_enough_was_heard():
+    corrector, posted, _ = make([])
+    corrector.start()
+    corrector.hear("Ann", "word " * (corrections.LEVEL_WORDS - 1), 20.0)
+    time.sleep(0.05)
+    assert posted == []
+    corrector.hear("Ann", "one two three", 1.0)
+    until = time.time() + 2  # not at the next check for mistakes, every 15 s
+    while not posted and time.time() < until:
+        time.sleep(0.01)
+    corrector.stop()
+    assert len(posted) == 1

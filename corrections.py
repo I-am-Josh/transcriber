@@ -19,9 +19,10 @@ MIN_WORDS = 3  # shorter lines aren't worth a check
 MAX_EACH = 2  # corrections per person per check: more would be a flood
 TIMEOUT = 60
 # Words heard from someone before their level is judged: a rough level soon is
-# wanted. 60 gave 7 of 8 people the level all their words did, and the eighth
-# one lower (2026-12-22 calls); with 400 most had left before they got one.
-LEVEL_WORDS = 60
+# wanted (Josh). Against all their words, 14 people of the 2026-12-23 to 25 calls:
+# 60 gave 12 the same level, 40 gave 10 (three one off, one two off), and 25 gave
+# 9 (up to three off). LEVEL_AGAIN puts it right.
+LEVEL_WORDS = 40
 POINTS = 3  # things to improve shown with a level
 LEVEL_AGAIN = 120  # words in all when it's judged once more, from all of them
 STOP = re.compile(r"\b(?:stop|don't|do not) correct(?:ing)?\b", re.IGNORECASE)
@@ -250,9 +251,11 @@ class Corrector:
         self.lines = []  # (name, text) to check
         self.lock = threading.Lock()
         self.stopped = threading.Event()
+        self.level_due = threading.Event()  # enough was heard from someone, or it stopped
 
     def start(self) -> None:
-        threading.Thread(target=self.loop, daemon=True).start()
+        threading.Thread(target=self.mistakes_loop, daemon=True).start()
+        threading.Thread(target=self.levels_loop, daemon=True).start()
 
     # The worker thread
     def hear(self, name: str | None, text: str, seconds: float) -> None:
@@ -267,17 +270,29 @@ class Corrector:
             self.lines.append((name, text))
             if known and self.said.setdefault(name, []) is not None:
                 self.said[name].append((text, seconds))
+                if words_in(self.said[name]) >= self.words_needed(name):
+                    self.level_due.set()
 
     def stop(self) -> None:
         self.stopped.set()
+        self.level_due.set()
 
     # Its own thread
-    def loop(self) -> None:
+    def mistakes_loop(self) -> None:
         while not self.stopped.wait(EVERY):
             try:
-                self.check()
+                self.check_mistakes()
             except Exception as error:
                 print(f"[corrections] {error}", flush=True)
+
+    # Its own thread: at once, not behind the mistakes
+    def levels_loop(self) -> None:
+        while self.level_due.wait() and not self.stopped.is_set():
+            self.level_due.clear()
+            try:
+                self.check_levels()
+            except Exception as error:  # their next line tries again
+                print(f"[corrections] level: {error}", flush=True)
 
     def ask(self, prompt: str, text: str, model: str = MODEL) -> str:
         return ask_claude(prompt, text, model, self.run, self.claude)
@@ -285,17 +300,20 @@ class Corrector:
     def words_needed(self, name: str) -> int:
         return LEVEL_AGAIN if name in self.levels else LEVEL_WORDS
 
-    def check(self) -> None:
+    def check_mistakes(self) -> None:
         with self.lock:
             lines, self.lines = self.lines, []
-            ready = {name: said for name, said in self.said.items()
-                     if said and name not in self.unwanted
-                     and words_in(said) >= self.words_needed(name)}
         if lines:
             answer = self.ask(PROMPT, "\n".join(f"{name}: {text}" for name, text in lines))
             for name, text in found(answer, {name for name, _ in lines}):
                 if name not in self.unwanted and not self.stopped.is_set():
                     self.post(text)
+
+    def check_levels(self) -> None:
+        with self.lock:
+            ready = {name: said for name, said in self.said.items()
+                     if said and name not in self.unwanted
+                     and words_in(said) >= self.words_needed(name)}
         for name, said in ready.items():
             count = len(said)  # more may be said meanwhile
             answer = self.ask(LEVEL_PROMPT, level_input(said[:count]), LEVEL_MODEL)

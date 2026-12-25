@@ -297,6 +297,15 @@ def speaking_in(query: str) -> frozenset | None:
     return frozenset(str(name) for name in names) if isinstance(names, list) else None
 
 
+def levels_in(query: str) -> dict[str, float] | None:
+    """How loud each person is, in `levels={"Josh": 0.1}`, or None when it doesn't say."""
+    try:
+        levels = json.loads(urllib.parse.parse_qs(query)["levels"][0])
+        return {str(name): float(level) for name, level in levels.items()}
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return None
+
+
 class Voice:
     def __init__(self, synthesize=None, clock=time.time, settings=SETTINGS):
         self.synthesize = synthesize if synthesize is not None else Kokoro()
@@ -455,7 +464,8 @@ class Voice:
                 as plain text, so the browser sends it without a preflight."""
                 origin = self.headers.get("Origin", "")
                 length = int(self.headers.get("Content-Length") or 0)
-                # /hear?speaking=["Josh"]: who the call shows speaking, when known.
+                # /hear?speaking=["Josh"]&levels={"Josh": 0.1}: who the call shows speaking, and
+                # how loud each person's own sound is, when known.
                 path, _, query = self.path.partition("?")
                 limit = {"/room": ROOM_MAX, "/chat": ROOM_MAX, "/hear": HEAR_MAX, "/log": LOG_MAX,
                          "/direct": DIRECT_MAX}.get(path, 0)
@@ -477,7 +487,7 @@ class Voice:
                             chance = None
                         if voice.on_call is not None:
                             # 0 when it was only music behind them
-                            chance = voice.on_call(pcm, chance, speaking_in(query))
+                            chance = voice.on_call(pcm, chance, speaking_in(query), levels_in(query))
                         said = {"withdrawn": voice.withdrawn, "voice": voice.voice_name, "hums": voice.hums,
                                 "elevenLabs": voice.elevenlabs and voice.in_call}
                         if chance is not None:

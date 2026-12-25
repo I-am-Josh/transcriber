@@ -182,6 +182,7 @@ class CallBot:
         self.waiting = None  # its latest reply, while the tab hasn't started playing it
         self.paused = False  # the tab has stopped mid-line for someone talking
         self.shown = collections.deque(maxlen=SPEAKING_KEEP)  # (time, does the call show anyone speaking)
+        self.levels = collections.deque(maxlen=SPEAKING_KEEP)  # (from, until, {name: how loud}) of the audio
         self.told_names = False  # the tab says who is speaking with the audio
         self.loudness = Loudness()
         self.quiet_at = None  # when it last heard speech too quiet to be theirs
@@ -241,13 +242,16 @@ class CallBot:
         call_events.stop()
 
     # The voice server's threads
-    def feed(self, pcm, now, speech=None, shown=None):
+    def feed(self, pcm, now, speech=None, shown=None, levels=None):
         """`speech`: how likely this audio is someone talking, or None.
         `shown`: the names the call shows speaking, or None.
+        `levels`: how loud each person's own sound is, above its steady noise, or None.
         Returns `speech`, 0 when it's only music behind them."""
         if self.stopped.is_set():
             return speech
         with self.lock:
+            if levels:
+                self.levels.append((now - len(pcm) / SAMPLE_RATE, now, levels))
             if shown is not None:
                 self.shown.append((now, bool(shown)))
                 # Exact, unlike the room notes, which leave out silences.
@@ -375,10 +379,25 @@ class CallBot:
                     spoke[name] += overlap
         return spoke
 
+    def loudness_of(self, start, end):
+        """How loud each person was in start..end, added up."""
+        with self.lock:
+            pieces = list(self.levels)
+        loud = collections.Counter()
+        for since, until, levels in reversed(pieces):
+            if until <= start:
+                break
+            if since < end:
+                loud.update(levels)
+        return +loud
+
     def who_spoke(self, start, end, share=0.0):
-        """Who the call showed speaking for most of start..end, or None: also
-        when they were less than `share` of all the speaking it showed."""
-        spoke = self.shown_speaking(start, end)
+        """Who spoke most in start..end, or None: also when they were less than
+        `share` of it. By how loud each was: the call shows a noisy mic
+        speaking all the time, and by that alone most lines were unsure, so
+        levels came late or never (2026-12-25). `share` 1.0, for warnings: the
+        only one it showed."""
+        spoke = (share < 1.0 and self.loudness_of(start, end)) or self.shown_speaking(start, end)
         if not spoke:
             return None
         name, spent = spoke.most_common(1)[0]

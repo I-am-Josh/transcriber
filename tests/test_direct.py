@@ -102,16 +102,16 @@ def test_greetings_images_and_those_who_want_no_corrections_are_not_checked():
     assert "mistakes" in [kind for kind, _ in asked]
 
 
-def test_a_level_comes_after_60_words_and_again_after_120_also_after_a_restart():
+def test_a_level_comes_after_40_words_and_again_after_120_also_after_a_restart():
     direct, _ = english("B1")
     ten = "one two three four five six seven eight nine ten"
-    due = [bool((direct.reply("Sam", says(ten, start=n), chat="a") or {}).get("judge")) for n in range(6)]
-    assert due == [False] * 5 + [True]
+    due = [bool((direct.reply("Sam", says(ten, start=n), chat="a") or {}).get("judge")) for n in range(4)]
+    assert due == [False] * 3 + [True]
     first = direct.level("a")
     assert first["text"].startswith("From our chat, your English level is around B1.\nVocabulary B1") and first["points"] == 2
     direct, asked = english("B1")  # restarted
-    due = [bool(direct.reply("Sam", says(ten, start=n), chat="a").get("judge")) for n in range(6, 12)]
-    assert due == [False] * 5 + [True]
+    due = [bool(direct.reply("Sam", says(ten, start=n), chat="a").get("judge")) for n in range(4, 12)]
+    assert due == [False] * 7 + [True]
     assert "last told them: B1" in dict(asked)["reply"]
     second = direct.level("a")
     assert "still around B1" in second["text"] and "points" not in second

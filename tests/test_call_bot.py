@@ -675,3 +675,23 @@ def test_whether_a_post_went_out_is_passed_on():
     told = len(bot.claude.room)
     voice.post = lambda text, pin=False: False  # no tab is there
     assert bot.post("Hi") is False and len(bot.claude.room) == told
+
+
+def test_who_spoke_goes_by_who_was_loudest_when_a_noisy_mic_is_always_shown():
+    # 2026-12-25: 65 of Samson's 1178 words counted towards a level, none of Fareed's 625.
+    bot, _, _ = make()
+    both = frozenset({"Samson", "Noisy"})
+    for i in range(16):  # Samson for 2 s, then both really talk
+        bot.feed(talk(0.25), 100 + (i + 1) / 4, shown=both,
+                 levels={"Samson": 0.2, "Noisy": 0.02 if i < 8 else 0.18})
+    assert bot.who_spoke(100, 102, share=0.7) == "Samson"
+    assert bot.who_spoke(102, 104, share=0.7) is None
+    assert bot.who_spoke(102, 104) == "Samson"
+    assert bot.who_spoke(100, 102, share=1.0) is None  # a warning still needs one person shown alone
+
+
+def test_without_levels_who_spoke_goes_by_who_was_shown():
+    bot, _, _ = make()
+    for i in range(8):
+        bot.feed(talk(0.25), 100 + (i + 1) / 4, shown=frozenset({"Ann"}), levels={"Ann": 0.0} if i % 2 else None)
+    assert bot.who_spoke(100, 102, share=0.7) == "Ann"

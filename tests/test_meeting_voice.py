@@ -316,7 +316,7 @@ def send_hear(samples, origin="http://localhost:3001"):
 
 def test_call_audio_is_answered_with_how_likely_it_is_speech(served):
     heard = []
-    served.on_call = lambda pcm, speech, shown: heard.append(pcm) or speech
+    served.on_call = lambda pcm, speech, shown, levels: heard.append(pcm) or speech
     served.detect_speech = lambda pcm: 0.875
     reply = send_hear([1000] * 4000)
     assert reply.status == 200
@@ -327,7 +327,7 @@ def test_call_audio_is_answered_with_how_likely_it_is_speech(served):
 
 def test_call_audio_still_goes_through_when_the_speech_check_fails(served):
     heard = []
-    served.on_call = lambda pcm, speech, shown: heard.append(pcm) or speech
+    served.on_call = lambda pcm, speech, shown, levels: heard.append(pcm) or speech
 
     def broken(pcm):
         raise RuntimeError("no model")
@@ -435,7 +435,7 @@ def test_the_tab_is_told_which_lines_are_withdrawn(served):
 
 def test_call_audio_says_who_the_call_shows_speaking(served):
     shown = []
-    served.on_call = lambda pcm, speech, names: shown.append(names) or speech
+    served.on_call = lambda pcm, speech, names, levels: shown.append(names) or speech
     served.detect_speech = lambda pcm: None
     for query in ("", "?speaking=%5B%5D", "?speaking=%5B%22Josh%20%26%20Co%22%5D", "?speaking=1"):
         urllib.request.urlopen(urllib.request.Request(
@@ -614,3 +614,9 @@ def test_the_menu_says_what_powers_each_voice():
         "ElevenLabs voice · ElevenLabs decides what to say, Claude does the chat",
         "Puck voice · Claude decides what to say and does the chat (spoken by Kokoro on this Mac)",
         "Heart voice · Claude decides what to say and does the chat (spoken by Kokoro on this Mac)"]
+
+
+def test_how_loud_each_person_is_comes_with_the_audio():
+    assert mv.levels_in("speaking=%5B%5D&levels=%7B%22Ann%22%3A0.2%7D") == {"Ann": 0.2}
+    for query in ("speaking=%5B%5D", "levels=no", "levels=%5B1%5D", "levels=%7B%22Ann%22%3A%22x%22%7D"):
+        assert mv.levels_in(query) is None
