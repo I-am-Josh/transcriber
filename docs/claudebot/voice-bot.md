@@ -400,7 +400,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   seen while trying the invites). Fixed in `bot-direct.ts`.
 - 2026-12-27, 05:45 call, the first with `who-talks.ts`: the voice named someone in 20 replies, one wrong. zulqarna
   asked, and before it answered 5 s later a "Hmm" and noise from others were announced as "is speaking right now",
-  so it said Tooshar. Still open.
+  so it said Tooshar. Left as it is, see below.
 - 2026-12-27: people's first level was often wrong (Josh). 18 of 46 changed at the second look, and all six
   callers first called C2 dropped to B2 or B1. The first level now comes at 80 words, not 40, and the second at
   160, not 120, in private chats too (`LEVEL_WORDS` has the numbers).
@@ -410,3 +410,9 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   who joins a conversation is mentioned after 8 s, or once they talk; in a silent call at once, as before.
 - 2026-12-27: whoever calls Claude in a private chat gets a message with the link of the call it's in (Josh), as it
   rings: the app writes "Missed call" only after a minute. With no public call on, it asks for their group's link.
+- 2026-12-27: tried against wrong names, and left out: sending ElevenLabs Transcriber's lines ("zulqarna said: ...").
+  In three calls 4 of 75 replies with a name had the wrong one, two of them though it had been told right. Asked "what is
+  my name?" at 26 real moments it knew 92 of 104 times as it is, 93 with every line named, 88 with only those
+  that differ from who is shown; at 20 moments, 91 of 100 as it is, 91 with only the lines said to it, 84 with no one else announced
+  till it answers. It fixes the zulqarna moment and breaks others: 33 of 125 lines came after ElevenLabs had heard
+  the words, and then it takes the name before.
