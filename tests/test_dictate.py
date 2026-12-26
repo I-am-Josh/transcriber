@@ -650,7 +650,7 @@ class FakeCallBot:
     def voice_changed(self):
         self.voice_changes = getattr(self, "voice_changes", 0) + 1
 
-    def feed(self, pcm, now, speech=None, shown=None, levels=None):
+    def feed(self, pcm, now, speech=None, shown=None, levels=None, behind=False, ids=None):
         self.fed.append(pcm)
 
     def hear_room(self, text, at=None):

@@ -297,6 +297,15 @@ def speaking_in(query: str) -> frozenset | None:
     return frozenset(str(name) for name in names) if isinstance(names, list) else None
 
 
+def ids_in(query: str) -> dict[str, str] | None:
+    """Which user each name is, in `ids={"Josh": "7"}`, or None when it doesn't say."""
+    try:
+        ids = json.loads(urllib.parse.parse_qs(query)["ids"][0])
+        return {str(name): str(id) for name, id in ids.items()}
+    except (KeyError, ValueError, AttributeError):
+        return None
+
+
 def levels_in(query: str) -> dict[str, float] | None:
     """How loud each person is, in `levels={"Josh": 0.1}`, or None when it doesn't say."""
     try:
@@ -465,7 +474,9 @@ class Voice:
                 origin = self.headers.get("Origin", "")
                 length = int(self.headers.get("Content-Length") or 0)
                 # /hear?speaking=["Josh"]&levels={"Josh": 0.1}: who the call shows speaking, and
-                # how loud each person's own sound is, when known.
+                # how loud each person's own sound is, when known. behind=true: only people
+                # or music behind someone in the call (usual-voice.ts there). ids={"Josh": "7"}: the
+                # user id of each name.
                 path, _, query = self.path.partition("?")
                 limit = {"/room": ROOM_MAX, "/chat": ROOM_MAX, "/hear": HEAR_MAX, "/log": LOG_MAX,
                          "/direct": DIRECT_MAX}.get(path, 0)
@@ -486,8 +497,9 @@ class Voice:
                             print(f"[voice] speech check failed: {error}", flush=True)
                             chance = None
                         if voice.on_call is not None:
-                            # 0 when it was only music behind them
-                            chance = voice.on_call(pcm, chance, speaking_in(query), levels_in(query))
+                            # 0 when it was only music or people behind them
+                            chance = voice.on_call(pcm, chance, speaking_in(query), levels_in(query),
+                                                   "true" in urllib.parse.parse_qs(query).get("behind", []), ids_in(query))
                         said = {"withdrawn": voice.withdrawn, "voice": voice.voice_name, "hums": voice.hums,
                                 "elevenLabs": voice.elevenlabs and voice.in_call}
                         if chance is not None:

@@ -57,13 +57,6 @@ LINE_SPEECH = 0.25  # seconds
 # the call if it showed anyone this long before it, during it or after it.
 SHOWN_BEFORE = 0.5  # seconds
 SHOWN_AFTER = 1.0
-# Music behind someone talking sounds like speech to the check when it's sung,
-# but it's quieter than they are. Measured 2026-12-23 with singing that swells,
-# 12 dB below four voices: 5 % of it passed at 8 (27 % at 12), 95 % of the voice
-# was kept, and no hole in a sentence was over 0.3 s (a pause is SPEECH_PAUSE).
-QUIETER = 8  # dB below how loud they usually are: not them talking
-LEVELS_KEEP = 480  # pieces of about 1/4 s: 2 minutes of what sounds like speech
-LEVELS_NEEDED = 12  # about 3 s of it, before anything is left out
 LEVEL_WINDOW = 512  # samples
 # A line whose loudest moment is below this is someone far off, not in the call.
 # In 703 lines heard to 2026-12-23 the quietest real one was -35; people
@@ -117,28 +110,6 @@ TOGETHER_GAP = 60
 BYE = "You're getting on well, so I'll leave you to it. Enjoy the chat! 👋"
 
 
-class Loudness:
-    """How loud each person usually is when they talk, to tell them from the
-    music behind them. Each has their own: a quiet person isn't music."""
-
-    def __init__(self):
-        self.levels = {}  # name -> loudness of the latest pieces that sound like speech
-        self.last = frozenset()  # who the call last showed: it flickers between words
-
-    def usual(self, name):
-        levels = self.levels.get(name, ())
-        return float(np.percentile(levels, 90)) if len(levels) >= LEVELS_NEEDED else None
-
-    def too_quiet(self, pcm, shown):
-        """This piece, which sounds like speech, is far quieter than they talk."""
-        self.last = shown or self.last
-        level = loudness(pcm)
-        if len(shown or ()) == 1:
-            self.levels.setdefault(next(iter(shown)), collections.deque(maxlen=LEVELS_KEEP)).append(level)
-        usual = [self.usual(name) for name in self.last]
-        return bool(usual) and None not in usual and level < min(usual) - QUIETER
-
-
 class TalkingTogether:
     """Tells when people in the call are talking with each other, and not with
     Claude: then it leaves them to it."""
@@ -184,15 +155,15 @@ class CallBot:
         self.shown = collections.deque(maxlen=SPEAKING_KEEP)  # (time, does the call show anyone speaking)
         self.levels = collections.deque(maxlen=SPEAKING_KEEP)  # (from, until, {name: how loud}) of the audio
         self.told_names = False  # the tab says who is speaking with the audio
-        self.loudness = Loudness()
-        self.quiet_at = None  # when it last heard speech too quiet to be theirs
+        self.quiet_at = None  # when it last heard only people or music behind them
         self.speech_at = None  # when the speech check last heard someone talking
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.claudes = {False: claude, True: chat_claude}  # by whether ElevenLabs talks
         self.with_elevenlabs = voice.elevenlabs
         self.claude = self.new_claude()
-        self.corrector = Corrector(self.post, rate=self.voice.rate_english)
+        self.ids = {}  # name -> user id, of who is in the call
+        self.corrector = Corrector(self.post, rate=self.voice.rate_english, who=lambda name: self.ids.get(name))
         self.together = TalkingTogether()
         self.direct = DirectMessages()
         self.moderator = Moderator(self.post, self.voice.remove)
@@ -242,13 +213,17 @@ class CallBot:
         call_events.stop()
 
     # The voice server's threads
-    def feed(self, pcm, now, speech=None, shown=None, levels=None):
+    def feed(self, pcm, now, speech=None, shown=None, levels=None, behind=False, ids=None):
         """`speech`: how likely this audio is someone talking, or None.
         `shown`: the names the call shows speaking, or None.
         `levels`: how loud each person's own sound is, above its steady noise, or None.
-        Returns `speech`, 0 when it's only music behind them."""
+        `ids`: the user id of each name in the call, or None.
+        `behind`: the tab heard only people or music behind someone in the call.
+        Returns `speech`, 0 when it's only that."""
         if self.stopped.is_set():
             return speech
+        if ids is not None:
+            self.ids = ids
         with self.lock:
             if levels:
                 self.levels.append((now - len(pcm) / SAMPLE_RATE, now, levels))
@@ -260,7 +235,7 @@ class CallBot:
                     self.speaking.clear()
                 if not self.speaking or self.speaking[-1][1] != shown:
                     self.speaking.append((now, shown))
-            if speech is not None and speech >= SPEECH_CHANCE and self.loudness.too_quiet(pcm, shown):
+            if speech is not None and speech >= SPEECH_CHANCE and behind:
                 speech, self.quiet_at = 0.0, now
             cut = self.segmenter.feed(pcm, now)
             if self.segmenter.talking:
@@ -296,7 +271,7 @@ class CallBot:
         return due
 
     def only_quiet(self, line):
-        """All the speech in it was too quiet to be theirs: a song's words."""
+        """All the speech in it came from behind them: other people, or a song's words."""
         return (self.quiet_at is not None and self.quiet_at >= line.start
                 and (self.speech_at is None or self.speech_at < line.start))
 
@@ -352,6 +327,7 @@ class CallBot:
         call_log.write("call", f"Chat ({name})", text, now)
         call_events.add("chat", name=name, text=text)
         self.moderator.hear_chat(name, text, id, [t[:CHAT_MAX] for t in earlier])
+        self.corrector.hear_wish(name, text, typed=True)
         line = Line(CHAT, now, now, text, f"{name} (typed)")
         if self.claude.called(line):
             self.together.claude_in_it()
@@ -470,18 +446,18 @@ class CallBot:
             name = self.who_spoke(utterance.start, utterance.end)
             call_log.write("call", f"{utterance.speaker} ({name})" if name else utterance.speaker,
                            text, utterance.start)
-            usual, audio = self.loudness.usual(name), getattr(utterance, "audio", None)
+            audio = getattr(utterance, "audio", None)
             surely = self.who_spoke(utterance.start, utterance.end, share=ALONE_SHARE)
             line = Line(utterance.speaker, utterance.start, utterance.end, text, surely)
             called = self.claude.called(line)
             # Alone with it, a question is for it too.
             to_it = called or self.claude.alone_with and text.rstrip().endswith("?")
             call_events.add("heard", start=utterance.start, end=utterance.end, text=text, name=name, called=to_it,
-                            level=None if audio is None else round(loudness(audio), 1),
-                            usual=usual and round(usual, 1))
+                            level=None if audio is None else round(loudness(audio), 1))
             if called:
                 self.voice.hum()
             self.moderator.hear_voice(self.who_spoke(utterance.start, utterance.end, share=1.0), text)
+            self.corrector.hear_wish(name, text)
             self.corrector.hear(surely, text, utterance.end - utterance.start)
             if not only_filler(text):
                 words = [w for w in WORD.findall(text.lower()) if not only_filler(w)]

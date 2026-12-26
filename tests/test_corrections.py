@@ -8,16 +8,22 @@ import corrections
 from corrections import Corrector
 
 
-def make(answer, level="B2"):
+def make(answer, level="B2", wish="NO", ids=None):
     posted, asked = [], []
 
     def run(args, input, **kwargs):
         judging = corrections.LEVEL_PROMPT in args
+        if corrections.WISH_PROMPT in args:
+            asked.append(("wish", input))
+            said = wish.pop(0) if isinstance(wish, list) else wish
+            if isinstance(said, Exception):
+                raise said
+            return subprocess.CompletedProcess(args, 0, json.dumps({"result": said}), "")
         asked.append(("level" if judging else "mistakes", input))
         return subprocess.CompletedProcess(
             args, 0, json.dumps({"result": json.dumps(dict.fromkeys(corrections.ASPECTS, level)) if judging else json.dumps(answer)}), "")
 
-    corrector = Corrector(posted.append, run=run, claude="claude")
+    corrector = Corrector(posted.append, run=run, claude="claude", who=(ids or {}).get)
     return corrector, posted, asked
 
 
@@ -41,13 +47,91 @@ def test_everyone_is_corrected_in_the_group_chat():
                       "❌ I didn't went there\n✅ I didn't go there"]
 
 
-def test_someone_who_says_stop_gets_no_more():
-    corrector, posted, asked = make([MISTAKE])
+def test_someone_who_asks_for_it_is_left_alone_and_nobody_else():
+    # 2026-12-23: "I don't want you to over correct my English", and it went on.
+    corrector, posted, asked = make([MISTAKE, {**MISTAKE, "name": "Ann"}], wish="OFF", ids={"Josh": "7"})
     corrector.hear("Josh", "I didn't went there yesterday.", 3.0)
-    corrector.hear("Josh", "Please stop correcting me now.", 3.0)
+    corrector.hear_wish("Ann", "Hi Josh.")
+    corrector.hear_wish("Josh", "I don't want you to over correct my English, please.")
+    corrector.hear("Ann", "I didn't went there either.", 3.0)
+    check(corrector)
     corrector.hear("Josh", "I didn't went there yesterday. " * 100, 3.0)
     check(corrector)
-    assert asked == [] and posted == []
+    assert asked == [("wish", "Ann: Hi Josh.\nJosh: I don't want you to over correct my English, please."),
+                     ("mistakes", "Ann: I didn't went there either.")]
+    assert posted == ["Okay, Josh: I won't correct your English or tell you your level any more. Want it back? Just ask me.",
+                      "Ann:\n❌ I didn't went there\n✅ I didn't go there"]
+
+
+def test_only_talking_about_corrections_changes_nothing():
+    # 2026-12-27 01:33: "...if someone don't correct our mistake", from someone who likes them.
+    corrector, posted, asked = make([], wish="NO")
+    corrector.hear_wish("S", "How we know about our mistake if someone don't correct our mistake.")
+    corrector.hear_wish("S", "I live in India.")  # nothing about it: Claude isn't asked
+    corrector.hear("S", "How we know about our mistake", 3.0)
+    check(corrector)
+    assert [kind for kind, _ in asked] == ["wish", "mistakes"] and posted == []
+
+
+def test_the_choice_is_kept_for_the_next_call_and_can_be_undone():
+    ids = {"Josh": "7"}
+    corrector, posted, _ = make([MISTAKE], wish="OFF", ids=ids)
+    corrector.hear_wish("Josh", "Stop correcting me.")
+    check(corrector)
+    corrector.hear_wish("Josh", "I asked you not to correct me!")  # it already doesn't
+    check(corrector)
+    assert len(posted) == 1
+    # Another call: someone else of that name, then him under a new one.
+    corrector, posted, _ = make([MISTAKE], ids={"Josh": "8"})
+    corrector.hear("Josh", "I didn't went there yesterday.", 3.0)
+    check(corrector)
+    assert len(posted) == 1
+    corrector, posted, asked = make([{**MISTAKE, "name": "Joshua"}], wish="ON", ids={"Joshua": "7"})
+    corrector.hear("Joshua", "I didn't went there yesterday.", 3.0)
+    check(corrector)
+    assert asked == []
+    corrector.hear_wish("Joshua", "You can correct me again.", typed=True)
+    check(corrector)
+    corrector.hear("Joshua", "I didn't went there yesterday.", 3.0)
+    check(corrector)
+    assert asked[0] == ("wish", "Joshua (typed): You can correct me again.")
+    assert posted == ["Okay, Joshua: I'll correct your English again.",
+                      "Joshua:\n❌ I didn't went there\n✅ I didn't go there"]
+
+
+def test_who_it_cannot_tell_apart_is_left_alone_for_this_call():
+    corrector, posted, _ = make([MISTAKE], wish="OFF")
+    corrector.hear_wish("Josh", "Stop correcting me.")
+    corrector.hear("Josh", "I didn't went there yesterday.", 3.0)
+    check(corrector)
+    assert posted == ["Okay, Josh: I won't correct your English or tell you your level in this call. Want it back? Just ask me."]
+    corrector, posted, _ = make([MISTAKE])
+    corrector.hear("Josh", "I didn't went there yesterday.", 3.0)
+    check(corrector)
+    assert len(posted) == 1
+
+
+def test_a_wish_that_could_not_be_judged_is_tried_again():
+    corrector, posted, _ = make([MISTAKE], wish=[RuntimeError("no answer"), "OFF"], ids={"Josh": "7"})
+    corrector.hear_wish("Josh", "Stop correcting me.")
+    corrector.hear("Josh", "I didn't went there yesterday.", 3.0)
+    with pytest.raises(RuntimeError):
+        corrector.check_wishes()
+    check(corrector)
+    assert len(posted) == 1 and posted[0].startswith("Okay, Josh:")
+
+
+def test_a_wish_is_answered_at_once(monkeypatch):
+    monkeypatch.setattr(corrections, "EVERY", 60)
+    corrector, posted, _ = make([], wish="OFF")
+    corrector.start()
+    corrector.hear_wish("Josh", "Stop correcting me.")
+    for _ in range(100):
+        if posted:
+            break
+        time.sleep(0.02)
+    corrector.stop()
+    assert len(posted) == 1
 
 
 def test_a_level_is_posted_once_when_enough_was_heard():

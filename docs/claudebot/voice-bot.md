@@ -107,7 +107,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   notes one can start changes to the code.
 - 2026-12-23: music with singing behind someone passed as speech, so replies
   waited for a quiet that never came. Speech more than 12 dB below how loud
-  that person usually talks no longer counts (`Loudness` in `call_bot.py`).
+  that person usually talks no longer counts (since 2026-12-27 the tab tells: `usual-voice.ts`).
 - 2026-12-18: gives way only for speech: Transcriber runs Silero VAD on the
   call audio and answers each /hear with the chance it was speech; the tab
   pauses only when it is both loud enough and speech (transcriber 85765fb,
@@ -362,4 +362,19 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   it's as quiet as before, but it says more when people only talk about it. Changing only the name did nothing.
   Its skips are in the voice log now (`agent_tool_response` is on). To test a prompt: ElevenLabs' `run-tests` with
   `agent_config_override`, from real transcripts (at most 200 entries), before touching the live agent.
-  Still to simplify: the tab's note that it's no longer called Covo (`ABOUT_YOU`), and its comment on why.
+- 2026-12-27, 00:50 call: people behind Josh were written down as him, held Claude's replies back, and were
+  judged as his English. Convose's leveling turns up whoever is left once someone goes quiet. Now the tab tells
+  each person from people behind them by how loud they usually are (`usual-voice.ts`), for ElevenLabs, the wait
+  for quiet and Transcriber (`behind` on `/hear`); `Loudness` here, which judged the mix, is gone. The leveling
+  itself is changed on the branch `fix/leveling-background-voices` of convose-web-next, not released.
+  Not solved: through Convose's real sound chain in a browser (real meeting recordings, people 15 dB behind),
+  their own words all pass, but so do 96-100 % of the words behind them, and 24-64 % with the new leveling. Fake
+  calls on that sound: 0 of 9 questions answered before, 1 with the tab's rule, 2 with both. Simulating only the
+  leveling looked far better (7 of 9), as it left out the rest of the chain. Look at its compressor next.
+- 2026-12-27, 01:18 call: 16 s without an answer to a follow-up question, as "that's" counted as naming someone
+  called S, so ElevenLabs wasn't asked again. 4 of that call's 52 lines were hit by it; fixed in the tab.
+- 2026-12-27: anyone can ask not to be corrected, or to be again, said or typed, in any words (Josh). Claude
+  judges each line about it (`WISH_PROMPT`), says in the chat what it did, and keeps it by user id in Application
+  Support's `uncorrected.json`. Before, it matched words, for one call: it never caught a real request (Fareed,
+  2026-12-23), and its one match silenced S, who had just said they like corrections. Private chats still
+  match words.

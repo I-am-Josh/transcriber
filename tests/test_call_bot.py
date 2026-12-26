@@ -471,26 +471,29 @@ def piece(level):
     return (10 ** (level / 20) * np.sqrt(2) * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
 
 
-def test_music_quieter_than_the_person_is_not_someone_talking():
+def test_only_the_tab_tells_who_is_behind_someone():
+    # It hears each person's own mic (usual-voice.ts). Transcriber hears them mixed, and
+    # took people behind Josh for him (2026-12-27 00:50).
     bot, _, _ = make()
     josh = frozenset({"Josh"})
     now = 100.0
     for _ in range(20):
         now += 0.256
-        assert bot.feed(piece(-25), now, 0.9, josh) == 0.9
-    assert bot.feed(piece(-31), now + 0.256, 0.9, josh) == 0.9  # a softer word
-    assert bot.feed(piece(-42), now + 0.512, 0.9, josh) == 0.0
-    assert bot.feed(piece(-42), now + 0.768, 0.9, frozenset()) == 0.0  # the indicator flickers
+        assert bot.feed(piece(-10), now, 0.9, josh) == 0.9
+    assert bot.feed(piece(-30), now + 0.256, 0.9, josh) == 0.9
+    assert bot.feed(piece(-16), now + 2.0, 0.9, josh, behind=True) == 0.0
+    assert bot.only_quiet(Utterance(CALL, now + 1.5, now + 2.0, None))
 
 
-def test_a_quiet_person_is_not_taken_for_music():
+def test_what_is_said_and_typed_about_corrections_reaches_the_corrector():
     bot, _, _ = make()
-    now = 100.0
-    for name, level in (("Josh", -20), ("Ann", -40)):
-        for _ in range(20):
-            now += 0.256
-            assert bot.feed(piece(level), now, 0.9, frozenset({name})) == 0.9
-    assert bot.feed(piece(-40), now + 0.3, 0.9, frozenset({"Josh", "Ann"})) == 0.9
+    wishes = []
+    bot.corrector.hear_wish = lambda name, text, typed=False: wishes.append((name, text, typed))
+    bot.feed(piece(-20), 10.25, 0.9, frozenset({"Josh"}), {"Josh": 0.1}, ids={"Josh": "7"})
+    assert bot.corrector.who("Josh") == "7" and bot.corrector.who("Ann") is None
+    bot.write_down(Utterance(CALL, 10.0, 10.25, None), "Stop correcting me.")
+    bot.hear_chat("Ann", "me too")
+    assert wishes == [("Josh", "Stop correcting me.", False), ("Ann", "me too", True)]
 
 
 def test_a_line_of_only_quiet_singing_is_left_out():

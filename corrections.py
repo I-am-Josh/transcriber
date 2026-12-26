@@ -1,14 +1,16 @@
 """English corrections for everyone in the call, and twice per person their level
 of English, posted in the group's chat by the bot tab and set as the rating of
-their English interest on their profile. Someone who says "stop correcting me"
-gets no more.
+their English interest on their profile. Someone who asks for that to stop gets
+no more, in later calls too, until they ask for it again.
 
 Its own Claude, apart from the one that talks, so replies aren't held up.
 """
+import collections
 import json
 import re
 import tempfile
 import threading
+from pathlib import Path
 
 from meeting_claude import _answer, find_claude, stream
 
@@ -25,7 +27,12 @@ TIMEOUT = 60
 LEVEL_WORDS = 40
 POINTS = 3  # things to improve shown with a level
 LEVEL_AGAIN = 120  # words in all when it's judged once more, from all of them
-STOP = re.compile(r"\b(?:stop|don't|do not) correct(?:ing)?\b", re.IGNORECASE)
+# Lines that may say whether someone wants to be corrected: Claude judges those.
+# Matching words instead hit once in all calls to 2026-12-27, and wrongly: "how we know
+# about our mistake if someone don't correct our mistake".
+ABOUT = re.compile(r"correct|mistake|grammar|\bmy english\b|\bfix", re.IGNORECASE)
+WISH_LINES = 6  # lines it's shown, that one the last
+FILE = Path.home() / "Library" / "Application Support" / "Transcriber" / "uncorrected.json"
 SOMEONE = "Someone"  # said by who knows whom
 LEVELS = ("A1", "A2", "B1", "B2", "C1", "C2")
 
@@ -63,6 +70,26 @@ as little as possible, and must itself be perfectly natural.
 
 Reply with only a JSON array, [] when there is nothing:
 [{{"name": "...", "mistake": "...", "check": "...", "native": false, "correction": "..."}}]
+"""
+
+
+# On the 307 such lines of 2026-12-22 to 27, twice: both of the plain requests found, and
+# of the rest only four doubtful ones, all by people unhappy about being corrected.
+WISH_PROMPT = """\
+In a voice call, "Claude", an AI, writes corrections of people's spoken English in the group's chat. \
+You get the latest lines of the call, each as "Name: what they said" or "Name (typed): what they wrote". \
+A machine wrote the spoken ones down and may mishear.
+
+Say what the person of the last line wants, in that line, for corrections of their own English here:
+OFF: they ask Claude not to correct them, or to do it less, or plainly say they don't want to be \
+corrected here, in whatever words.
+ON: they ask Claude to correct them, or to do so again.
+NO: anything else. So when they only talk about corrections, mistakes or English, say what they think of \
+being corrected in general or elsewhere, describe or complain about what Claude does, disagree with one \
+correction, are unhappy with their English, ask how it works, or speak for others.
+OFF stops their corrections for good, so when unsure, NO.
+
+Reply with only OFF, ON or NO.
 """
 
 
@@ -226,6 +253,33 @@ def found(answer: str, names) -> list[tuple[str, str]]:
     return out
 
 
+def wish_message(name: str, wanted: bool, kept: bool) -> str:
+    """`kept`: it's remembered for later calls."""
+    if wanted:
+        return f"Okay, {name}: I'll correct your English again."
+    return (f"Okay, {name}: I won't correct your English or tell you your level "
+            f"{'any more' if kept else 'in this call'}. Want it back? Just ask me.")
+
+
+def save(file: Path, data) -> None:
+    """Whole or not at all."""
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=file.parent, delete=False) as new:
+            json.dump(data, new)
+        Path(new.name).replace(file)
+    except OSError as error:
+        print(f"[corrections] {file.name} not saved: {error}", flush=True)
+
+
+def saved(file: Path) -> dict:
+    try:
+        data = json.loads(file.read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def ask_claude(prompt: str, text: str, model: str = MODEL, run=stream, claude=None) -> str:
     args = [claude or find_claude(), "-p", "--output-format", "stream-json", "--verbose",
             "--model", model, "--effort", "low", "--system-prompt", prompt,
@@ -238,14 +292,21 @@ def ask_claude(prompt: str, text: str, model: str = MODEL, run=stream, claude=No
 
 
 class Corrector:
-    def __init__(self, post, run=stream, claude=None, rate=lambda name, points: None):
+    def __init__(self, post, run=stream, claude=None, rate=lambda name, points: None, who=lambda name: None):
         """`post(text)` puts a message in the group's chat; `rate(name, points)`
-        sets someone's English on their profile."""
+        sets someone's English on their profile; `who(name)` is the id of the user
+        called that in the call, None if it can't tell."""
         self.post = post
         self.rate = rate
         self.run = run
         self.claude = claude
-        self.unwanted = set()  # names of those who asked it to stop
+        self.who = who
+        self.unwanted = saved(FILE)  # user id -> name, of those who asked it to stop
+        self.unwanted_here = set()  # names of those without an id, for this call
+        self.latest = collections.deque(maxlen=WISH_LINES)  # what was said and typed
+        self.wishes = []  # (name, lines) that may say whether they want corrections
+        self.wish_due = threading.Event()  # there are some, or it stopped
+        self.judging = threading.Lock()  # what they want: no mistakes are posted meanwhile
         self.said = {}  # name -> all their lines as (text, seconds), till their level is judged twice; then None
         self.levels = {}  # name -> the first level given
         self.lines = []  # (name, text) to check
@@ -256,16 +317,14 @@ class Corrector:
     def start(self) -> None:
         threading.Thread(target=self.mistakes_loop, daemon=True).start()
         threading.Thread(target=self.levels_loop, daemon=True).start()
+        threading.Thread(target=self.wishes_loop, daemon=True).start()
 
     # The worker thread
     def hear(self, name: str | None, text: str, seconds: float) -> None:
         """A line in the call, `seconds` long; `name` None when it's unsure who said it."""
         known, name = name is not None, name or SOMEONE
         with self.lock:
-            if known and STOP.search(text):
-                self.unwanted.add(name)
-                self.lines = [line for line in self.lines if line[0] != name]
-            if name in self.unwanted or len(text.split()) < MIN_WORDS:
+            if self.left_alone(name) or len(text.split()) < MIN_WORDS:
                 return
             self.lines.append((name, text))
             if known and self.said.setdefault(name, []) is not None:
@@ -273,9 +332,40 @@ class Corrector:
                 if words_in(self.said[name]) >= self.words_needed(name):
                     self.level_due.set()
 
+    # The worker thread and the voice server's
+    def hear_wish(self, name: str | None, text: str, typed: bool = False) -> None:
+        """Any line, said or typed: it may say whether they want to be corrected.
+        `name` is who most likely said it: what comes of it is posted with their name."""
+        with self.lock:
+            self.latest.append(f"{name or SOMEONE}{' (typed)' if typed else ''}: {text}")
+            if name and ABOUT.search(text):
+                self.wishes.append((name, "\n".join(self.latest)))
+                self.wish_due.set()
+
+    def left_alone(self, name: str) -> bool:
+        return name in self.unwanted_here or self.who(name) in self.unwanted
+
+    def leave_alone(self, name: str, leave: bool) -> bool:
+        """Whether that's kept for later calls."""
+        id = self.who(name)
+        with self.lock:
+            self.unwanted_here.discard(name)
+            if not leave:
+                self.unwanted.pop(id, None)
+            elif id is None:
+                self.unwanted_here.add(name)
+            else:
+                self.unwanted[id] = name
+            if leave:
+                self.lines = [line for line in self.lines if line[0] != name]
+            if id is not None:
+                save(FILE, self.unwanted)
+        return id is not None
+
     def stop(self) -> None:
         self.stopped.set()
         self.level_due.set()
+        self.wish_due.set()
 
     # Its own thread
     def mistakes_loop(self) -> None:
@@ -294,6 +384,25 @@ class Corrector:
             except Exception as error:  # their next line tries again
                 print(f"[corrections] level: {error}", flush=True)
 
+    # Its own thread: at once, or they're corrected for asking
+    def wishes_loop(self) -> None:
+        while self.wish_due.wait() and not self.stopped.is_set():
+            self.wish_due.clear()
+            try:
+                self.check_wishes()
+            except Exception as error:  # the next check for mistakes tries again
+                print(f"[corrections] wish: {error}", flush=True)
+
+    def check_wishes(self) -> None:
+        with self.judging:
+            while self.wishes and not self.stopped.is_set():
+                name, lines = self.wishes[0]
+                answer = self.ask(WISH_PROMPT, lines).strip().rstrip(".").upper()
+                self.wishes.pop(0)
+                wanted = {"ON": True, "OFF": False}.get(answer)
+                if wanted is not None and wanted == self.left_alone(name):
+                    self.post(wish_message(name, wanted, self.leave_alone(name, not wanted)))
+
     def ask(self, prompt: str, text: str, model: str = MODEL) -> str:
         return ask_claude(prompt, text, model, self.run, self.claude)
 
@@ -301,18 +410,20 @@ class Corrector:
         return LEVEL_AGAIN if name in self.levels else LEVEL_WORDS
 
     def check_mistakes(self) -> None:
+        self.check_wishes()
         with self.lock:
             lines, self.lines = self.lines, []
         if lines:
             answer = self.ask(PROMPT, "\n".join(f"{name}: {text}" for name, text in lines))
             for name, text in found(answer, {name for name, _ in lines}):
-                if name not in self.unwanted and not self.stopped.is_set():
-                    self.post(text)
+                with self.judging:
+                    if not self.left_alone(name) and not self.stopped.is_set():
+                        self.post(text)
 
     def check_levels(self) -> None:
         with self.lock:
             ready = {name: said for name, said in self.said.items()
-                     if said and name not in self.unwanted
+                     if said and not self.left_alone(name)
                      and words_in(said) >= self.words_needed(name)}
         for name, said in ready.items():
             count = len(said)  # more may be said meanwhile
@@ -329,7 +440,7 @@ class Corrector:
                 self.said[name] = None  # done; after an error, the next check tries again
             else:
                 self.levels[name] = level
-            if level and not self.stopped.is_set():
+            if level and not self.left_alone(name) and not self.stopped.is_set():
                 self.post(level_message(name, level, before) + level_reasons(answer))
                 if before is None or points(level) != points(before):
                     self.rate(name, points(level))

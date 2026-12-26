@@ -1622,10 +1622,10 @@ class Dictation:
         return None if bot is None else bot.direct.level(chat)
 
     # The voice server's threads: the call's audio, for the call ClaudeBot
-    def call_audio(self, pcm, speech=None, shown=None, levels=None):
+    def call_audio(self, pcm, speech=None, shown=None, levels=None, behind=False, ids=None):
         bot = self.call_bot
         if bot is not None:
-            return bot.feed(pcm, time.time(), speech, shown, levels)
+            return bot.feed(pcm, time.time(), speech, shown, levels, behind, ids)
         return speech
 
     # Main thread: the window's "Voice bot" buttons. `audience` is
