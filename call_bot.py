@@ -162,8 +162,7 @@ class CallBot:
         self.claudes = {False: claude, True: chat_claude}  # by whether ElevenLabs talks
         self.with_elevenlabs = voice.elevenlabs
         self.claude = self.new_claude()
-        self.ids = {}  # name -> user id, of who is in the call
-        self.corrector = Corrector(self.post, rate=self.voice.rate_english, who=lambda name: self.ids.get(name))
+        self.corrector = Corrector(self.post, rate=self.voice.rate_english)
         self.together = TalkingTogether()
         self.direct = DirectMessages()
         self.moderator = Moderator(self.post, self.voice.remove)
@@ -213,17 +212,14 @@ class CallBot:
         call_events.stop()
 
     # The voice server's threads
-    def feed(self, pcm, now, speech=None, shown=None, levels=None, behind=False, ids=None):
+    def feed(self, pcm, now, speech=None, shown=None, levels=None, behind=False):
         """`speech`: how likely this audio is someone talking, or None.
         `shown`: the names the call shows speaking, or None.
         `levels`: how loud each person's own sound is, above its steady noise, or None.
-        `ids`: the user id of each name in the call, or None.
         `behind`: the tab heard only people or music behind someone in the call.
         Returns `speech`, 0 when it's only that."""
         if self.stopped.is_set():
             return speech
-        if ids is not None:
-            self.ids = ids
         with self.lock:
             if levels:
                 self.levels.append((now - len(pcm) / SAMPLE_RATE, now, levels))

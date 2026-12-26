@@ -374,7 +374,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-27, 01:18 call: 16 s without an answer to a follow-up question, as "that's" counted as naming someone
   called S, so ElevenLabs wasn't asked again. 4 of that call's 52 lines were hit by it; fixed in the tab.
 - 2026-12-27: anyone can ask not to be corrected, or to be again, said or typed, in any words (Josh). Claude
-  judges each line about it (`WISH_PROMPT`), says in the chat what it did, and keeps it by user id in Application
-  Support's `uncorrected.json`. Before, it matched words, for one call: it never caught a real request (Fareed,
+  judges each line about it (`WISH_PROMPT`) and says in the chat what it did. It lasts for that call (Josh).
+  Before, it matched words: it never caught a real request (Fareed,
   2026-12-23), and its one match silenced S, who had just said they like corrections. Private chats still
   match words.

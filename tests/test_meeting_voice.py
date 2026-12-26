@@ -446,24 +446,13 @@ def test_call_audio_says_who_the_call_shows_speaking(served):
 
 def test_call_audio_says_when_it_is_only_people_behind_someone(served):
     told = []
-    served.on_call = lambda pcm, speech, names, levels, behind, ids: told.append(behind) or speech
+    served.on_call = lambda pcm, speech, names, levels, behind: told.append(behind) or speech
     served.detect_speech = lambda pcm: None
     for query in ("", "?behind=true", "?speaking=%5B%5D&behind=true", "?behind=no"):
         urllib.request.urlopen(urllib.request.Request(
             "http://127.0.0.1:8793/hear" + query, data=bytes(800), method="POST",
             headers={"Origin": "http://localhost:3001"}), timeout=5)
     assert told == [False, True, True, False]
-
-
-def test_call_audio_says_which_user_each_name_is(served):
-    told = []
-    served.on_call = lambda pcm, speech, names, levels, behind, ids: told.append(ids) or speech
-    served.detect_speech = lambda pcm: None
-    for query in ("", "?ids=%7B%22Josh%22%3A%20%227%22%7D", "?ids=7"):
-        urllib.request.urlopen(urllib.request.Request(
-            "http://127.0.0.1:8793/hear" + query, data=bytes(800), method="POST",
-            headers={"Origin": "http://localhost:3001"}), timeout=5)
-    assert told == [None, {"Josh": "7"}, None]
 
 
 def test_what_is_typed_in_the_chat_arrives(served):

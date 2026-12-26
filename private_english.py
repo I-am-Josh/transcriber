@@ -3,7 +3,9 @@ and level as in the group's chat (corrections.py), in their own chat with it.
 
 What it knows of each chat is kept in a file, so a restart doesn't judge anyone anew.
 """
+import json
 import re
+import tempfile
 import threading
 from pathlib import Path
 
@@ -47,12 +49,22 @@ class PrivateEnglish:
         self.ask = ask
         self.file = Path(file or FILE)
         self.lock = threading.Lock()
+        try:
+            chats = json.loads(self.file.read_text())
+        except (OSError, ValueError):
+            chats = {}
         # chat -> {"last": id of the last message seen, "said": what they said till they're judged
         # twice, "level": the first level given, "done": judged twice, "unwanted": asked it to stop}
-        self.chats = corrections.saved(self.file)
+        self.chats = chats if isinstance(chats, dict) else {}
 
     def save(self) -> None:
-        corrections.save(self.file, self.chats)
+        try:
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile("w", dir=self.file.parent, delete=False) as new:
+                json.dump(self.chats, new)
+            Path(new.name).replace(self.file)
+        except OSError as error:
+            print(f"[private english] not saved: {error}", flush=True)
 
     def hear(self, chat: str, messages: list[dict]) -> list[str]:
         """Takes in the chat's latest messages; returns the new ones to check for mistakes."""

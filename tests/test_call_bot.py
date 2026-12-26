@@ -489,8 +489,7 @@ def test_what_is_said_and_typed_about_corrections_reaches_the_corrector():
     bot, _, _ = make()
     wishes = []
     bot.corrector.hear_wish = lambda name, text, typed=False: wishes.append((name, text, typed))
-    bot.feed(piece(-20), 10.25, 0.9, frozenset({"Josh"}), {"Josh": 0.1}, ids={"Josh": "7"})
-    assert bot.corrector.who("Josh") == "7" and bot.corrector.who("Ann") is None
+    bot.feed(piece(-20), 10.25, 0.9, frozenset({"Josh"}), {"Josh": 0.1})
     bot.write_down(Utterance(CALL, 10.0, 10.25, None), "Stop correcting me.")
     bot.hear_chat("Ann", "me too")
     assert wishes == [("Josh", "Stop correcting me.", False), ("Ann", "me too", True)]
