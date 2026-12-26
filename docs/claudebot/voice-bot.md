@@ -345,5 +345,6 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   (why isn't known). Now, when it's spoken to (its name; any question with one other person; "are you there?"
   soon after its name: `eleven-labs-called.ts` in the tab), its answer goes out at once, and it is asked again
   after 1.5 s without one, twice at most. Fake calls with computer voices: 15 of 15 answered in quiet (8 of 10
-  before), but 4 of 10 with a TV behind (0 of 5 before), as it then can't tell when someone has finished. With
-  the TV filtered out between sentences, 15 of 15 (one run before the last fix): the next thing to build.
+  before), but 4 of 10 with a TV behind (0 of 5 before), as it then can't tell when someone has finished. That
+  TV was harsher than a real call: it skipped the noise suppression Convose runs on every mic by default. So
+  no second filter in the tab (Josh: it could cut quiet voices); in this call ElevenLabs had the words right.
