@@ -398,3 +398,6 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   Leaving another call for it is only covered by tests.
 - 2026-12-27: a private message that landed just before Claude's reply to the one before it was never answered (0.2 s,
   seen while trying the invites). Fixed in `bot-direct.ts`.
+- 2026-12-27, 05:45 call, the first with `who-talks.ts`: the voice named someone in 20 replies, one wrong. zulqarna
+  asked, and before it answered 5 s later a "Hmm" and noise from others were announced as "is speaking right now",
+  so it said Tooshar. Still open.
