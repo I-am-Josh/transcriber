@@ -340,3 +340,10 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   whatever happened. Only lines with its name count, or a question when there's one other person. In
   four of last night's calls it was spoken to 56 times and answered 33. Puck and Heart, and the 24 fixes in
   `fix-log.md` that only they use, stay until ElevenLabs answers reliably.
+- 2026-12-26, 19:21 call: spoken to 19 times, ElevenLabs answered 6. Either its answer waited for 3 s of quiet
+  and was dropped, as a noisy mic is shown speaking all the time, or it heard "Hey, Claude." and sent nothing
+  (why isn't known). Now, when it's spoken to (its name; any question with one other person; "are you there?"
+  soon after its name: `eleven-labs-called.ts` in the tab), its answer goes out at once, and it is asked again
+  after 1.5 s without one, twice at most. Fake calls with computer voices: 15 of 15 answered in quiet (8 of 10
+  before), but 4 of 10 with a TV behind (0 of 5 before), as it then can't tell when someone has finished. With
+  the TV filtered out between sentences, 15 of 15 (one run before the last fix): the next thing to build.
