@@ -8,6 +8,8 @@ from speech import SAMPLE_RATE, Utterance
 
 
 class FakeClaude:
+    alone_with = False
+
     def called(self, line):
         return NAME.search(line.text) is not None
 

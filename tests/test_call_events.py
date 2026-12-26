@@ -98,3 +98,91 @@ def test_what_elevenlabs_said_is_in_the_report_and_its_answers_are_not_missed():
         {"kind": "tab", "at": 105.0, "text": "[bot] line 0 playing: I watched Heat."}])
     assert "ElevenLabs decides" in report and "ElevenLabs: I watched Heat." in report and "NO REPLY" not in report
     assert report.index("last night?") < report.index("I watched Heat.")
+
+
+ELEVENLABS = {"kind": "voice", "at": 0.0, "text": "ElevenLabs voice · ElevenLabs decides what to say, Claude does the chat"}
+
+
+def said_to_it(start, end, text="Hey Claude, are you there?", name="Sam", called=True):
+    return {"kind": "heard", "at": end + 1, "start": start, "end": end, "text": text, "name": name, "called": called}
+
+
+def tab(at, text):
+    return {"kind": "tab", "at": at, "text": f"[bot] {text}"}
+
+
+def found(*events):
+    return [text for _, text in ce.problems([ELEVENLABS, *events])]
+
+
+def test_elevenlabs_missing_someone_who_called_it_is_a_problem():
+    assert found(said_to_it(10, 12), tab(40, "line 0 playing: Hi all.")) == [
+        "NO REPLY: to 'Hey Claude, are you there?' (Sam): why isn't known, and the room was quiet"]
+    assert found(said_to_it(10, 12), tab(14, "line 0 playing: Yes, hi Sam.")) == []
+    # What isn't said to it needs no reply.
+    assert found(said_to_it(10, 12, "I went to the beach.", called=False), tab(40, "line 0 playing: Hi all.")) == []
+
+
+def test_why_elevenlabs_did_not_answer():
+    call = said_to_it(10, 12)
+
+    def why(*events):
+        return next(t for t in found(*events) if t.startswith("NO REPLY")).split("(Sam): ")[1]
+
+    assert why(call, said_to_it(13, 15, "No, I was asking you.", "Ann", False)) == "why isn't known, and people went on talking"
+    assert why(call, tab(20, "what ElevenLabs said waited too long — never played")) == "its reply was never played"
+    assert why(call, tab(13, "ElevenLabs skipped its turn")) == "it chose to say nothing"
+    assert why(call, tab(13, "ElevenLabs heard: Hey Claude, are you there?")) == "it heard them, and nothing came"
+    assert why(tab(5, "ElevenLabs heard: Hi."), call) == "it didn't notice that they had finished"
+    assert why(tab(5, "ElevenLabs disconnected — connecting again in 1s"), call) == "it was disconnected"
+    assert why(tab(5, "mic is not live — holding what ElevenLabs has to say until it is"), call) == "its mic was off"
+    assert why(tab(5, "mic is not live — holding"), tab(6, "mic is live"), call).startswith("why isn't known")
+
+
+def test_a_slow_answer_of_elevenlabs_is_a_problem_but_not_the_time_they_went_on():
+    assert found(said_to_it(10, 12), tab(17, "line 0 playing: Yes, hi Sam.")) == [
+        "SLOW: 5.0s before 'Yes, hi Sam.', the answer to 'Hey Claude, are you there?'"]
+    assert found(said_to_it(10, 12), said_to_it(13, 16, "I have a question.", called=False),
+                 tab(17, "line 0 playing: Go on.")) == []
+
+
+def test_one_slow_answer_to_two_lines_is_one_problem():
+    texts = found(said_to_it(10, 12), said_to_it(15, 16, "Hello, Claude?"), tab(20, "line 0 playing: Yes, hi Sam."))
+    assert texts == ["SLOW: 8.0s before 'Yes, hi Sam.', the answer to 'Hey Claude, are you there?'"]
+
+
+def test_replies_of_elevenlabs_nobody_heard_and_lost_connections_are_problems():
+    assert found(tab(20, "what ElevenLabs said waited too long — never played (6.1s, sound from Ann 90% of it): Hi Ann.")) == [
+        "NEVER HEARD: what ElevenLabs said waited too long — never played (6.1s, sound from Ann 90% of it): Hi Ann."]
+    lost = tab(20, "ElevenLabs disconnected — connecting again in 1s")
+    assert found(lost, tab(50, "ElevenLabs is connected")) == ["DISCONNECTED: ElevenLabs was gone for 30s"]
+    assert found(lost, tab(21, "ElevenLabs is connected")) == []  # over before anyone noticed
+    assert found(lost, tab(21, "ElevenLabs is disconnected until someone joins the call"),
+                 tab(90, "ElevenLabs is connected")) == []  # nobody was there
+
+
+def test_the_report_says_how_often_elevenlabs_answered():
+    report = ce.report([ELEVENLABS, said_to_it(10, 12), tab(14, "line 0 playing: Yes, hi Sam."), said_to_it(60, 62)])
+    assert "Spoken to 2 times, answered 1. Wait: middle 2.0s, longest 2.0s" in report
+    assert "user_transcript" in report  # what it heard isn't in the log
+    assert "user_transcript" not in ce.report([ELEVENLABS, said_to_it(10, 12), tab(13, "ElevenLabs heard: Hey Claude")])
+
+
+def test_each_voice_is_judged_by_its_own_rules():
+    puck = {"kind": "voice", "at": 100.0, "text": "Puck voice · Claude decides what to say and does the chat"}
+    texts = found(said_to_it(10, 12, "I went to the beach.", called=False), tab(13, "line 0 playing: Nice."),
+                  puck, said_to_it(110, 112, "I went to the beach again.", called=False))
+    assert texts == ["NO REPLY: to 'I went to the beach again.'"]
+
+
+def test_the_log_says_who_spoke_to_it():
+    bot = CallBot("Users", FakeVoice(), wake=lambda: None, claude=FakeClaude)
+    ce.start()  # not bot.start(), which loads the speech models
+    path = ce._path
+    bot.claude.called = lambda line: "Claude" in line.text
+    for i, text in enumerate(("Hey Claude, hello.", "Is it raining there?", "It is raining here.")):
+        bot.write_down(Utterance(CALL, 100.0 + i, 100.5 + i, None), text)
+    bot.claude.alone_with = True  # just the two of them: a question is for it
+    bot.write_down(Utterance(CALL, 110.0, 111.0, None), "Is it raining there?")
+    ce.stop()
+    assert [e["called"] for e in ce.read(path) if e["kind"] == "heard"] == [True, False, False, True]

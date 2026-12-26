@@ -471,19 +471,22 @@ class CallBot:
             call_log.write("call", f"{utterance.speaker} ({name})" if name else utterance.speaker,
                            text, utterance.start)
             usual, audio = self.loudness.usual(name), getattr(utterance, "audio", None)
-            call_events.add("heard", start=utterance.start, end=utterance.end, text=text, name=name,
-                            level=None if audio is None else round(loudness(audio), 1),
-                            usual=usual and round(usual, 1))
             surely = self.who_spoke(utterance.start, utterance.end, share=ALONE_SHARE)
             line = Line(utterance.speaker, utterance.start, utterance.end, text, surely)
-            if self.claude.called(line):
+            called = self.claude.called(line)
+            # Alone with it, a question is for it too.
+            to_it = called or self.claude.alone_with and text.rstrip().endswith("?")
+            call_events.add("heard", start=utterance.start, end=utterance.end, text=text, name=name, called=to_it,
+                            level=None if audio is None else round(loudness(audio), 1),
+                            usual=usual and round(usual, 1))
+            if called:
                 self.voice.hum()
             self.moderator.hear_voice(self.who_spoke(utterance.start, utterance.end, share=1.0), text)
             self.corrector.hear(surely, text, utterance.end - utterance.start)
             if not only_filler(text):
                 words = [w for w in WORD.findall(text.lower()) if not only_filler(w)]
                 self.withdraw(utterance.start, utterance.end, len(words),
-                              to_it=self.claude.called(line) or text.rstrip().endswith("?"))
+                              to_it=called or text.rstrip().endswith("?"))
             self.claude.hear([line])
             self.leave_them_to_it(line)
             self.on_heard(Line("Them", utterance.start, utterance.end, text, name))

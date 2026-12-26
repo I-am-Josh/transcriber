@@ -335,3 +335,8 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   say why. The voice log and the report now show what it heard as it took someone to have finished,
   each turn it skipped, and each reply never played, with whose sound kept it waiting. Read these at
   the next miss. "Heard" lines need `user_transcript` among the agent's client events in its dashboard.
+- 2026-12-26: the call report judges ElevenLabs too: who spoke to it and got no answer in 10 s, and why as
+  far as the log tells, slow answers, replies nobody heard, lost connections. Before, it showed "0 problems"
+  whatever happened. Only lines with its name count, or a question when there's one other person. In
+  four of last night's calls it was spoken to 56 times and answered 33. Puck and Heart, and the 24 fixes in
+  `fix-log.md` that only they use, stay until ElevenLabs answers reliably.

@@ -26,7 +26,10 @@ ALIKE = 0.8  # how alike two replies are before one counts as a repeat
 ELEVENLABS = "[bot] line 0 playing: "  # the tab's log line for what ElevenLabs says; Claude's lines count from 1
 # What it heard as it took someone to have finished, and why nothing was said then
 ELEVENLABS_SILENT = ("[bot] ElevenLabs heard: ", "[bot] ElevenLabs skipped ", "[bot] what ElevenLabs said ")
+NEVER_PLAYED = "[bot] what ElevenLabs said "
 SMALL = 3  # words: a line this short ("Yeah, okay.") needs no reply
+ANSWER_WITHIN = 10.0  # seconds: someone who speaks to ElevenLabs and hears nothing for this long was missed
+GOES_ON = 2.0  # seconds: a pause this short in what someone says doesn't end their turn
 
 _lock = threading.Lock()
 _path: Path | None = None  # the call being recorded
@@ -138,11 +141,89 @@ def stages(reply: dict) -> list[tuple[str, float]]:
     return out
 
 
+def with_elevenlabs(events: list[dict], at: float) -> bool:
+    """Whether ElevenLabs did the talking then: it can change during a call."""
+    voices = [e["text"] for e in events if e["kind"] == "voice" and e["at"] <= at]
+    return bool(voices) and "ElevenLabs" in voices[-1]
+
+
+def answers(events: list[dict]) -> list[dict]:
+    """Each line said to ElevenLabs, with its answer: `play` is None when there
+    was none in time. ElevenLabs doesn't say what it answers, so that is the
+    next thing it says; and only lines surely said to it count (`called`)."""
+    lines = sorted((e for e in events if e["kind"] == "heard" and not e.get("own")), key=lambda e: e["start"])
+    plays = [e for e in events if e["kind"] == "tab" and e["text"].startswith(ELEVENLABS)]
+    out = []
+    for i, line in enumerate(lines):
+        if not line.get("called") or not with_elevenlabs(events, line["end"]):
+            continue
+        play = next((p for p in plays if p["at"] > line["end"] - 1), None)
+        end = line["end"]
+        for more in lines[i + 1:]:
+            if more["start"] - end > GOES_ON or play and more["start"] >= play["at"]:
+                break
+            if more.get("name") == line.get("name"):
+                end = max(end, more["end"])
+        if play and play["at"] - end > ANSWER_WITHIN:
+            play = None
+        out.append({"line": line, "end": end, "play": play, "wait": max(0.0, play["at"] - end) if play else None})
+    return out
+
+
+def why_silent(events: list[dict], answer: dict) -> str:
+    """Why ElevenLabs didn't answer, as far as the tab's log tells."""
+    start, until = answer["line"]["start"], answer["end"] + ANSWER_WITHIN
+    tab = [(e["at"], e["text"].removeprefix("[bot] ")) for e in events if e["kind"] == "tab" and e["at"] <= until]
+    since = [text for at, text in tab if at >= start]
+    connection = [text for _, text in tab if text.startswith(("ElevenLabs is connected", "ElevenLabs disconnected"))]
+    mic = [text for _, text in tab if text.startswith(("mic is live", "mic is not live"))]
+    if any(text.startswith("what ElevenLabs said ") for text in since):
+        return "its reply was never played"
+    if connection and "disconnected" in connection[-1]:
+        return "it was disconnected"
+    if mic and mic[-1].startswith("mic is not live"):
+        return "its mic was off"
+    if any(text.startswith("ElevenLabs skipped ") for text in since):
+        return "it chose to say nothing"
+    if any(text.startswith("ElevenLabs heard: ") for text in since):
+        return "it heard them, and nothing came"
+    if any(text.startswith("ElevenLabs heard: ") for _, text in tab):
+        return "it didn't notice that they had finished"
+    talk = any(e["kind"] == "heard" and answer["end"] < e["start"] <= until for e in events)
+    return "why isn't known, and " + ("people went on talking" if talk else "the room was quiet")
+
+
+def elevenlabs_problems(events: list[dict]) -> list[tuple[float, str]]:
+    out, slow = [], set()
+    for a in answers(events):
+        said = repr(a["line"]["text"][:60])
+        if a["play"] is None:
+            who = f" ({a['line']['name']})" if a["line"].get("name") else ""
+            out.append((a["end"], f"NO REPLY: to {said}{who}: {why_silent(events, a)}"))
+        elif a["wait"] > SLOW and a["play"]["at"] not in slow:  # once, for the first line it answers
+            slow.add(a["play"]["at"])
+            text = a["play"]["text"][len(ELEVENLABS):]
+            out.append((a["play"]["at"], f"SLOW: {a['wait']:.1f}s before {text[:50]!r}, the answer to {said}"))
+    gone = None
+    for e in [*(e for e in events if e["kind"] == "tab"), {"at": events[-1]["at"], "text": "the end"}] if events else []:
+        if e["text"].startswith(NEVER_PLAYED):
+            out.append((e["at"], f"NEVER HEARD: {e['text'].removeprefix('[bot] ')}"))
+        elif e["text"].startswith("[bot] ElevenLabs disconnected"):
+            gone = e["at"] if gone is None else gone
+        elif e["text"].startswith("[bot] ElevenLabs is disconnected until"):
+            gone = None  # nobody is in the call
+        elif gone is not None and (e["text"].startswith("[bot] ElevenLabs is connected") or e["text"] == "the end"):
+            if e["at"] - gone > SLOW:
+                out.append((gone, f"DISCONNECTED: ElevenLabs was gone for {e['at'] - gone:.0f}s"))
+            gone = None
+    return out
+
+
 def problems(events: list[dict]) -> list[tuple[float, str]]:
     replies = replies_in(events)
     lines = [e for e in events if e["kind"] == "heard" and not e.get("own")]
     played = sorted((r for r in replies if r["play"]), key=lambda r: r["play"])
-    out = []
+    out = elevenlabs_problems(events)
     for i, r in enumerate(played):
         short = repr(r["text"][:50])
         if r["lines"]:
@@ -165,11 +246,10 @@ def problems(events: list[dict]) -> list[tuple[float, str]]:
     for r in replies:
         if not r["play"] and r["fate"] not in ("withdrawn", "replaced"):  # those made way for a newer one
             out.append((r["said"], f"NEVER HEARD: {r['text'][:50]!r} ({r['fate'] or 'the tab never played it'})"))
-    if any(e["kind"] == "tab" and e["text"].startswith(ELEVENLABS) for e in events):
-        return sorted(out)  # ElevenLabs answered, and doesn't say what
     answered = {l["start"] for r in played for l in r["lines"]}
     for l in lines:
-        if l["start"] not in answered and len(l["text"].split()) > SMALL:
+        if (l["start"] not in answered and len(l["text"].split()) > SMALL
+                and not with_elevenlabs(events, l["end"])):  # that has its own
             out.append((l["end"], f"NO REPLY: to {l['text'][:60]!r}"))
     return sorted(out)
 
@@ -186,6 +266,14 @@ def report(events: list[dict]) -> str:
     if waits:
         out.append(f"{len(waits)} replies. Wait before a reply: middle {waits[len(waits) // 2]:.1f}s, "
                    f"longest {waits[-1]:.1f}s")
+    to_it = answers(events)
+    if to_it:
+        waits = sorted(a["wait"] for a in to_it if a["play"])
+        out.append(f"Spoken to {len(to_it)} times, answered {len(waits)}."
+                   + (f" Wait: middle {waits[len(waits) // 2]:.1f}s, longest {waits[-1]:.1f}s" if waits else ""))
+        if len(waits) < len(to_it) and not any("[bot] ElevenLabs heard: " in e.get("text", "") for e in events):
+            out.append("What ElevenLabs heard isn't in the log: turn on user_transcript among the agent's client "
+                       "events in its dashboard, to know why it stays silent")
     noises = sum(e["kind"] == "noise" for e in events)
     if noises:
         out.append(f"{noises} noises ignored")
