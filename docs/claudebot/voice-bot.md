@@ -378,3 +378,9 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   Before, it matched words: it never caught a real request (Fareed,
   2026-12-23), and its one match silenced S, who had just said they like corrections. Private chats still
   match words.
+- 2026-12-27, 04:25 call: Josh asked Claude something and ElevenLabs called him Nikhil, then zul too. It hears one
+  mixed sound and only knew "Josh, Nikhil and zul are speaking", as the call shows noisy mics too. The tab now
+  tells it the one person whose own sound is loudest over two seconds (`who-talks.ts`, log line "ElevenLabs
+  told: ..."). Real meetings with a mic each: right person 93 % of the time, 84 % with one noisy mic. Four fake
+  calls each way: Josh got the wrong name 4 of 4 before, 0 of 4 after. Transcriber's names go by the same
+  sound, soft voices included.
