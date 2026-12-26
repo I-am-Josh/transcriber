@@ -29,6 +29,7 @@ ELEVENLABS_SILENT = ("[bot] ElevenLabs heard: ", "[bot] ElevenLabs skipped ", "[
 NEVER_PLAYED = "[bot] what ElevenLabs said "
 SMALL = 3  # words: a line this short ("Yeah, okay.") needs no reply
 ANSWER_WITHIN = 10.0  # seconds: someone who speaks to ElevenLabs and hears nothing for this long was missed
+DROPPED_WITHIN = 17.0  # seconds: the tab drops a reply that has waited 13 s for quiet (eleven-labs-gate.ts)
 GOES_ON = 2.0  # seconds: a pause this short in what someone says doesn't end their turn
 
 _lock = threading.Lock()
@@ -177,7 +178,9 @@ def why_silent(events: list[dict], answer: dict) -> str:
     since = [text for at, text in tab if at >= start]
     connection = [text for _, text in tab if text.startswith(("ElevenLabs is connected", "ElevenLabs disconnected"))]
     mic = [text for _, text in tab if text.startswith(("mic is live", "mic is not live"))]
-    if any(text.startswith("what ElevenLabs said ") for text in since):
+    later = next((e["text"] for e in events if e["kind"] == "tab" and start <= e["at"] <= answer["end"] + DROPPED_WITHIN
+                  and (e["text"].startswith(NEVER_PLAYED) or e["text"].startswith(ELEVENLABS) and e["at"] > until)), "")
+    if later.startswith(NEVER_PLAYED):
         return "its reply was never played"
     if connection and "disconnected" in connection[-1]:
         return "it was disconnected"

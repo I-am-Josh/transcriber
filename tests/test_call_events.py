@@ -131,6 +131,10 @@ def test_why_elevenlabs_did_not_answer():
 
     assert why(call, said_to_it(13, 15, "No, I was asking you.", "Ann", False)) == "why isn't known, and people went on talking"
     assert why(call, tab(20, "what ElevenLabs said waited too long — never played")) == "its reply was never played"
+    # The tab drops a reply once it has waited 13 s, so that comes later.
+    assert why(call, tab(27, "what ElevenLabs said waited too long — never played")) == "its reply was never played"
+    assert why(call, tab(24, "line 0 playing: Hi Ann."),
+               tab(27, "what ElevenLabs said waited too long — never played")).startswith("why isn't known")
     assert why(call, tab(13, "ElevenLabs skipped its turn")) == "it chose to say nothing"
     assert why(call, tab(13, "ElevenLabs heard: Hey Claude, are you there?")) == "it heard them, and nothing came"
     assert why(tab(5, "ElevenLabs heard: Hi."), call) == "it didn't notice that they had finished"
