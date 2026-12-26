@@ -1006,3 +1006,12 @@ def test_what_claude_couldnt_get_is_kept_on_the_clipboard(monkeypatch):
     dictation.send_to_claude("Fix the badge.", board=board)
     assert read_text(board) == "Fix the badge."
     assert "copied to clipboard" in dictation.overlay.notices[-1]
+
+
+def test_it_goes_where_it_is_invited_only_from_the_users_call(monkeypatch):
+    dictation = call_dictation(monkeypatch)
+    assert not dictation.may_go()
+    dictation.set_call_bot("Team")
+    assert not dictation.may_go()
+    dictation.set_call_bot("Users")
+    assert dictation.may_go()

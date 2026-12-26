@@ -1175,6 +1175,7 @@ class Dictation:
         self.voice.on_room = self.room_note
         self.voice.on_chat = self.chat_message
         self.voice.on_direct = self.direct_message
+        self.voice.on_invited = self.may_go
         self.voice.on_direct_level = self.direct_level
         self.voice.on_needs_click = lambda: self.ui(
             self.overlay.notice, "Click once in Claude's tab, so it can talk", 10)
@@ -1609,12 +1610,17 @@ class Dictation:
             bot.hear_chat(name, text, id, earlier)
 
     # The voice server's threads: someone wrote to ClaudeBot privately
-    def direct_message(self, name, messages, call=None, chat=None):
+    def direct_message(self, name, messages, call=None, chat=None, invite=None):
         bot = self.call_bot
         if bot is None:
             return None
         # The team's call isn't for users.
-        return bot.direct.reply(name, messages, call if bot.audience == "Users" else None, chat)
+        return bot.direct.reply(name, messages, call if bot.audience == "Users" else None, chat, invite)
+
+    # The voice server's threads: someone invited it to their group's call
+    def may_go(self):
+        bot = self.call_bot
+        return bot is not None and bot.audience == "Users"  # the team's call isn't left for users
 
     # The voice server's threads: someone has written enough privately to judge their English
     def direct_level(self, chat):

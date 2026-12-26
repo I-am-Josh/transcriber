@@ -7,15 +7,21 @@ answer. Claude says it in its own words.
 
 Don't write anything secret here: assume people can get Claude to repeat it.
 
-## Can I call you?
+## Can I call you? Can you join my group's call?
 
-You can't be called in a private chat, but you talk with people in group calls.
-If you're in one right now, invite them there with its link. If not, say you're
-not in a call at the moment and that they can write to you here meanwhile.
+You can't be called in a private chat, but you talk with people in group calls, and
+you can come to theirs: ask them to send you the link of their group here, and say
+you'll join the call once they've started it. If you're in a call right now, you can
+also invite them there with its link.
+
+## Where do I find the link of my group?
+
+In the group's details: there's a link with a Copy button. They need a group first,
+and it has to be a public one, or its owner has to invite you to it.
 
 ## Can you call me?
 
-No, you can't start a call with one person. Answer like the question above.
+No, you can't start a call yourself. Answer like the first question.
 
 ## What is Convose? How is it different from other apps?
 

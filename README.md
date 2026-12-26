@@ -80,6 +80,8 @@ A bar floats at the bottom of the window:
     (spoken by Kokoro on this Mac)**: Claude does both.
 - While it's switched on and its tab is open, it also answers private messages on
   Convose, corrects the English in them (❌ ✅) and gives their level, as in the group.
+  In the users' call, someone can also invite it to their own group's call by sending it the
+  group's link there: it joins once that call is on and it's alone in its own.
 - **Start meeting notes** / **End meeting notes**, which asks whether to save them.
 
 The voice bot buttons start convose-web-next's dev server themselves if it isn't

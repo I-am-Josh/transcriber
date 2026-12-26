@@ -390,3 +390,11 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-27: mistakes and difficult words are looked for every 10 seconds, not 15 (Josh). People waited 11
   seconds for a correction, half of the time. On one real call 10 found as many as 15 did (42 and 41), with a
   quarter more requests.
+- 2026-12-27: people can invite Claude to their group's call (Josh): they send it the group's link in a private
+  message (`bot-invite.ts` in the tab; what it says is `INVITES` in `direct.py`). It joins once that call is on
+  and it has been alone in its own for 10 s; asked without a link, it asks for the link. A private group's owner
+  has to invite it first. How calls are joined is going to change (Josh), so it uses the app's own join step and
+  keeps the rest in that one file. Tried for real in the private group: in the call about 10 seconds after it began.
+  Leaving another call for it is only covered by tests.
+- 2026-12-27: a private message that landed just before Claude's reply to the one before it was never answered (0.2 s,
+  seen while trying the invites). Fixed in `bot-direct.ts`.

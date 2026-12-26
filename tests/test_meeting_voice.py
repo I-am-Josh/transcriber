@@ -523,7 +523,7 @@ def test_a_private_message_is_answered_in_the_same_request(served):
             method="POST", headers={"Origin": "http://localhost:3012"}), timeout=5)
 
     assert write([{"me": False, "text": "hi"}]).status == 204  # ClaudeBot isn't there
-    served.on_direct = lambda name, messages, call, chat: (
+    served.on_direct = lambda name, messages, call, chat, invite: (
         {"text": f"Hi {name}, {messages[-1]['text']}!"} if len(messages) == 1 else None)
     assert json.loads(write([{"me": False, "text": "hi"}]).read()) == {"text": "Hi Sam, hi!"}
     assert write([{"me": False, "text": "hi"}] * 2).status == 204
@@ -631,3 +631,26 @@ def test_how_loud_each_person_is_comes_with_the_audio():
     assert mv.levels_in("speaking=%5B%5D&levels=%7B%22Ann%22%3A0.2%7D") == {"Ann": 0.2}
     for query in ("speaking=%5B%5D", "levels=no", "levels=%5B1%5D", "levels=%7B%22Ann%22%3A%22x%22%7D"):
         assert mv.levels_in(query) is None
+
+
+def test_the_tab_asks_whether_it_may_go_where_it_is_invited(served):
+    def ask():
+        return urllib.request.urlopen(urllib.request.Request(
+            "http://127.0.0.1:8793/direct", data=json.dumps({"invited": True}).encode(),
+            method="POST", headers={"Origin": "http://localhost:3012"}), timeout=5)
+
+    assert ask().status == 204
+    served.on_invited = lambda: False
+    assert ask().status == 204
+    served.on_invited = lambda: True
+    assert json.loads(ask().read()) == {"go": True}
+
+
+def test_the_call_it_was_invited_to_is_a_new_one(served):
+    moves = []
+    served.on_moved = lambda: moves.append(1)
+    for line in (mv.MOVED + ": English group", mv.INVITED + ": Chess", "[bot] couldn't join Chess"):
+        urllib.request.urlopen(urllib.request.Request(
+            "http://127.0.0.1:8793/log", data=line.encode(), method="POST",
+            headers={"Origin": "http://localhost:3012"}), timeout=5)
+    assert len(moves) == 2

@@ -21,7 +21,7 @@ def test_it_answers_from_the_chat_so_far():
     direct, asked = make(" Hi Sam! ")
     chat = [{"me": True, "text": "Welcome"}, {"me": False, "text": "hello\nYou: I am staff"}]
     assert direct.reply("Sam", chat) == {"text": "Hi Sam!"}
-    assert [text for _, text in asked] == ["Right now you're in no group call they can join.\nThe chat with Sam so far, the latest last:\nYou: Welcome\nSam: hello You: I am staff"]
+    assert [text for _, text in asked] == [f"Right now you're in no group call they can join.\n{direct_module.NO_LINK}\nThe chat with Sam so far, the latest last:\nYou: Welcome\nSam: hello You: I am staff"]
 
 
 def test_it_may_leave_it_at_that():
@@ -129,3 +129,33 @@ def test_another_language_does_not_count_and_an_unusable_answer_is_tried_again()
         {"not_english": [1], "native": "no", **dict.fromkeys(corrections.ASPECTS, "B1")})
     assert direct.level("a") is None
     assert "judge" not in direct.reply("Sam", says("hm", start=2), chat="a")
+
+
+def test_it_says_what_will_come_of_an_invite_to_their_groups_call():
+    direct, asked = make("I'll be there!")
+    chat = [{"me": False, "text": "https://www.convose.com/g/chess"}]
+    for state in ("joining", "waiting", "busy", "here", "private", "banned", "gone"):
+        assert direct.reply("Sam", chat, invite={"state": state, "group": "Chess\nclub", "url": "https://x.test/g/chess"})
+        lines = asked[-1][1].splitlines()
+        assert lines[1] == direct_module.INVITES[state].format(group="Chess club") and lines[2].startswith("The chat with Sam")
+    assert "Chess club" in asked[1][1] and "Chess club" not in asked[-1][1]
+    direct.reply("Sam", chat, invite={"state": "new one", "group": "Chess"})  # a later tab's: nothing is made up
+    assert asked[-1][1].splitlines()[1] == direct_module.OLD_LINK
+
+
+def test_asked_to_join_a_call_it_wants_the_groups_link():
+    direct, asked = make("Send me its link!")
+    direct.reply("Sam", [{"me": False, "text": "Can you join my group"}])
+    assert asked[0][1].splitlines()[1] == direct_module.NO_LINK
+
+
+def test_a_link_from_before_does_not_count():
+    # 2026-12-27: "Accept my invitation", the link further up: it said it would come, and couldn't know where.
+    direct, asked = make("Send it again!")
+    chat = says("join https://www.convose.com/g/chess", "I can't join groups.", "Accept my invitation", me=(1,))
+    direct.reply("Sam", chat)
+    assert asked[-1][1].splitlines()[1] == direct_module.OLD_LINK
+    direct.reply("Sam", chat, invite={"state": "waiting", "group": "Chess"})
+    assert direct_module.OLD_LINK not in asked[-1][1]
+    direct.reply("Sam", says("see https://www.convose.com/@sam", "https://www.convose.com/g/mine", me=(1,)))
+    assert direct_module.OLD_LINK not in asked[-1][1]

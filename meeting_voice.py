@@ -62,6 +62,7 @@ GROUP_WAIT = 300  # seconds the tab gets to come and open it: the dev server may
 # The tab's log line when Chrome keeps it silent (claude-runtime.ts)
 READY = "[bot] ready"  # and when its page has loaded
 MOVED = "[bot] left the call for a new group"  # and its line when it has (also claude-runtime.ts)
+INVITED = "[bot] joined the call it was invited to"  # by someone's private message (also bot-invite.ts)
 NEEDS_CLICK = "[bot] no sound yet: click once in this tab"
 DIRECT_MAX = 100_000  # bytes: a private chat's last 30 messages
 LOG_MAX = 4000  # bytes; a line of the tab's own log, for Transcriber's
@@ -333,6 +334,7 @@ class Voice:
         # Called with (name, messages, link of the call's group or None, chat id or None) for a private chat;
         # returns what the tab is to send, as DirectMessages.reply does, or None.
         self.on_direct = None
+        self.on_invited = None  # returns whether it may go to a call it's invited to
         self.on_direct_level = None  # called with a private chat's id; returns DirectMessages.level()
         # Called when the tab can't make a sound before someone clicks in it.
         self.on_needs_click = None
@@ -504,11 +506,14 @@ class Voice:
                     elif path == "/direct":
                         said = json.loads(body.decode("utf-8", "replace"))
                         reply = None
-                        if said.get("judge"):
+                        if said.get("invited"):
+                            reply = {"go": True} if voice.on_invited is not None and voice.on_invited() else None
+                        elif said.get("judge"):
                             if voice.on_direct_level is not None:
                                 reply = voice.on_direct_level(str(said["chat"]))
                         elif voice.on_direct is not None and said["messages"]:
-                            reply = voice.on_direct(str(said["name"]), said["messages"], said.get("call"), said.get("chat"))
+                            reply = voice.on_direct(str(said["name"]), said["messages"], said.get("call"), said.get("chat"),
+                                                    said.get("invite"))
                         answer = json.dumps(reply).encode() if reply else None
                     elif path == "/log":
                         # What the tab did with ClaudeBot's lines (spoken, held, posted, given
@@ -520,7 +525,7 @@ class Voice:
                             voice.on_needs_click()
                         if text.startswith(READY):
                             voice.group_waits = False
-                        if text.startswith(MOVED) and voice.on_moved is not None:
+                        if text.startswith((MOVED, INVITED)) and voice.on_moved is not None:
                             voice.on_moved()
                         playing = PLAYING.match(text)
                         if playing and voice.on_played is not None:
