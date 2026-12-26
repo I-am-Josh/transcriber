@@ -342,9 +342,16 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   `fix-log.md` that only they use, stay until ElevenLabs answers reliably.
 - 2026-12-26, 19:21 call: spoken to 19 times, ElevenLabs answered 6. Either its answer waited for 3 s of quiet
   and was dropped, as a noisy mic is shown speaking all the time, or it heard "Hey, Claude." and sent nothing
-  (why isn't known). Now, when it's spoken to (its name; any question with one other person; "are you there?"
+  (it chose to skip its turn, see the next entry). Now, when it's spoken to (its name; any question with one other person; "are you there?"
   soon after its name: `eleven-labs-called.ts` in the tab), its answer goes out at once, and it is asked again
   after 1.5 s without one, twice at most. Fake calls with computer voices: 15 of 15 answered in quiet (8 of 10
   before), but 4 of 10 with a TV behind (0 of 5 before), as it then can't tell when someone has finished. That
   TV was harsher than a real call: it skipped the noise suppression Convose runs on every mic by default. So
   no second filter in the tab (Josh: it could cut quiet voices); in this call ElevenLabs had the words right.
+- 2026-12-26, 22:28 call: it ignored "what do you think are my biggest weak points here?", said without its name
+  right after it had answered the same person. ElevenLabs heard it and chose to skip its turn: whenever nothing
+  comes, `[skip_turn_wait_elapsed]` follows once the room is quiet. Now the first thing said after it answered
+  someone counts as said to it, if that's a question with "you" and nobody else's name. Asking again works:
+  once in this call, and 14 of 14 times in replays of it as text. Tried and left out: asking "was that for you?"
+  after any question (it butted in on people), and leaving noisy mics out of the "is speaking" notes (no change).
+  What makes it skip is in its ElevenLabs dashboard (prompt, skip-turn tool), not seen yet.
