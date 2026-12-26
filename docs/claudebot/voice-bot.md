@@ -408,3 +408,5 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   Replayed with the call's last minutes it did that in 18 of 36 tries, as it had welcomed others just before;
   plainer notes still gave 1 to 9 of 14. A replay with only the last 2 minutes showed nothing: use long ones. Now
   who joins a conversation is mentioned after 8 s, or once they talk; in a silent call at once, as before.
+- 2026-12-27: whoever calls Claude in a private chat gets a message with the link of the call it's in (Josh), as it
+  rings: the app writes "Missed call" only after a minute. With no public call on, it asks for their group's link.

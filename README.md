@@ -82,6 +82,7 @@ A bar floats at the bottom of the window:
   Convose, corrects the English in them (❌ ✅) and gives their level, as in the group.
   In the users' call, someone can also invite it to their own group's call by sending it the
   group's link there: it joins once that call is on and it's alone in its own.
+  Whoever calls it there gets a message instead, with the link of the call it's in if that's public.
 - **Start meeting notes** / **End meeting notes**, which asks whether to save them.
 
 The voice bot buttons start convose-web-next's dev server themselves if it isn't

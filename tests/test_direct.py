@@ -160,3 +160,10 @@ def test_a_link_from_before_does_not_count():
     assert direct_module.OLD_LINK not in asked[-1][1]
     direct.reply("Sam", says("see https://www.convose.com/@sam", "https://www.convose.com/g/mine", me=(1,)))
     assert direct_module.OLD_LINK not in asked[-1][1]
+
+
+def test_someone_who_calls_it_is_invited_to_its_call():
+    direct, asked = make("Join me in this one!")
+    link = "https://www.convose.com/g/english"
+    assert direct.reply("Sam", says("(called you)"), call=link)["text"]
+    assert link in asked[-1][1] and '"(called you)" is them calling you' in direct_module.PROMPT
