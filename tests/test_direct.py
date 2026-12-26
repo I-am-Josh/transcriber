@@ -102,27 +102,28 @@ def test_greetings_images_and_those_who_want_no_corrections_are_not_checked():
     assert "mistakes" in [kind for kind, _ in asked]
 
 
-def test_a_level_comes_after_40_words_and_again_after_120_also_after_a_restart():
+def test_a_level_comes_after_enough_words_and_again_after_more_also_after_a_restart():
     direct, _ = english("B1")
     ten = "one two three four five six seven eight nine ten"
-    due = [bool((direct.reply("Sam", says(ten, start=n), chat="a") or {}).get("judge")) for n in range(4)]
-    assert due == [False] * 3 + [True]
+    first_at, again_at = corrections.LEVEL_WORDS // 10, corrections.LEVEL_AGAIN // 10
+    due = [bool((direct.reply("Sam", says(ten, start=n), chat="a") or {}).get("judge")) for n in range(first_at)]
+    assert due == [False] * (first_at - 1) + [True]
     first = direct.level("a")
     assert first["text"].startswith("From our chat, your English level is around B1.\nVocabulary B1") and first["points"] == 2
     direct, asked = english("B1")  # restarted
-    due = [bool(direct.reply("Sam", says(ten, start=n), chat="a").get("judge")) for n in range(4, 12)]
-    assert due == [False] * 7 + [True]
+    due = [bool(direct.reply("Sam", says(ten, start=n), chat="a").get("judge")) for n in range(first_at, again_at)]
+    assert due == [False] * (again_at - first_at - 1) + [True]
     assert "last told them: B1" in dict(asked)["reply"]
     second = direct.level("a")
     assert "still around B1" in second["text"] and "points" not in second
-    assert dict(asked)["level"].count("one two") == 12  # judged from everything
-    assert not any(direct.reply("Sam", says(ten, start=n), chat="a").get("judge") for n in range(12, 30))
+    assert dict(asked)["level"].count("one two") == again_at  # judged from everything
+    assert not any(direct.reply("Sam", says(ten, start=n), chat="a").get("judge") for n in range(again_at, again_at + 20))
     assert direct.level("a") is None
 
 
 def test_another_language_does_not_count_and_an_unusable_answer_is_tried_again():
     direct, _ = english("Hard to say")
-    direct.reply("Sam", says("word " * 70), chat="a")
+    direct.reply("Sam", says("word " * corrections.LEVEL_WORDS), chat="a")
     assert direct.level("a") is None
     assert direct.reply("Sam", says("hm", start=1), chat="a")["judge"]
     direct.english.ask = lambda *a, **k: json.dumps(

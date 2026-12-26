@@ -19,13 +19,14 @@ EVERY = 10  # seconds between checks
 MIN_WORDS = 3  # shorter lines aren't worth a check
 MAX_EACH = 2  # corrections per person per check: more would be a flood
 TIMEOUT = 60
-# Words heard from someone before their level is judged: a rough level soon is
-# wanted (Josh). Against all their words, 14 people of the 2026-12-23 to 25 calls:
-# 60 gave 12 the same level, 40 gave 10 (three one off, one two off), and 25 gave
-# 9 (up to three off). LEVEL_AGAIN puts it right.
-LEVEL_WORDS = 40
+# Words heard from someone before their level is judged, and in all when it's judged
+# once more, from all of them. 32 people of the calls to 2026-12-27, against all they
+# ever said: 40 words gave 18 the same level and 6 were two or more off, mostly called
+# C2 (Josh: the first is often wrong). 80 gave 21 and 2, 120 gave 22 and 1, 160 gave
+# 23 and 1. People got to 80 words 2 minutes after their first, to 160 after 4.
+LEVEL_WORDS = 80
+LEVEL_AGAIN = 160
 POINTS = 3  # things to improve shown with a level
-LEVEL_AGAIN = 120  # words in all when it's judged once more, from all of them
 # Lines that may say whether someone wants to be corrected: Claude judges those.
 # Matching words instead hit once in all calls to 2026-12-27, and wrongly: "how we know
 # about our mistake if someone don't correct our mistake".

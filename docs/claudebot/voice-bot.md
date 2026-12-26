@@ -401,3 +401,6 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-27, 05:45 call, the first with `who-talks.ts`: the voice named someone in 20 replies, one wrong. zulqarna
   asked, and before it answered 5 s later a "Hmm" and noise from others were announced as "is speaking right now",
   so it said Tooshar. Still open.
+- 2026-12-27: people's first level was often wrong (Josh). 18 of 46 changed at the second look, and all six
+  callers first called C2 dropped to B2 or B1. The first level now comes at 80 words, not 40, and the second at
+  160, not 120, in private chats too (`LEVEL_WORDS` has the numbers).
