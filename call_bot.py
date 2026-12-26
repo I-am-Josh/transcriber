@@ -20,6 +20,7 @@ import call_events
 import call_log
 
 from corrections import Corrector
+from definitions import Definitions
 from direct import DirectMessages
 from meeting import CALL, CALL_BOT, Line
 from meeting_claude import CHAT, NAME, SPOKEN_TO, CallClaude, ChatClaude, only_filler
@@ -163,6 +164,7 @@ class CallBot:
         self.with_elevenlabs = voice.elevenlabs
         self.claude = self.new_claude()
         self.corrector = Corrector(self.post, rate=self.voice.rate_english)
+        self.definitions = Definitions(self.post)
         self.together = TalkingTogether()
         self.direct = DirectMessages()
         self.moderator = Moderator(self.post, self.voice.remove)
@@ -196,6 +198,7 @@ class CallBot:
         call_events.add("voice", text=powered_by(self.voice.voice_name))
         self.claude.start()
         self.corrector.start()
+        self.definitions.start()
         self.moderator.start()
         threading.Thread(target=self.watch_gap, daemon=True).start()
         for model in (self.line_speech, self.turn_end):
@@ -207,6 +210,7 @@ class CallBot:
         self.stopped.set()
         self.claude.stop()
         self.corrector.stop()
+        self.definitions.stop()
         self.moderator.stop()
         self.voice.forget()  # what it hasn't said yet is no longer wanted
         call_events.stop()
@@ -455,6 +459,7 @@ class CallBot:
             self.moderator.hear_voice(self.who_spoke(utterance.start, utterance.end, share=1.0), text)
             self.corrector.hear_wish(name, text)
             self.corrector.hear(surely, text, utterance.end - utterance.start)
+            self.definitions.hear(name, text)
             if not only_filler(text):
                 words = [w for w in WORD.findall(text.lower()) if not only_filler(w)]
                 self.withdraw(utterance.start, utterance.end, len(words),
@@ -551,6 +556,7 @@ class CallBot:
                 self.waiting = None
         self.together.claude_in_it()
         self.claude.played(seconds, text)
+        self.definitions.hear("Claude", text)
         call_log.write("call", CALL_BOT, text, now)
         self.on_said(Line(CALL_BOT, now, now, text))
 

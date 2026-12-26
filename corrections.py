@@ -15,7 +15,7 @@ from meeting_claude import _answer, find_claude, stream
 
 MODEL = "sonnet"  # nobody waits for these: better judgement over speed
 LEVEL_MODEL = "opus"  # only twice a person, and it judged more steadily
-EVERY = 15  # seconds between checks
+EVERY = 10  # seconds between checks
 MIN_WORDS = 3  # shorter lines aren't worth a check
 MAX_EACH = 2  # corrections per person per check: more would be a flood
 TIMEOUT = 60

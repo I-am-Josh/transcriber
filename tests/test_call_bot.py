@@ -495,6 +495,25 @@ def test_what_is_said_and_typed_about_corrections_reaches_the_corrector():
     assert wishes == [("Josh", "Stop correcting me.", False), ("Ann", "me too", True)]
 
 
+def test_difficult_words_are_explained_whoever_says_them_the_voice_bot_too():
+    bot, _, _ = make()
+    heard = []
+    bot.definitions.hear = lambda name, text: heard.append((name, text))
+    bot.feed(piece(-20), 10.25, 0.9, frozenset({"Josh"}), {"Josh": 0.1})
+    bot.write_down(Utterance(CALL, 10.0, 10.25, None), "It blew my mind.")
+    bot.played("That sounds immersive.")
+    assert heard == [("Josh", "It blew my mind."), ("Claude", "That sounds immersive.")]
+
+
+def test_they_are_explained_from_the_start_of_the_call_till_its_end():
+    bot, _ = make_elevenlabs()
+    did = []
+    bot.definitions.start, bot.definitions.stop = lambda: did.append("start"), lambda: did.append("stop")
+    bot.start()
+    bot.stop()
+    assert did == ["start", "stop"]
+
+
 def test_a_line_of_only_quiet_singing_is_left_out():
     bot, _, _ = make()
     line = Utterance(CALL, 10.0, 12.0, None)

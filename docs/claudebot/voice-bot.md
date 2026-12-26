@@ -384,3 +384,9 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   told: ..."). Real meetings with a mic each: right person 93 % of the time, 84 % with one noisy mic. Four fake
   calls each way: Josh got the wrong name 4 of 4 before, 0 of 4 after. Transcriber's names go by the same
   sound, soft voices included.
+- 2026-12-27: difficult words and phrases (C1, C2) said in the call, by anyone or by the voice, are explained in
+  the group's chat ("📖 immersive: ..."), a user's idea (`definitions.py`). Its own Claude, so no reply waits
+  for it. Two 40-minute calls gave 8 each; two of about 10 minutes gave 1 and none. Once a word per call.
+- 2026-12-27: mistakes and difficult words are looked for every 10 seconds, not 15 (Josh). People waited 11
+  seconds for a correction, half of the time. On one real call 10 found as many as 15 did (42 and 41), with a
+  quarter more requests.
