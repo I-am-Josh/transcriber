@@ -299,7 +299,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   Moderation warnings are only written now, never spoken; one counts after 20 s for someone talking.
   To people in the call its name is Claude, whichever voice is chosen, and "Claude" said to it now
   calls it in Team calls too ("Covo", its name for a few hours, still works). The tab tells
-  ElevenLabs its name as each conversation opens, since its dashboard prompt says Covo. In
+  ElevenLabs its name as each conversation opens (its dashboard prompt said Covo till 2026-12-26). In
   Transcriber the choices go by what runs them: ElevenLabs, Puck, Heart.
 - 2026-12-25, evening: the bot's account is an admin now, and a level given in the call is
   also set on the person's profile (Josh): the rating of their English interest, A1 and A2 1
@@ -354,4 +354,12 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   someone counts as said to it, if that's a question with "you" and nobody else's name. Asking again works:
   once in this call, and 14 of 14 times in replays of it as text. Tried and left out: asking "was that for you?"
   after any question (it butted in on people), and leaving noisy mics out of the "is speaking" notes (no change).
-  What makes it skip is in its ElevenLabs dashboard (prompt, skip-turn tool), not seen yet.
+- 2026-12-26, later: ElevenLabs' own records show it used its `skip_turn` tool at every silence looked at (19:40,
+  22:28), out of habit after many skips in a row. Its prompt still called it Covo, and the tool had no
+  description. Both now say when it may skip, and that it answers when any part of what it heard calls it
+  (Claude). Replays of real moments, before and after: tonight's lines for it 75 of 90, then 43 of 45; messy ones from
+  the night before 7 of 25, then 19 of 25 (two of those were used as examples in the prompt). With lines not for it
+  it's as quiet as before, but it says more when people only talk about it. Changing only the name did nothing.
+  Its skips are in the voice log now (`agent_tool_response` is on). To test a prompt: ElevenLabs' `run-tests` with
+  `agent_config_override`, from real transcripts (at most 200 entries), before touching the live agent.
+  Still to simplify: the tab's note that it's no longer called Covo (`ABOUT_YOU`), and its comment on why.
