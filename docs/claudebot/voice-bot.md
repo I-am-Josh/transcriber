@@ -404,3 +404,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-27: people's first level was often wrong (Josh). 18 of 46 changed at the second look, and all six
   callers first called C2 dropped to B2 or B1. The first level now comes at 80 words, not 40, and the second at
   160, not 120, in private chats too (`LEVEL_WORDS` has the numbers).
+- 2026-12-27, 06:35 call: Mohammed left after 5 s, and ElevenLabs welcomed him three times after being told so.
+  Replayed with the call's last minutes it did that in 18 of 36 tries, as it had welcomed others just before;
+  plainer notes still gave 1 to 9 of 14. A replay with only the last 2 minutes showed nothing: use long ones. Now
+  who joins a conversation is mentioned after 8 s, or once they talk; in a silent call at once, as before.
