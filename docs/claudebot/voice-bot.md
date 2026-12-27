@@ -289,7 +289,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   adjust by the problems we see).
 - 2026-12-24, later still: it reads voice messages by their transcript, private
   and in the group's chat, marked "(voice message)". One without a transcript
-  gets no reply. In moderation it counts as speech: a warning always comes first.
+  gets no reply (in private and other groups' chats it does since 2026-12-28). In moderation it counts as speech: a warning always comes first.
 - 2026-12-25: one bot in two parts. ElevenLabs talks by default, since its turn-taking,
   pronunciation and voice are far better than what we built; Claude hears the same call and does
   all that's written or done (`ChatClaude` in `meeting_claude.py`: it never speaks and starts no
@@ -436,3 +436,11 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   switch doesn't stop this one. The tab asks `/direct` with `called`, Transcriber hands it a group as for **Users**,
   and Claude answers once it's in the call. The app counts a private call that rings as being in a call: `groupCallOf`
   in `bot-group.ts` leaves those out. Tried with a real ringing call: the link came 6 s after it began to ring.
+- 2026-12-28: it sent someone its thoughts ("The last message is just "Okay" … PASS"; 2 of 278 replies). A reply now
+  goes between `<message>` and `</message>` and only that is sent; without the marks it's asked once more, then nothing.
+- 2026-12-28: voice messages without a transcript were never answered (Josh). The tab sends their address,
+  `voice_notes.py` fetches the sound and the worker writes it down like a line of the call, after the call's own lines.
+  A minute takes under 2 s. When it hears no words it says so, and how to turn on audio to text (`faq.md`).
+- 2026-12-28: a link that "opens no group" was a breakout group made two minutes before, not a full page: the tab asks
+  the server about a link and opens no chat for it. It now says what may be the matter. The tab does keep three
+  places free on its page (Josh), by minimizing the chats quiet for longest: `keep-room.ts`.

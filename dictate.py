@@ -36,6 +36,7 @@ from meeting import BOT, OWNER, Line, format_line, SilenceWatch, Transcript, def
 import call_events
 import call_log
 import convose_app
+import voice_notes
 from dev_server import STARTING as DEV_STARTING, DevServer, TAB_RECONNECTS, open_tab
 from call_bot import LINE_SPEECH, CallBot
 from meeting_claude import ROOM_KEEP, MeetingClaude, fix_name
@@ -86,6 +87,7 @@ SILENT_OTHER_SIDE = (
 LOADING_MODEL = "Loading the model…"
 # restart.sh makes this just before it quits Transcriber (see should_quit).
 RESTART_FLAG = pathlib.Path.home() / ".transcriber-restarting"
+VOICE_NOTE_WAIT = 30  # seconds for the worker to write down a voice message someone sent ClaudeBot
 ROOM_HEARD = 50  # room notes kept for a call ClaudeBot added later
 FINISHING = "Finishing…"
 FLUSH = "flush"  # in Meeting.raw: end both sides' lines now, the window is closing
@@ -1189,6 +1191,7 @@ class Dictation:
         # What the bot tab said about the call (who's in it, their interests),
         # kept for a call ClaudeBot added later: the tab tells each thing once.
         self.room_heard = collections.deque(maxlen=ROOM_HEARD)
+        self.voice_lines = queue.Queue()  # (sound, queue for its words) of voice messages, for the worker
         self.notes_window = None  # made the first time it's needed, then reused
         # The worker can't write anything down: waiting for Accessibility, or stopped by an error.
         self.stuck = False
@@ -1308,7 +1311,8 @@ class Dictation:
                 # ClaudeBot is in the call). While lines are waiting, don't wait
                 # for events: write one down, then look again, so holding fn
                 # waits for one line at most.
-                busy = (meeting is not None and meeting.has_work()) or (bot is not None and bot.has_work())
+                busy = (meeting is not None and meeting.has_work()) or (
+                    bot is not None and (bot.has_work() or self.voice_waiting()))
                 timeout = 0 if busy else None
             else:
                 timeout = KEEP_MODEL_LOADED if model is not None else None
@@ -1495,20 +1499,21 @@ class Dictation:
         used to wait till he was done, up to 42 s (2026-12-23), and ClaudeBot
         was deaf meanwhile."""
         bot = self.call_bot
-        if bot is None or not bot.has_work():
+        if bot is None or not (bot.has_work() or self.voice_waiting()):
             return model, loaded
         return self.call_step(model, loaded)
 
     # Worker thread
     def call_step(self, model, loaded, starting=False):
         """Write down one line the call ClaudeBot heard, first: someone may be
-        waiting for its answer. `starting`: load the model now."""
+        waiting for its answer. Else a voice message someone sent it.
+        `starting`: load the model now."""
         bot = self.call_bot
         if bot is None:
             return model, loaded
         warm = bot.take_warm()
         utterance = bot.next_utterance()
-        if (utterance is not None or starting) and (model is None or loaded != chosen_model()):
+        if (utterance is not None or starting or self.voice_waiting()) and (model is None or loaded != chosen_model()):
             model = None
             gc.collect()
             loaded = chosen_model()
@@ -1517,6 +1522,11 @@ class Dictation:
             text = fix_name(fix_words(transcribe(model, utterance.audio), load_words()))
             mx.clear_cache()
             bot.write_down(utterance, text)
+        elif self.voice_waiting():
+            audio, words = self.voice_lines.get()
+            text = fix_words(transcribe(model, audio), load_words())
+            mx.clear_cache()
+            words.put("" if is_guess(text, audio, self.line_speech) else text)
         elif warm and model is not None:
             transcribe(model, np.zeros(SAMPLE_RATE, dtype=np.float32))
             mx.clear_cache()
@@ -1621,6 +1631,23 @@ class Dictation:
         # The team's call isn't for users.
         return bot.direct.reply(name, messages, call if bot.audience == "Users" else None, chat, invite, group)
 
+    def voice_waiting(self):
+        return not self.voice_lines.empty()
+
+    # The voice server's threads: someone sent ClaudeBot a voice message without its words.
+    # "" when there are none in it, None when it couldn't be listened to.
+    def voice_note(self, url):
+        audio = voice_notes.fetch(url)
+        if audio is None:
+            return None
+        words = queue.Queue()
+        self.voice_lines.put((audio, words))
+        self.events.put("meeting")
+        try:
+            return words.get(timeout=VOICE_NOTE_WAIT)
+        except queue.Empty:
+            return None
+
     # The voice server's threads: someone invited it to their group's call
     def may_go(self):
         bot = self.call_bot
@@ -1678,7 +1705,7 @@ class Dictation:
 
     def start_call_bot(self, audience):
         bot = CallBot(audience, self.voice, wake=lambda: self.events.put("meeting"),
-                      on_said=self.call_bot_said, on_heard=self.call_bot_heard)
+                      on_said=self.call_bot_said, on_heard=self.call_bot_heard, listen=self.voice_note)
         for at, text in list(self.room_heard):  # who's in the call, and their interests
             bot.hear_room(text, at)
         self.call_bot = bot

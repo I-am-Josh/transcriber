@@ -634,7 +634,7 @@ class FakeMainWindow:
 class FakeCallBot:
     made = []
 
-    def __init__(self, audience, voice, wake, on_said=None, on_heard=None):
+    def __init__(self, audience, voice, wake, on_said=None, on_heard=None, listen=None):
         self.audience, self.voice, self.wake, self.on_said = audience, voice, wake, on_said
         self.on_heard = on_heard
         self.started = self.stopped = False
@@ -646,6 +646,12 @@ class FakeCallBot:
 
     def stop(self):
         self.stopped = True
+
+    def take_warm(self):
+        return False
+
+    def next_utterance(self):
+        return None
 
     def voice_changed(self):
         self.voice_changes = getattr(self, "voice_changes", 0) + 1
@@ -976,13 +982,16 @@ def test_cmd_r_restarts_it(monkeypatch):
 def test_the_call_is_written_down_while_josh_dictates():
     # 2026-12-23: ClaudeBot heard nothing of the call while fn was held, up to 42 s.
     steps = []
-    app = SimpleNamespace(call_bot=None, call_step=lambda model, loaded: steps.append(model) or (model, loaded))
+    app = SimpleNamespace(call_bot=None, voice_waiting=lambda: False, call_step=lambda model, loaded: steps.append(model) or (model, loaded))
     assert dictate.Dictation.keep_up(app, "model", "key") == ("model", "key") and not steps
     app.call_bot = SimpleNamespace(has_work=lambda: False)
     dictate.Dictation.keep_up(app, "model", "key")
     assert not steps
     app.call_bot = SimpleNamespace(has_work=lambda: True)
     assert dictate.Dictation.keep_up(app, "model", "key") == ("model", "key") and steps == ["model"]
+    app.call_bot, app.voice_waiting = SimpleNamespace(has_work=lambda: False), lambda: True  # nor does a voice message
+    dictate.Dictation.keep_up(app, "model", "key")
+    assert steps == ["model"] * 2
 
 
 def test_what_is_said_with_control_goes_to_claude_in_convose_terminal(monkeypatch):
@@ -1006,6 +1015,25 @@ def test_what_claude_couldnt_get_is_kept_on_the_clipboard(monkeypatch):
     dictation.send_to_claude("Fix the badge.", board=board)
     assert read_text(board) == "Fix the badge."
     assert "copied to clipboard" in dictation.overlay.notices[-1]
+
+
+def test_the_worker_writes_down_a_voice_message_after_what_is_said_in_the_call(monkeypatch):
+    dictation = call_dictation(monkeypatch)
+    dictation.set_call_bot("Users")
+    dictation.line_speech = lambda audio: 9
+    order = []
+    monkeypatch.setattr(dictate, "transcribe", lambda model, audio: order.append(len(audio)) or "can you hear me clawed")
+    monkeypatch.setattr(dictate, "load_words", lambda: [])
+    monkeypatch.setattr(dictate.voice_notes, "fetch", lambda url: None if url == "gone" else np.zeros(7, np.float32))
+    assert dictation.voice_note("gone") is None
+    got = []
+    asking = threading.Thread(target=lambda: got.append(dictation.voice_note("u1")))
+    asking.start()
+    while not dictation.voice_waiting():
+        time.sleep(0.01)
+    dictation.call_step("model", dictate.chosen_model())
+    asking.join(5)
+    assert got == ["can you hear me clawed"] and order == [7] and not dictation.voice_waiting()
 
 
 def test_it_goes_where_it_is_invited_only_from_the_users_call(monkeypatch):

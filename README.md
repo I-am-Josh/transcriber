@@ -82,7 +82,8 @@ A bar floats at the bottom of the window:
   Convose, corrects the English in them (❌ ✅) and gives their level, as in the group.
   In the chats of the groups it's in, also those whose call it isn't in, it answers whoever
   speaks to it (by name, in a reply to it, or right after it wrote). It sees the pictures people
-  send in all of these; videos it doesn't.
+  send in all of these; videos it doesn't. It listens to voice messages that come without their
+  words (written down on this Mac), except in the chat of the call it's in: there it only reads those with a transcript.
   In the users' call, someone can also invite it to their own group's call by sending it the
   group's link there: it joins once that call is on and it's alone in its own.
   Whoever calls it there is invited to the call it's in, if that's public, with its link. In no call, it

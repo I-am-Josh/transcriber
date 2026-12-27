@@ -132,10 +132,11 @@ class TalkingTogether:
 
 class CallBot:
     def __init__(self, audience, voice, wake, claude=CallClaude, chat_claude=ChatClaude, on_said=None, on_heard=None,
-                 clock=time.time, line_speech=None, turn_end=None):
+                 listen=None, clock=time.time, line_speech=None, turn_end=None):
         """`wake()` tells the worker a line is waiting; `on_said(line)` gets
         each line it says and `on_heard(line)` each it hears, a Them line
-        named by who was speaking (for the meeting notes, when they're running)."""
+        named by who was speaking (for the meeting notes, when they're running).
+        `listen(url)`: the words in a voice message someone sent."""
         self.audience = audience  # "Team" or "Users"
         self.voice = voice
         self.wake = wake
@@ -166,7 +167,7 @@ class CallBot:
         self.corrector = Corrector(self.post, rate=self.voice.rate_english)
         self.definitions = Definitions(self.post)
         self.together = TalkingTogether()
-        self.direct = DirectMessages()
+        self.direct = DirectMessages(hear=listen)
         self.moderator = Moderator(self.post, self.voice.remove)
 
     def new_claude(self):

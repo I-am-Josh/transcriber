@@ -7,14 +7,21 @@ import private_english
 from direct import DirectMessages
 
 
-def make(result):
+def message(text):
+    """As Claude is asked to answer: only what's in here is sent."""
+    return f"<message>{text}</message>"
+
+
+def make(*replies, raw=False, **options):
+    """DirectMessages whose Claude writes these, one after the other, the last one again and again."""
     asked = []
 
     def run(args, input, **kwargs):
+        reply = replies[min(len(asked), len(replies) - 1)]
         asked.append((args[args.index("--system-prompt") + 1], input))
-        return subprocess.CompletedProcess(args, 0, json.dumps({"result": result}), "")
+        return subprocess.CompletedProcess(args, 0, json.dumps({"result": reply if raw else message(reply)}), "")
 
-    return DirectMessages(run=run, claude="claude"), asked
+    return DirectMessages(run=run, claude="claude", **options), asked
 
 
 def test_it_answers_from_the_chat_so_far():
@@ -25,8 +32,55 @@ def test_it_answers_from_the_chat_so_far():
 
 
 def test_it_may_leave_it_at_that():
-    direct, _ = make("PASS")
+    direct, asked = make("")
     assert direct.reply("Sam", [{"me": False, "text": "ok"}]) is None
+    assert len(asked) == 1
+
+
+def test_what_it_thinks_is_never_sent():
+    # 2026-12-28 03:27: "The last message is just "Okay" … so nothing needs saying. PASS" went to someone.
+    thought = 'The last message is just "Okay", so nothing needs saying.\n\n'
+    ok = [{"me": False, "text": "Okay"}]
+    assert make(thought + message(""), raw=True)[0].reply("Sam", ok) is None
+    assert make(thought + message("Talk soon!") + "\nThat's short.", raw=True)[0].reply("Sam", ok) == {"text": "Talk soon!"}
+    direct, asked = make(thought + "PASS", message("Talk soon!"), raw=True)  # not as asked: once more
+    assert direct.reply("Sam", ok) == {"text": "Talk soon!"} and len(asked) == 2
+    direct, asked = make(thought + "PASS", raw=True)
+    assert direct.reply("Sam", ok) is None and len(asked) == 2
+    assert direct.reply("Chess", [{**ok[0], "name": "Mia"}], group=True) is None
+
+
+VOICE = "https://cdn.convose.com/voice"
+
+
+def spoken(id, url=VOICE):
+    return {"me": False, "text": "(audio)", "audio": url, "id": id}
+
+
+def test_it_listens_to_a_voice_message_that_came_without_its_words():
+    heard = []
+    direct, asked = make("Loud and clear!", hear=lambda url: heard.append(url) or "Can you hear me?")
+    assert direct.reply("Sam", [spoken("1")]) == {"text": "Loud and clear!"}
+    assert asked[-1][1].endswith("Sam: (voice message) Can you hear me?")
+    direct.reply("Sam", [spoken("1"), *says("hello?", start=2)])
+    assert heard == [VOICE]  # once each
+    direct.reply("Chess", [{**spoken("1"), "name": "Mia"}], group=True)
+    assert asked[-1][1].endswith("Mia: (voice message) Can you hear me?")
+
+
+def test_it_listens_only_to_the_latest_and_says_so_when_it_hears_no_words():
+    heard = []
+    direct, asked = make("Can you type it?", hear=lambda url: heard.append(url))
+    direct.reply("Sam", [spoken(str(n), f"{VOICE}{n}") for n in range(direct_module.VOICES + 2)])
+    assert heard == [f"{VOICE}{n}" for n in range(2, direct_module.VOICES + 2)]
+    assert asked[-1][1].endswith("Sam: (audio)\nSam: (audio)")
+    assert "audio to text" in direct_module.prompt() and "audio to text" in direct_module.prompt(direct_module.GROUP_PROMPT)
+
+
+def test_the_english_in_a_voice_message_it_listened_to_counts():
+    direct, asked = english(mistakes=[("I goed home", "I went home")])
+    direct.hear = lambda url: "yesterday I goed home"
+    assert direct.reply("Sam", [spoken("1")], chat="a")["corrections"] == ["❌ I goed home\n✅ I went home"]
 
 
 def test_it_is_told_the_call_to_invite_them_to_and_the_faq(tmp_path, monkeypatch):
@@ -63,7 +117,7 @@ def english(level="B1", reply="Nice!", mistakes=()):
         kind = ("level" if prompt == private_english.LEVEL_PROMPT else
                 "mistakes" if prompt == private_english.PROMPT else "reply")
         asked.append((kind, input))
-        answer = {"reply": reply, "mistakes": json.dumps([
+        answer = {"reply": message(reply), "mistakes": json.dumps([
             {"name": corrections.SOMEONE, "native": False, "mistake": a, "correction": b} for a, b in mistakes]),
             "level": json.dumps({"native": "no", **dict.fromkeys(corrections.ASPECTS, level)})}[kind]
         return subprocess.CompletedProcess(args, 0, json.dumps({"result": answer}), "")
@@ -84,7 +138,7 @@ def test_mistakes_in_a_private_chat_are_corrected_as_in_the_group():
 
 
 def test_corrections_go_out_without_a_reply_and_a_failed_check_costs_no_reply():
-    direct, _ = english(reply="PASS", mistakes=[("I goed home", "I went home")])
+    direct, _ = english(reply="", mistakes=[("I goed home", "I went home")])
     assert direct.reply("Sam", says("yesterday I goed home"), chat="a") == {"corrections": ["❌ I goed home\n✅ I went home"]}
     direct, _ = english()
     direct.english.corrections = lambda lines: 1 / 0
@@ -172,7 +226,7 @@ def test_someone_who_calls_it_is_invited_to_its_call():
 PICTURE = {"type": "image", "source": {"type": "base64", "media_type": "image/webp", "data": "cGlj"}}
 
 
-def shown(monkeypatch, result="A table!", gone=()):
+def shown(monkeypatch, result=message("A table!"), gone=()):
     """DirectMessages that gets its pictures without the internet, and what Claude was given."""
     given = []
 
@@ -229,7 +283,7 @@ def test_it_answers_in_a_group_it_is_not_in_the_call_of():
 
 
 def test_it_can_leave_a_group_to_itself():
-    direct, asked = make("PASS")
+    direct, asked = make("")
     assert direct.reply("Book club", [{"me": False, "name": "Sam", "text": "I asked Claude once"}], None, "g", group=True) is None
     assert asked[0][1].startswith("Right now you're in no call")
 

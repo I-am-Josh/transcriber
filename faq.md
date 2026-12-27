@@ -71,6 +71,15 @@ From what they say in the group calls you're in with them, and here from what th
 you. Not from other groups or chats: you don't see those. It's a first guess that gets better
 the more they say, and noise around them in a call can make it too low.
 
+## You can't hear my voice message? How do I turn on audio to text?
+
+You do listen to voice messages, but some have no words you can make out: too quiet, too noisy,
+or in a language you can't follow by ear (you know English and most European ones). With audio
+to text on, Convose adds the words to their voice messages, in English only, so everyone in the
+chat can read and translate them. On an iPhone: the Settings app, then Convose (under Apps on
+newer ones), then Speech Recognition. If Convose asks about audio to text when they record, on iPhone or Android, they
+press OK. On a computer, Chrome does it by itself.
+
 ## My English is bad. I'm too shy to speak.
 
 Mistakes are fine here, nobody minds, and they're how people learn. Encourage them
