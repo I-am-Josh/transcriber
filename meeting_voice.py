@@ -328,11 +328,11 @@ class Voice:
         # Called with each room note the tab sends (who is in the call, who
         # is speaking, their interests): set by dictate.py. From the server's threads.
         self.on_room = None
-        # Called with (name, text, message id, what they typed before) for what
-        # someone types in the group's chat.
+        # Called with (name, text, message id, what they typed before) for what someone
+        # types in the group's chat, and `image`, its address, with a picture: returns what that shows.
         self.on_chat = None
-        # Called with (name, messages, link of the call's group or None, chat id or None) for a private chat;
-        # returns what the tab is to send, as DirectMessages.reply does, or None.
+        # Called with (name, messages, link of the call's group or None, chat id or None) for a private chat,
+        # or a group's with group=True; returns what the tab is to send, as DirectMessages.reply does, or None.
         self.on_direct = None
         self.on_invited = None  # returns whether it may go to a call it's invited to
         self.on_direct_level = None  # called with a private chat's id; returns DirectMessages.level()
@@ -501,8 +501,11 @@ class Voice:
                         said = json.loads(body.decode("utf-8", "replace"))
                         if voice.on_chat is not None:
                             earlier = said.get("earlier")
-                            voice.on_chat(str(said["name"]), str(said["text"]), said.get("id"),
-                                          [str(text) for text in earlier] if isinstance(earlier, list) else [])
+                            shows = voice.on_chat(str(said["name"]), str(said["text"]), said.get("id"),
+                                                  [str(text) for text in earlier] if isinstance(earlier, list) else [],
+                                                  **({"image": said["image"]} if said.get("image") else {}))
+                            # Of a picture, what it shows: the tab tells ElevenLabs, which gets only text.
+                            answer = json.dumps({"shows": shows}).encode() if shows else None
                     elif path == "/direct":
                         said = json.loads(body.decode("utf-8", "replace"))
                         reply = None
@@ -513,7 +516,7 @@ class Voice:
                                 reply = voice.on_direct_level(str(said["chat"]))
                         elif voice.on_direct is not None and said["messages"]:
                             reply = voice.on_direct(str(said["name"]), said["messages"], said.get("call"), said.get("chat"),
-                                                    said.get("invite"))
+                                                    said.get("invite"), group=bool(said.get("group")))
                         answer = json.dumps(reply).encode() if reply else None
                     elif path == "/log":
                         # What the tab did with ClaudeBot's lines (spoken, held, posted, given

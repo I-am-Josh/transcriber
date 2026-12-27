@@ -12,6 +12,7 @@ import tempfile
 import threading
 
 from meeting_claude import _answer, find_claude, stream
+from pictures import numbered
 
 MODEL = "sonnet"  # nobody waits for these: better judgement over speed
 LEVEL_MODEL = "opus"  # only twice a person, and it judged more steadily
@@ -258,10 +259,14 @@ def wish_message(name: str, wanted: bool) -> str:
     return f"Okay, {name}: I won't correct your English or tell you your level in this call. Want it back? Just ask me."
 
 
-def ask_claude(prompt: str, text: str, model: str = MODEL, run=stream, claude=None) -> str:
+def ask_claude(prompt: str, text: str, model: str = MODEL, run=stream, claude=None, images=()) -> str:
+    """`images`: as pictures.fetch gives them; `text` calls them (image 1), (image 2)…"""
     args = [claude or find_claude(), "-p", "--output-format", "stream-json", "--verbose",
             "--model", model, "--effort", "low", "--system-prompt", prompt,
             "--tools", "", "--strict-mcp-config", "--setting-sources", "project,local"]
+    if images:
+        args += ["--input-format", "stream-json"]
+        text = json.dumps({"type": "user", "message": {"role": "user", "content": numbered(images, text)}}) + "\n"
     done = run(args, input=text, on_line=lambda line: None, timeout=TIMEOUT, cwd=tempfile.gettempdir())
     answer = _answer(done.stdout)
     if answer.get("is_error"):

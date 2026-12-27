@@ -317,17 +317,21 @@ class CallBot:
         self.claude.hear_room(text, at)
 
     # The voice server's threads
-    def hear_chat(self, name, text, id=None, earlier=()):
-        """Someone typed in the group's chat: the same talk as the call's."""
+    def hear_chat(self, name, text, id=None, earlier=(), shows=None):
+        """Someone typed in the group's chat: the same talk as the call's. `shows`: what
+        the picture they sent shows."""
         # On one line, so it can't pass for lines of its own.
         name, text = " ".join(name.split()), " ".join(text.split())[:CHAT_MAX]
-        if self.stopped.is_set() or not name or not text:
+        if self.stopped.is_set() or not name or not (text or shows):
             return
         now = self.clock()
+        if text:
+            self.moderator.hear_chat(name, text, id, [t[:CHAT_MAX] for t in earlier])
+            self.corrector.hear_wish(name, text, typed=True)
+        if shows:
+            text = f"(image: {' '.join(shows.split())}) {text}".strip()
         call_log.write("call", f"Chat ({name})", text, now)
         call_events.add("chat", name=name, text=text)
-        self.moderator.hear_chat(name, text, id, [t[:CHAT_MAX] for t in earlier])
-        self.corrector.hear_wish(name, text, typed=True)
         line = Line(CHAT, now, now, text, f"{name} (typed)")
         if self.claude.called(line):
             self.together.claude_in_it()

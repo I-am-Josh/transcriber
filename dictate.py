@@ -1604,18 +1604,21 @@ class Dictation:
             bot.hear_room(text, time.time())
 
     # The voice server's threads: someone typed in the group's chat
-    def chat_message(self, name, text, id=None, earlier=()):
+    def chat_message(self, name, text, id=None, earlier=(), image=None):
         bot = self.call_bot
-        if bot is not None:
-            bot.hear_chat(name, text, id, earlier)
+        if bot is None:
+            return None
+        shows = (bot.direct.picture(image) or "it couldn't be opened") if image else None
+        bot.hear_chat(name, text, id, earlier, shows)
+        return shows
 
-    # The voice server's threads: someone wrote to ClaudeBot privately
-    def direct_message(self, name, messages, call=None, chat=None, invite=None):
+    # The voice server's threads: someone wrote to ClaudeBot privately, or in a group's chat
+    def direct_message(self, name, messages, call=None, chat=None, invite=None, group=False):
         bot = self.call_bot
         if bot is None:
             return None
         # The team's call isn't for users.
-        return bot.direct.reply(name, messages, call if bot.audience == "Users" else None, chat, invite)
+        return bot.direct.reply(name, messages, call if bot.audience == "Users" else None, chat, invite, group)
 
     # The voice server's threads: someone invited it to their group's call
     def may_go(self):

@@ -464,6 +464,28 @@ def test_what_is_typed_in_the_chat_arrives(served):
     assert typed == [("Jamal", "Hi 👋", "m1", ["Yo"])]
 
 
+def test_a_picture_in_the_chat_comes_back_in_words(served):
+    typed = []
+    served.on_chat = lambda *said, **more: typed.append((said, more)) or ("A red bus." if more else None)
+    for image, answer in (("https://azcdn.convose.com/a", {"shows": "A red bus."}), (None, None)):
+        with urllib.request.urlopen(urllib.request.Request(
+                "http://127.0.0.1:8793/chat", data=json.dumps({"name": "Sam", "text": "look", "id": "m1", "image": image}).encode(),
+                method="POST", headers={"Origin": "http://localhost:3001"}), timeout=5) as response:
+            body = response.read()
+        assert (json.loads(body) if body else None) == answer
+    assert typed == [(("Sam", "look", "m1", []), {"image": "https://azcdn.convose.com/a"}), (("Sam", "look", "m1", []), {})]
+
+
+def test_a_groups_chat_is_told_from_a_private_one(served):
+    asked = []
+    served.on_direct = lambda *said, **more: asked.append(more) or {"text": "Hi"}
+    for group in (True, None):
+        urllib.request.urlopen(urllib.request.Request(
+            "http://127.0.0.1:8793/direct", data=json.dumps({"name": "Book club", "messages": [{"text": "hey"}], "group": group}).encode(),
+            method="POST", headers={"Origin": "http://localhost:3001"}), timeout=5)
+    assert asked == [{"group": True}, {"group": False}]
+
+
 def test_a_removal_outlives_a_withdrawn_reply(voice_with_tab):
     assert voice_with_tab.remove("Sam", "an ad", "m1", True)
     voice_with_tab.work.join()
@@ -523,7 +545,7 @@ def test_a_private_message_is_answered_in_the_same_request(served):
             method="POST", headers={"Origin": "http://localhost:3012"}), timeout=5)
 
     assert write([{"me": False, "text": "hi"}]).status == 204  # ClaudeBot isn't there
-    served.on_direct = lambda name, messages, call, chat, invite: (
+    served.on_direct = lambda name, messages, call, chat, invite, group: (
         {"text": f"Hi {name}, {messages[-1]['text']}!"} if len(messages) == 1 else None)
     assert json.loads(write([{"me": False, "text": "hi"}]).read()) == {"text": "Hi Sam, hi!"}
     assert write([{"me": False, "text": "hi"}] * 2).status == 204

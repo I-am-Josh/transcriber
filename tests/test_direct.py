@@ -167,3 +167,83 @@ def test_someone_who_calls_it_is_invited_to_its_call():
     link = "https://www.convose.com/g/english"
     assert direct.reply("Sam", says("(called you)"), call=link)["text"]
     assert link in asked[-1][1] and '"(called you)" is them calling you' in direct_module.PROMPT
+
+
+PICTURE = {"type": "image", "source": {"type": "base64", "media_type": "image/webp", "data": "cGlj"}}
+
+
+def shown(monkeypatch, result="A table!", gone=()):
+    """DirectMessages that gets its pictures without the internet, and what Claude was given."""
+    given = []
+
+    def run(args, input, **kwargs):
+        given.append((args, input))
+        return subprocess.CompletedProcess(args, 0, json.dumps({"result": result}), "")
+
+    monkeypatch.setattr(direct_module.pictures, "fetch", lambda url: None if url in gone else {**PICTURE, "url": url})
+    return DirectMessages(run=run, claude="claude"), given
+
+
+def content(given):
+    args, input = given[-1]
+    assert args[args.index("--input-format") + 1] == "stream-json"
+    message = json.loads(input)
+    assert message["type"] == "user" and message["message"]["role"] == "user"
+    return message["message"]["content"]
+
+
+def test_it_sees_the_pictures_they_sent(monkeypatch):
+    direct, given = shown(monkeypatch)
+    chat = [{"me": False, "text": "(image)", "image": "u1"}, {"me": True, "text": "Nice"},
+            {"me": False, "text": "and this one?", "image": "u2"}]
+    assert direct.reply("Sam", chat) == {"text": "A table!"}
+    first, one, second, two, text = content(given)
+    assert [first["text"], second["text"]] == ["(image 1):", "(image 2):"]
+    assert [one["url"], two["url"]] == ["u1", "u2"]
+    assert text["text"].endswith("Sam: (image 1)\nYou: Nice\nSam: (image 2) and this one?")
+
+
+def test_only_the_last_few_pictures_are_shown(monkeypatch):
+    direct, given = shown(monkeypatch, gone=("u4",))
+    direct.reply("Sam", [{"me": False, "text": "(image)", "image": f"u{n}"} for n in range(5)])
+    blocks = content(given)
+    assert [b["url"] for b in blocks if b["type"] == "image"] == ["u2", "u3"]  # u4 couldn't be fetched
+    assert blocks[-1]["text"].endswith("Sam: (image)\nSam: (image)\nSam: (image 1)\nSam: (image 2)\nSam: (image)")
+
+
+def test_without_a_picture_nothing_changes(monkeypatch):
+    direct, given = shown(monkeypatch)
+    direct.reply("Sam", [{"me": False, "text": "hello"}])
+    assert "--input-format" not in given[0][0] and given[0][1].endswith("Sam: hello")
+
+
+def test_it_answers_in_a_group_it_is_not_in_the_call_of():
+    direct, asked = make("Hi Mia!")
+    chat = [{"me": False, "name": "Sam", "text": "hey all"}, {"me": True, "text": "Hello"},
+            {"me": False, "name": "Mia", "text": "Claude, is it\nfree?"}]
+    assert direct.reply("Book club", chat, "https://x.test/g/other", "group1", group=True) == {"text": "Hi Mia!"}
+    prompt, text = asked[0]
+    assert prompt.startswith(direct_module.GROUP_PROMPT) and "You are Claude" in prompt
+    assert text == ('Right now you\'re in the call of another group, which people can join: https://x.test/g/other\n'
+                    'The chat of the group "Book club" so far, the latest last:\nSam: hey all\nYou: Hello\nMia: Claude, is it free?')
+
+
+def test_it_can_leave_a_group_to_itself():
+    direct, asked = make("PASS")
+    assert direct.reply("Book club", [{"me": False, "name": "Sam", "text": "I asked Claude once"}], None, "g", group=True) is None
+    assert asked[0][1].startswith("Right now you're in no call")
+
+
+def test_nobodys_english_is_corrected_in_a_group():
+    direct, asked = make("Sure!")
+    direct.reply("Book club", [{"me": False, "name": "Sam", "text": "Claude he go to school every days with me", "id": "1"}],
+                 None, "g", group=True)
+    assert len(asked) == 1 and direct.english.chats.get("g") is None
+
+
+def test_it_tells_what_a_picture_shows(monkeypatch):
+    direct, given = shown(monkeypatch, result=" A red bus. ")
+    assert direct.picture("u1") == "A red bus."
+    assert content(given)[1]["url"] == "u1"
+    direct, given = shown(monkeypatch, gone=("u1",))
+    assert direct.picture("u1") is None and given == []

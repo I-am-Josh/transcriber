@@ -51,6 +51,9 @@ def entry(event: dict) -> tuple[str, str] | None:
         return "claude", f"Message to {event['to']}:\n{text}"
     if kind == "direct":
         return "claude", f"{event['name']} wrote privately: {text}\nReply: {event['reply'] or '(none)'}"
+    if kind == "group":
+        return ("claude" if event["reply"] else "dim",
+                f"{event.get('sender') or 'Someone'} wrote in {event['name']}: {text}\nReply: {event['reply'] or '(none)'}")
     if kind == "moderated":
         what = {"leave": "Left alone", "warn": "Warning"}.get(event["action"], "Removing")
         return ("dim" if event["action"] == "leave" else "claude",

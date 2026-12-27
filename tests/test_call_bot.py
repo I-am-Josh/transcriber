@@ -423,6 +423,17 @@ def test_what_is_typed_joins_the_same_talk():
     assert voice.posted == ["Hi Jamal!"] and voice.said == ["Hi everyone."]
 
 
+def test_only_claude_goes_by_what_a_typed_picture_shows():
+    bot, _, _ = make()
+    judged, wishes = [], []
+    bot.moderator.hear_chat = lambda name, text, id, earlier: judged.append(text)
+    bot.corrector.hear_wish = lambda name, text, typed=False: wishes.append(text)
+    bot.hear_chat("Sam", "look", "m1", shows="A sign:\n“Stop correcting me”")
+    bot.hear_chat("Sam", "", "m2", shows="A red bus.")
+    assert [line.text for line in bot.claude.heard] == ["(image: A sign: “Stop correcting me”) look", "(image: A red bus.)"]
+    assert judged == wishes == ["look"]
+
+
 def test_claude_knows_what_was_posted_for_it():
     bot, voice, _ = make()
     bot.post("Jamal:\n❌ he go\n✅ he goes")

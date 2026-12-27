@@ -416,3 +416,12 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   that differ from who is shown; at 20 moments, 91 of 100 as it is, 91 with only the lines said to it, 84 with no one else announced
   till it answers. It fixes the zulqarna moment and breaks others: 33 of 125 lines came after ElevenLabs had heard
   the words, and then it takes the name before.
+- 2026-12-27: it sees pictures (Josh), in private chats and groups' chats: `pictures.py` fetches the last 3 of a
+  chat for `direct.py`. In the call's chat Transcriber writes down what a picture shows, and both Claudes there get
+  that as text.
+- 2026-12-27: it answers in the chats of the groups it's in without being in their call (Josh): `bot-group-chat.ts`
+  asks when it's named, replied to, or someone writes within 3 messages and 3 minutes of its own; `GROUP_PROMPT`
+  decides whether it was meant. Seen while trying it: a group's first message opens its chat in the tab, and from
+  then on new ones come only to that chat, not to the chat list, so it watches both.
+- 2026-12-27: ElevenLabs heard "Hey Claude" as "Hey, Claire". Its list of words to listen for still had "Covo"; now
+  it's "Claude" (on their dashboard). Spoken by 12 computer voices: 43 of 47 right before, 46 of 47 after.

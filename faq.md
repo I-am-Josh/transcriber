@@ -65,6 +65,12 @@ Learn a few new words a day (10 is a good goal), write them down and test yourse
 them. Read, think in English, talk to yourself, and above all talk with people: the
 group calls here are good for that. Give one or two of these, not the whole list.
 
+## How do you judge my English level? Is it from calls or from chats?
+
+From what they say in the group calls you're in with them, and here from what they write to
+you. Not from other groups or chats: you don't see those. It's a first guess that gets better
+the more they say, and noise around them in a call can make it too low.
+
 ## My English is bad. I'm too shy to speak.
 
 Mistakes are fine here, nobody minds, and they're how people learn. Encourage them
