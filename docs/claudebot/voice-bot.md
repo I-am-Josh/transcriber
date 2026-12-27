@@ -425,3 +425,9 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   then on new ones come only to that chat, not to the chat list, so it watches both.
 - 2026-12-27: ElevenLabs heard "Hey Claude" as "Hey, Claire". Its list of words to listen for still had "Covo"; now
   it's "Claude" (on their dashboard). Spoken by 12 computer voices: 43 of 47 right before, 46 of 47 after.
+- 2026-12-27: tried recognising each person by voice (CAM++ model, 29 MB, 14 ms per second of sound), and left out. On
+  single clips it's good: from 1.5 s it catches 99 % of people behind someone and keeps 98 % of their own words. Run
+  as in a call, on the leveled sound of the same 12 recordings, it isn't: with half of the long talk behind someone
+  stopped, 3-5 % of their own turns were mostly lost; with next to none lost, over 80 % of that talk still came
+  through. It has to hear a voice for a second first, and people take turns faster than that. For names it could
+  fix few: in 2 of the 4 wrong ones ElevenLabs had been told the right person. Convose's leveling is the place to fix it.
