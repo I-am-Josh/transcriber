@@ -61,7 +61,7 @@ class FakeVoice:
     def set_voice(self, name):
         self.chosen = name
 
-    def open_group(self, after_load=False):
+    def open_group(self, after_load=False, asked=False):
         self.group = "after load" if after_load else "asked"
 
     def start(self):
@@ -1015,3 +1015,13 @@ def test_it_goes_where_it_is_invited_only_from_the_users_call(monkeypatch):
     assert not dictation.may_go()
     dictation.set_call_bot("Users")
     assert dictation.may_go()
+
+
+def test_it_opens_a_group_for_who_calls_it_only_from_the_users_call(monkeypatch):
+    dictation = call_dictation(monkeypatch)
+    assert not dictation.called()
+    dictation.set_call_bot("Team")
+    assert not dictation.called() and dictation.voice.group is None
+    dictation.set_call_bot("Users")
+    dictation.voice.group = None
+    assert dictation.called() and dictation.voice.group == "asked"

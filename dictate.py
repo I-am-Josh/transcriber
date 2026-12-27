@@ -1176,6 +1176,7 @@ class Dictation:
         self.voice.on_chat = self.chat_message
         self.voice.on_direct = self.direct_message
         self.voice.on_invited = self.may_go
+        self.voice.on_called = self.called
         self.voice.on_direct_level = self.direct_level
         self.voice.on_needs_click = lambda: self.ui(
             self.overlay.notice, "Click once in Claude's tab, so it can talk", 10)
@@ -1624,6 +1625,14 @@ class Dictation:
     def may_go(self):
         bot = self.call_bot
         return bot is not None and bot.audience == "Users"  # the team's call isn't left for users
+
+    # The voice server's threads: someone calls it privately while it's in no call, so it
+    # opens a group to invite them to
+    def called(self):
+        if not self.may_go():
+            return False
+        self.voice.open_group(asked=True)
+        return True
 
     # The voice server's threads: someone has written enough privately to judge their English
     def direct_level(self, chat):

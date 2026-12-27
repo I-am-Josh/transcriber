@@ -85,7 +85,8 @@ A bar floats at the bottom of the window:
   send in all of these; videos it doesn't.
   In the users' call, someone can also invite it to their own group's call by sending it the
   group's link there: it joins once that call is on and it's alone in its own.
-  Whoever calls it there gets a message instead, with the link of the call it's in if that's public.
+  Whoever calls it there is invited to the call it's in, if that's public, with its link. In no call, it
+  creates a group and starts a call there first (in Users mode), also with **Auto create and join groups** off.
 - **Start meeting notes** / **End meeting notes**, which asks whether to save them.
 
 The voice bot buttons start convose-web-next's dev server themselves if it isn't

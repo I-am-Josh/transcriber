@@ -31,14 +31,16 @@ CALL_TIPS = {
              "the call its browser tab is already in. Opens that tab, and starts the web app, if they aren't open yet.",
     # With GROUPS_TITLE off.
     "Users, no group": "Puts the voice bot chosen above in a call with Convose users: join a call from the bot's "
-                       "browser tab. Opens that tab, and starts the web app, if they aren't open yet.",
+                       "browser tab, or it creates a group once someone calls it. Opens that tab, and starts the web "
+                       "app, if they aren't open yet.",
     "Team": "Puts the voice bot chosen above in a call with the Convose team: join the call from the bot's "
             "browser tab. Opens that tab, and starts the web app, if they aren't open yet.",
 }
 GROUPS_TITLE = "Auto create and join groups"
 GROUPS_TIP = ("On: with Users, the voice bot creates a new English group and joins its call. When people there have "
               "talked with each other for 5 minutes without needing it, it leaves and does the same again. "
-              "Off: it creates no groups and stays in the call you put it in. In Team calls it never creates groups.")
+              "Off: it stays in the call you put it in, and creates a group only when someone calls it on Convose "
+              "while it's in no call. In Team calls it never creates groups.")
 MEETING_TIPS = {
     False: "Your private meeting notes: both sides of the call written down, "
            "with ClaudeBot's notes and the tasks you ask it for",

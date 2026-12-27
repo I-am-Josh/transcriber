@@ -19,7 +19,7 @@ def fetch(url, open_url=urllib.request.urlopen) -> dict | None:
             kind = str(answer.headers.get("Content-Type", "")).split(";")[0].strip().lower()
             data = answer.read(MOST + 1)
     except (OSError, ValueError) as error:
-        print(f"[pictures] not fetched: {error}", flush=True)
+        print(f"[pictures] not fetched: {error} {url[:200]}", flush=True)
         return None
     if kind not in KINDS or not data or len(data) > MOST:
         return None

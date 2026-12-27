@@ -587,6 +587,8 @@ def test_with_auto_groups_off_none_is_opened_and_the_choice_is_remembered(tmp_pa
     voice.open_group()  # put in the call for users
     voice.open_group(bye="Bye!")  # people don't need it any more
     assert voice.next_speech(0.1) is None
+    voice.open_group(asked=True)  # someone calls it
+    assert json.loads(voice.next_speech(5))["kind"] == "group"
     voice = mv.Voice(settings=tmp_path / "c.json")
     assert not voice.auto_groups
     voice.set_auto_groups(True)
@@ -655,24 +657,25 @@ def test_how_loud_each_person_is_comes_with_the_audio():
         assert mv.levels_in(query) is None
 
 
-def test_the_tab_asks_whether_it_may_go_where_it_is_invited(served):
+@pytest.mark.parametrize("asked, hook", [("invited", "on_invited"), ("called", "on_called")])
+def test_the_tab_asks_whether_it_may_go_where_it_is_invited_and_open_a_group_for_who_calls(served, asked, hook):
     def ask():
         return urllib.request.urlopen(urllib.request.Request(
-            "http://127.0.0.1:8793/direct", data=json.dumps({"invited": True}).encode(),
+            "http://127.0.0.1:8793/direct", data=json.dumps({asked: True}).encode(),
             method="POST", headers={"Origin": "http://localhost:3012"}), timeout=5)
 
     assert ask().status == 204
-    served.on_invited = lambda: False
+    setattr(served, hook, lambda: False)
     assert ask().status == 204
-    served.on_invited = lambda: True
+    setattr(served, hook, lambda: True)
     assert json.loads(ask().read()) == {"go": True}
 
 
-def test_the_call_it_was_invited_to_is_a_new_one(served):
+def test_the_call_it_was_invited_to_or_opened_is_a_new_one(served):
     moves = []
     served.on_moved = lambda: moves.append(1)
-    for line in (mv.MOVED + ": English group", mv.INVITED + ": Chess", "[bot] couldn't join Chess"):
+    for line in (mv.MOVED + ": English group", mv.INVITED + ": Chess", mv.OPENED + ": English group", "[bot] couldn't join Chess"):
         urllib.request.urlopen(urllib.request.Request(
             "http://127.0.0.1:8793/log", data=line.encode(), method="POST",
             headers={"Origin": "http://localhost:3012"}), timeout=5)
-    assert len(moves) == 2
+    assert len(moves) == 3

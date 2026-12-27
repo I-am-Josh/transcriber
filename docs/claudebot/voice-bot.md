@@ -431,3 +431,8 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   stopped, 3-5 % of their own turns were mostly lost; with next to none lost, over 80 % of that talk still came
   through. It has to hear a voice for a second first, and people take turns faster than that. For names it could
   fix few: in 2 of the 4 wrong ones ElevenLabs had been told the right person. Convose's leveling is the place to fix it.
+- 2026-12-28: whoever calls Claude in a private chat while it's in no call gets a group opened for them, and its link
+  (Josh was told "I can't take calls here, and I'm not in one now": "Auto create and join groups" was off). That
+  switch doesn't stop this one. The tab asks `/direct` with `called`, Transcriber hands it a group as for **Users**,
+  and Claude answers once it's in the call. The app counts a private call that rings as being in a call: `groupCallOf`
+  in `bot-group.ts` leaves those out. Tried with a real ringing call: the link came 6 s after it began to ring.

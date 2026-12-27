@@ -228,7 +228,8 @@ def test_auto_groups_can_be_turned_off_and_the_users_tip_says_what_it_does_then(
     window.groups_box.performClick_(None)
     assert done == [False] and not window.groups_box.state()
     tip = find(content, "Voice bot → call · Users").toolTip()
-    assert "new English group" not in tip and "join a call from" in tip
+    assert "new English group" not in tip and "join a call from" in tip and "calls it" in tip
+    assert "someone calls it" in window.groups_box.toolTip()
     window.groups_box.performClick_(None)
     assert done == [False, True]
     assert not mw.MainWindow(on_call=print, on_meeting=print, voices=["Puck"], voice="Puck", on_voice=print,

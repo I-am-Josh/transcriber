@@ -62,6 +62,7 @@ GROUP_WAIT = 300  # seconds the tab gets to come and open it: the dev server may
 # The tab's log line when Chrome keeps it silent (claude-runtime.ts)
 READY = "[bot] ready"  # and when its page has loaded
 MOVED = "[bot] left the call for a new group"  # and its line when it has (also claude-runtime.ts)
+OPENED = "[bot] opened a group"  # when it was in no call (also claude-runtime.ts)
 INVITED = "[bot] joined the call it was invited to"  # by someone's private message (also bot-invite.ts)
 NEEDS_CLICK = "[bot] no sound yet: click once in this tab"
 DIRECT_MAX = 100_000  # bytes: a private chat's last 30 messages
@@ -335,6 +336,7 @@ class Voice:
         # or a group's with group=True; returns what the tab is to send, as DirectMessages.reply does, or None.
         self.on_direct = None
         self.on_invited = None  # returns whether it may go to a call it's invited to
+        self.on_called = None  # someone calls it and it's in no call: returns whether it opens a group for them
         self.on_direct_level = None  # called with a private chat's id; returns DirectMessages.level()
         # Called when the tab can't make a sound before someone clicks in it.
         self.on_needs_click = None
@@ -511,6 +513,8 @@ class Voice:
                         reply = None
                         if said.get("invited"):
                             reply = {"go": True} if voice.on_invited is not None and voice.on_invited() else None
+                        elif said.get("called"):
+                            reply = {"go": True} if voice.on_called is not None and voice.on_called() else None
                         elif said.get("judge"):
                             if voice.on_direct_level is not None:
                                 reply = voice.on_direct_level(str(said["chat"]))
@@ -528,7 +532,7 @@ class Voice:
                             voice.on_needs_click()
                         if text.startswith(READY):
                             voice.group_waits = False
-                        if text.startswith((MOVED, INVITED)) and voice.on_moved is not None:
+                        if text.startswith((OPENED, MOVED, INVITED)) and voice.on_moved is not None:
                             voice.on_moved()
                         playing = PLAYING.match(text)
                         if playing and voice.on_played is not None:
@@ -630,14 +634,14 @@ class Voice:
         if not on:
             self.group = None  # nor one the tab hasn't opened yet
 
-    def open_group(self, bye: str | None = None, after_load: bool = False) -> None:
+    def open_group(self, bye: str | None = None, after_load: bool = False, asked: bool = False) -> None:
         """Have the tab create a group, with one of the English icons, and start
         a call in it: when it next asks, even if it's still to be opened.
         With `bye` it leaves the call it's in for it, posting that in its chat.
         `after_load`: the dev server is only starting, and a tab that's open already will
         reload for it, dropping its call (2026-12-24 18:48): it waits for that.
-        Nothing with `auto_groups` off."""
-        if not self.auto_groups:
+        Nothing with `auto_groups` off, unless someone `asked` for it by calling."""
+        if not (self.auto_groups or asked):
             return
         icon = group_icon.pick(self.saved().get("icon"))
         if icon is not None:
