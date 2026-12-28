@@ -103,6 +103,12 @@ def test_it_is_claude():
     assert direct_module.PROMPT.startswith("You are Claude")
 
 
+def test_it_makes_up_no_life_for_itself():
+    # 2026-12-29: "I'm a teacher", "I'm from Egypt", to someone practising English with it.
+    for prompt in (direct_module.PROMPT, direct_module.GROUP_PROMPT):
+        assert "always true, also in a language exercise" in prompt
+
+
 def says(*texts, me=(), start=0):
     """Messages with ids; `me`: which of them, by place, are the bot's."""
     return [{"me": n in me, "text": text, "id": f"m{start + n}"} for n, text in enumerate(texts)]

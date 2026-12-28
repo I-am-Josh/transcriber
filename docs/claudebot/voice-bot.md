@@ -444,3 +444,6 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-28: a link that "opens no group" was a breakout group made two minutes before, not a full page: the tab asks
   the server about a link and opens no chat for it. It now says what may be the matter. The tab does keep three
   places free on its page (Josh), by minimizing the chats quiet for longest: `keep-room.ts`.
+- 2026-12-29: practising English with someone in a private chat, it said "I'm a teacher" and "I'm from Egypt" (Josh). Asked
+  plainly it always said it's an AI; in an exercise it took the question as role-play. `WHO` in `direct.py`, for private and
+  group chats, now says what it tells about itself is true there too. That chat replayed: made up 10 of 12 before, 0 of 12 after.
