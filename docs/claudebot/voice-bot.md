@@ -447,3 +447,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2026-12-29: practising English with someone in a private chat, it said "I'm a teacher" and "I'm from Egypt" (Josh). Asked
   plainly it always said it's an AI; in an exercise it took the question as role-play. `WHO` in `direct.py`, for private and
   group chats, now says what it tells about itself is true there too. That chat replayed: made up 10 of 12 before, 0 of 12 after.
+- 2026-12-30: "verbosity" was explained 15 s after its line (Josh: slow); half of 64 words took over 10 s. Claude needs
+  about 2 s, the rest was mostly waiting for the next check. `definitions.py` now looks at each line as soon as it's
+  written down, with the 4 before it. 15 minutes of that call replayed: 2-3 s, 92 requests instead of 59, and 12 words
+  explained instead of 5, so look out for too many. Corrections still wait up to 10 s.
