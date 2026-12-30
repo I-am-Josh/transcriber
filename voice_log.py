@@ -18,7 +18,7 @@ import call_events
 from jump import JumpButton
 
 PAD = 18
-EMPTY = "What Claude hears, and what the voice bot says and writes, shows here once it's in a call."
+EMPTY = "What Claude hears, and what the voice bot says and writes, shows here once it's on."
 FATES = {"too late": "Not played: it was too late", "replaced": "Not played: a newer reply took its place"}
 
 
@@ -26,7 +26,7 @@ def entry(event: dict) -> tuple[str, str] | None:
     """How an event shows: (style, text), or None for one that doesn't."""
     kind, text = event["kind"], event.get("text", "")
     if kind == "start":
-        return "sent", f"New call, {datetime.fromtimestamp(event['at']):%d %b %H:%M}"
+        return "sent", f"Voice bot on, {datetime.fromtimestamp(event['at']):%d %b %H:%M}"
     if kind == "voice":
         return "sent", text
     if kind == "heard":

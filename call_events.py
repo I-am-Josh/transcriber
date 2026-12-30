@@ -176,7 +176,7 @@ def why_silent(events: list[dict], answer: dict) -> str:
     start, until = answer["line"]["start"], answer["end"] + ANSWER_WITHIN
     tab = [(e["at"], e["text"].removeprefix("[bot] ")) for e in events if e["kind"] == "tab" and e["at"] <= until]
     since = [text for at, text in tab if at >= start]
-    connection = [text for _, text in tab if text.startswith(("ElevenLabs is connected", "ElevenLabs disconnected"))]
+    connection = [text for _, text in tab if text.startswith(("ElevenLabs is connected", "ElevenLabs disconnected", "ElevenLabs is disconnected"))]
     mic = [text for _, text in tab if text.startswith(("mic is live", "mic is not live"))]
     later = next((e["text"] for e in events if e["kind"] == "tab" and start <= e["at"] <= answer["end"] + DROPPED_WITHIN
                   and (e["text"].startswith(NEVER_PLAYED) or e["text"].startswith(ELEVENLABS) and e["at"] > until)), "")
@@ -265,7 +265,7 @@ def report(events: list[dict]) -> str:
     found = problems(events)
     waits = sorted(r["play"] - max(l["end"] for l in r["lines"]) for r in replies if r["play"] and r["lines"])
     begun = next((e for e in events if e["kind"] == "start"), None)
-    out = [f"Call at {clock(events[0]['at'])}. Code: {begun.get('version', '') if begun else ''}"] if events else []
+    out = [f"Voice bot on at {clock(events[0]['at'])}. Code: {begun.get('version', '') if begun else ''}"] if events else []
     if waits:
         out.append(f"{len(waits)} replies. Wait before a reply: middle {waits[len(waits) // 2]:.1f}s, "
                    f"longest {waits[-1]:.1f}s")

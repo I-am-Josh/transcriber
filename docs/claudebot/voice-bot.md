@@ -451,3 +451,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   about 2 s, the rest was mostly waiting for the next check. `definitions.py` now looks at each line as soon as it's
   written down, with the 4 before it. 15 minutes of that call replayed: 2-3 s, 92 requests instead of 59, and 12 words
   explained instead of 5, so look out for too many. Corrections still wait up to 10 s.
+- 2026-12-30: ElevenLabs was connected from the moment the voice bot was switched on, and again after each call, and an open
+  conversation costs credits by the minute (Josh asked): an hour with nobody there cost 48,000. The tab now connects when the
+  first person is in the call, and hangs up 30 s after the last one left (`eleven-labs.ts`). The log says "Voice bot on",
+  not "New call". Not yet seen in a real call: look there for how soon it hears the first person.
