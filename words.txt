@@ -9,8 +9,12 @@ Clawed -> Claude
 Claud -> Claude
 combos -> Convose
 compos -> Convose
+compost -> Convose
 Convos -> Convose
 condos -> Convose
 Converse -> Convose
 Konvose -> Convose
  Judge Pt -> ChatGPT
+Commust -> Convose
+Convo's -> Convose
+combo's -> Convose
