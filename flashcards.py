@@ -19,8 +19,8 @@ CORRECTION = re.compile(r"❌\s*(.+?)\s*✅\s*(.+)", re.DOTALL)  # as correction
 TEST = re.compile(r"<test>(.*?)</test>", re.DOTALL)
 DECK = re.compile(r"<deck>(.*?)</deck>", re.DOTALL)
 # The two messages the web app knows, each also readable as it is. Keep in step with flashcards.ts there.
-DECK_SENT = re.compile(r"🎴 \d+ flashcards?\n")
-SCORE = re.compile(r"🎴 \d+ of \d+ right\n([✅❌]+)\s*")
+DECK_SENT = re.compile(r"🧠 \d+ flashcards?\n")
+SCORE = re.compile(r"🧠 \d+ of \d+ right\n([✅❌]+)\s*")
 LARGEST = 20  # cards in a deck
 DAY = 24 * 60 * 60
 AGAIN_AFTER = (0, 1, 3, 7, 16, 35)  # days, by how often in a row it was right
@@ -58,7 +58,7 @@ they learn the pattern, not the words. With too few of those, fill up with mista
 - "front": mostly a sentence in their native language, to say in English; now and then their own wrong sentence to repair ("Fix it: I am agree") or one with a gap ("I ___ with you. (agree)"). \
 It must never give the answer away. "back": the right English, as people really say it. "why": the reason in a few easy words, in their language if their English is weak; leave it out if there's \
 nothing to explain. "id": the number of the listed mistake it's about; leave it out for one you made up.
-- In the chat, "🎴 8 flashcards" is a deck you sent, and "🎴 6 of 8 right" with ✅ and ❌ for each card, in order, is how they did. Answer that in one or two short sentences: what to look out \
+- In the chat, "🧠 8 flashcards" is a deck you sent, and "🧠 6 of 8 right" with ✅ and ❌ for each card, in order, is how they did. Answer that in one or two short sentences: what to look out \
 for in those they missed, or well done. The ones they missed come back sooner by themselves. Make another deck only when they ask for one."""
 
 
@@ -78,8 +78,8 @@ class Flashcards:
         except (OSError, ValueError):
             people = {}
         # person's id -> {"language", "tested": when the last card was asked while a test is on, "next": id, "cards":
-        # [{"id", "wrong", "right", "times": they made it, "step": of AGAIN_AFTER, "due", "missed": in tests}], "deck": the ids of the cards in the
-        # last deck sent, None for one that isn't theirs, till its score is in}
+        # [{"id", "wrong", "right", "times": they made it, "step": of AGAIN_AFTER, "due", "missed": in tests}], "deck": the cards of the last
+        # deck sent, till its score is in: the id of one of theirs, or [front, back] of one Claude made up}
         self.people = people if isinstance(people, dict) else {}
 
     def save(self) -> None:
@@ -101,16 +101,21 @@ class Flashcards:
             cards = known.setdefault("cards", [])
             same = next((one for one in cards if one["right"].lower() == card[1].lower()), None)
             if same is None:
-                known["next"] = known.get("next", 0) + 1
-                cards.append({"id": known["next"], "wrong": card[0], "right": card[1], "times": 1, "step": 0,
-                              "due": self.clock(), "missed": 0})
-                if len(cards) > MOST:
-                    cards.remove(max(cards, key=lambda one: (one["step"], -one["id"])))
+                self.new(known, *card)
             elif again:
                 same.update(times=same["times"] + 1, step=0, due=self.clock())
             else:
                 return
             self.save()
+
+    def new(self, known: dict, wrong: str, right: str, asked: bool = False) -> None:
+        """`asked`: `wrong` is no mistake of theirs but what a card asked, whose answer they didn't know."""
+        known["next"] = known.get("next", 0) + 1
+        cards = known.setdefault("cards", [])
+        cards.append({"id": known["next"], "wrong": wrong, "right": right, "times": 1, "step": 0, "due": self.clock(),
+                      "missed": int(asked), **({"asked": True} if asked else {})})
+        if len(cards) > MOST:
+            cards.remove(max(cards, key=lambda one: (one["step"], -one["id"])))
 
     def testing(self, person: str | None) -> bool:
         return self.clock() - self.people.get(person or "", {}).get("tested", 0) < ON_FOR
@@ -133,7 +138,7 @@ class Flashcards:
             lines.append("They know all their cards for now, and the next are due later. If they want a test anyway:")
         else:
             lines.append("You have no mistakes of theirs yet to test them on.")
-        lines += [f"{one['id']}. ❌ {one['wrong']} ✅ {one['right']}" + (f" (made {one['times']} times)" if one["times"] > 1 else "")
+        lines += [f"{one['id']}. {'asked:' if one.get('asked') else '❌'} {one['wrong']} ✅ {one['right']}" + (f" (made {one['times']} times)" if one["times"] > 1 else "")
                   + (f" (wrong in tests {one['missed']} times)" if one["missed"] else "") for one in chosen]
         return "\n".join(lines)
 
@@ -180,22 +185,24 @@ class Flashcards:
         cards = made.get("cards") if isinstance(made, dict) else None
         if not isinstance(cards, list) or not all(isinstance(one, dict) for one in cards):
             raise ValueError("no cards in it")
-        lines, ids = [], []
+        with self.lock:
+            theirs = {one["id"] for one in self.people.get(person, {}).get("cards", ())}
+        lines, sent = [], []
         for one in cards[:LARGEST]:
             front, back, why = (" ".join(str(one.get(part) or "").split()) for part in ("front", "back", "why"))
             if front and back:
-                ids.append(one.get("id") if isinstance(one.get("id"), int) else None)
-                lines.append(f"{len(ids)}. {front}\n→ {back}" + (f"\n💡 {why}" if why else ""))
+                sent.append(one["id"] if isinstance(one.get("id"), int) and one["id"] in theirs else [front, back])
+                lines.append(f"{len(sent)}. {front}\n→ {back}" + (f"\n💡 {why}" if why else ""))
         if not lines:
             raise ValueError("no cards in it")
         with self.lock:
             known = self.people.setdefault(person, {})
             if isinstance(made.get("language"), str) and made["language"].strip():
                 known["language"] = " ".join(made["language"].split())[:40]
-            known["deck"] = ids
+            known["deck"] = sent
             known.pop("tested", None)
             self.save()
-        return "\n\n".join([f"🎴 {len(lines)} flashcard{'s' if len(lines) > 1 else ''}", *lines])
+        return "\n\n".join([f"🧠 {len(lines)} flashcard{'s' if len(lines) > 1 else ''}", *lines])
 
     def score(self, person: str, messages: list[dict]) -> None:
         """Takes in how they did with the last deck, once, when their score of it is among the chat's messages."""
@@ -206,11 +213,14 @@ class Flashcards:
             found = None if message.get("me") else SCORE.fullmatch(str(message.get("text", "")))
             with self.lock:
                 known = self.people.get(person, {})
-                ids = known.get("deck")
-                if not found or not ids or len(ids) != len(found[1]):
+                deck = known.get("deck")
+                if not found or not deck or len(deck) != len(found[1]):
                     continue
-                marks = list(zip(ids, found[1]))
+                marks = list(zip(deck, found[1]))
                 self.answered(known, [one for one, mark in marks if mark == "✅"], [one for one, mark in marks if mark == "❌"])
+                for one, mark in marks:
+                    if mark == "❌" and isinstance(one, list):  # theirs from now on, so it comes back
+                        self.new(known, one[0], one[1], asked=True)
                 del known["deck"]
                 self.save()
 

@@ -63,11 +63,11 @@ def test_a_deck_goes_out_as_one_message_and_its_score_comes_back(tmp_path):
     answer = ('<message>Here you go!</message><deck>{"language": "Spanish", "cards": [{"id": 2, "front": "Fui  a\\ncasa.", "back": "I went home.", '
               '"why": "go, went"}, {"front": "Hola", "back": "Hi"}, {"id": 1, "front": "Estoy de acuerdo", "back": "I agree"}, {"front": "x"}]}</deck>')
     text = cards.deck("mia", answer)
-    assert text == "🎴 3 flashcards\n\n1. Fui a casa.\n→ I went home.\n💡 go, went\n\n2. Hola\n→ Hi\n\n3. Estoy de acuerdo\n→ I agree"
+    assert text == "🧠 3 flashcards\n\n1. Fui a casa.\n→ I went home.\n💡 go, went\n\n2. Hola\n→ Hi\n\n3. Estoy de acuerdo\n→ I agree"
     assert not cards.testing("mia") and "Spanish" in cards.about("mia", deck=True)
-    sent, score = {"me": True, "text": text}, {"me": False, "text": "🎴 2 of 3 right\n✅✅❌"}
+    sent, score = {"me": True, "text": text}, {"me": False, "text": "🧠 2 of 3 right\n✅✅❌"}
     cards.score("mia", [score, sent])  # that was the deck before
-    cards.score("mia", [sent, {"me": False, "text": "🎴 1 of 1 right\n✅"}, {"me": False, "text": "hm"}])
+    cards.score("mia", [sent, {"me": False, "text": "🧠 1 of 1 right\n✅"}, {"me": False, "text": "hm"}])
     assert "2 due now" in cards.about("mia")
     cards.score("mia", [sent, score])
     cards.score("mia", [sent, score, {"me": False, "text": "thanks"}])  # seen again: counts once
@@ -75,6 +75,10 @@ def test_a_deck_goes_out_as_one_message_and_its_score_comes_back(tmp_path):
     assert "1 due now" in told and "1. ❌ I am agree ✅ I agree (wrong in tests 1 times)" in told
     now[0] += DAY
     assert "2 due now" in cards.about("mia")
+    # One it made up becomes theirs when they miss it, also when it gave it a number.
+    text = cards.deck("mia", '<deck>{"cards": [{"id": 99, "front": "Hola", "back": "Hi"}, {"front": "Sí", "back": "Yes"}]}</deck>')
+    cards.score("mia", [{"me": True, "text": text}, {"me": False, "text": "🧠 1 of 2 right\n❌✅"}])
+    assert "3. asked: Hola ✅ Hi (wrong in tests 1 times)" in cards.about("mia") and "3 due now" in cards.about("mia")
 
 
 def test_a_deck_it_cannot_read(tmp_path):
