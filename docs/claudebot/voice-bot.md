@@ -459,3 +459,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   what is wanted (`gif`, `draw`, `game`); `gifs.py`, `drawings.py` and `gif_game.py` do it, so its talk never waits.
   Rounds and score are plain code. The game's 217 GIFs (`game_gifs.json`) were each looked at by Claude and by eye:
   live search gave a bald man for "turtle". The tab tells ElevenLabs only that a GIF was sent, not of what.
+- 2027-01-01, 01:35 call: the GIF game's first five games with people went well. M. kept calling answers out, which didn't
+  count, and Josh asked for famous actors. Now what's said counts too, and `game_themes.py` finds GIFs for any theme:
+  Claude names 14 answers and looks at each one's GIFs. 38 of 42 found for three themes, all clear. Spoken answers come 1-2 s
+  after typed ones, as they're written down once the line ends.

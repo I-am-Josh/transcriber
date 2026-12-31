@@ -244,14 +244,18 @@ seem to want.
 """
 
 # The call ClaudeBot's own prompt. It knows nothing of the notes.
+# Someone says how the GIF game is to be answered.
+BY = re.compile(r"\b(?:typ(?:e|ed|ing)|writ(?:e|ing|ten)|speak|spoken|say|said|talk|voices?|aloud|loud|mics?)", re.IGNORECASE)
 # What it can put in the group's chat besides words, in both prompts below.
 EXTRAS = """\
 When someone asks for one, you can put these in the group's chat too, whoever asks: \
 {"gif": "happy cat"} sends a GIF, found by those few words. \
 {"draw": "a smiling orange cat on a skateboard, blue sky"} sends a simple picture drawn for them; it takes \
 about ten seconds. Say in it all that should be in the picture. \
-{"game": "start"} starts the GIF game: a GIF is sent, whoever types first what it shows wins the round, and the \
-first to win three wins. It is also the game to start when they ask to play something and name no other. It runs by itself, with the score: while \
+{"game": "start"} starts the GIF game: a GIF is sent, whoever types or says first what it shows wins the round, and the \
+first to win three wins. Only when they name what it should be about, whatever that is, add it in English: "theme": "<what they named>". \
+Only when they ask that one way of answering counts, add "answer_by": "typing" or "answer_by": "speaking". Otherwise leave both out. \
+For another theme or way during a game, start it again with that. It is also the game to start when they ask to play something and name no other. It runs by itself, with the score: while \
 it is on, don't guess, comment on guesses or bring up other things. {"game": "stop"} ends it when they ask."""
 
 CALL_PROMPT = f"""\
@@ -593,6 +597,8 @@ class Look(NamedTuple):
     gif: str | None = None  # what to look for a GIF of, for that chat
     draw: str | None = None  # what to draw for it
     game: str | None = None  # "start" or "stop": the GIF game in it
+    theme: str | None = None  # what that game is to be about
+    answer_by: str | None = None  # "typing" or "speaking", when only that is to count in it
 
 
 KEYS = {"say", "takeaways", "brain_update", "could_do", "task", "topic", "write", "gif", "draw", "game"}
@@ -661,9 +667,9 @@ def parse_look(result: str | None, addressed: bool) -> Look | None:
         could_do, task = " ".join(x for x in (could_do, task) if x), None
     topic = _text(data.get("topic"))
     write = _text(data.get("write"))
-    gif, draw, game = (_text(data.get(k)) for k in ("gif", "draw", "game"))
-    look = Look(say, takeaways, brain, could_do, task, topic, write, gif, draw, game)
-    return look if any(look) else None
+    gif, draw, game, theme, by = (_text(data.get(k)) for k in ("gif", "draw", "game", "theme", "answer_by"))
+    look = Look(say, takeaways, brain, could_do, task, topic, write, gif, draw, game, theme, by)
+    return look if any(look[:-2]) else None
 
 
 def find_claude() -> str | None:
@@ -1128,7 +1134,7 @@ class CallClaude(MeetingClaude):
         self.on_topic = lambda topic: None  # a topic it has opened aloud, for the chat
         self.on_write = lambda text: None  # something it was asked to write in the chat
         self.on_gif = self.on_draw = lambda of: None  # what it was asked for a GIF or a drawing of
-        self.on_game = lambda do: None  # "start" or "stop": the game it was asked for
+        self.on_game = lambda do, about, by: None  # as CallBot.play: the game it was asked for
         self.playing = lambda: False  # that game is on
         self.topics = []  # shuffled, still to be given to it
         self.answers = []  # what was said aloud since its last line was heard
@@ -1552,9 +1558,13 @@ class CallClaude(MeetingClaude):
         if look and look.write:  # also when its line is held back: writing interrupts nobody
             self.on_write(look.write)
             self.recent.append(f"{bot_name.called(YOU_WROTE)} {' '.join(look.write.split())}")  # so it isn't written again
-        for wanted, do in ((look.gif, self.on_gif), (look.draw, self.on_draw), (look.game, self.on_game)) if look else ():
-            if wanted:
-                do(wanted)
+        if look and look.gif:
+            self.on_gif(look.gif)
+        if look and look.draw:
+            self.on_draw(look.draw)
+        if look and look.game:
+            # Claude's quick model adds "answer_by" unasked now and then.
+            self.on_game(look.game, look.theme, look.answer_by if any(BY.search(l.text) for l in batch) else None)
         made = look and (look.write or look.gif or look.draw or look.game)
         if made or look and look.say and not self.withheld:
             self.owed_from = None

@@ -1713,14 +1713,15 @@ def test_asked_to_write_without_a_comma(audience, text):
 
 def test_asked_for_a_gif_a_drawing_or_the_game_it_passes_that_on():
     for make in (call_claude_for_pictures, lambda results: chat_call(results)[:2]):
-        call, clock = make(['{"say": "Game on!", "game": "start"}', '{"gif": "happy cat"}', '{"draw": "a red bus"}'])
+        call, clock = make(['{"say": "Game on!", "game": "start", "theme": "famous actors"}', '{"gif": "happy cat"}', '{"draw": "a red bus"}'])
         did = []
-        call.on_gif, call.on_draw, call.on_game = (lambda what, k=k: did.append((k, what)) for k in ("gif", "draw", "game"))
+        call.on_gif, call.on_draw = (lambda what, k=k: did.append((k, what)) for k in ("gif", "draw"))
+        call.on_game = lambda *what: did.append(("game", *what))
         for asked in ("Claude, can we play a game?", "Claude, send a happy cat GIF", "Claude, draw a red bus"):
             clock.now += 30
             call.hear([answer(clock, asked)])
             call.step()
-        assert did == [("game", "start"), ("gif", "happy cat"), ("draw", "a red bus")]
+        assert did == [("game", "start", "famous actors", None), ("gif", "happy cat"), ("draw", "a red bus")]
         assert call.owed_from is None  # that was the answer
 
 
@@ -1749,3 +1750,13 @@ def test_both_parts_are_told_what_they_can_send():
     for chat_only in (True, False):
         prompt = mc.call_prompt_for("Users", chat_only=chat_only)
         assert '{"game": "start"}' in prompt and '{"gif": "happy cat"}' in prompt and "{EXTRAS}" not in prompt
+
+
+def test_only_typing_counts_in_the_game_only_when_someone_asked_for_it():
+    for asked, by in (("Claude, play the GIF game about food", None), ("Claude, GIF game, typing only", "typing")):
+        call, clock = call_claude_for_pictures(['{"game": "start", "answer_by": "typing"}'])
+        did = []
+        call.on_game = lambda *what: did.append(what)
+        call.hear([answer(clock, asked)])
+        call.step()
+        assert did == [("start", None, by)]

@@ -3,6 +3,7 @@ import numpy as np
 import call_bot
 from call_bot import CALL_GAP, CallBot, speaking_names
 from meeting_claude import NAME
+from game_themes import Round
 from meeting import CALL, CALL_BOT, Line
 from speech import SAMPLE_RATE, Utterance
 
@@ -745,7 +746,7 @@ def test_guesses_in_the_gif_game_are_not_talk():
     judged, heard = [], []
     bot.moderator.hear_chat = lambda name, text, id, earlier: judged.append(text)
     bot.claude.hear = lambda lines: heard.extend(line.text for line in lines)
-    bot.game.on, bot.game.answer = True, "owl"
+    bot.game.on, bot.game.answer = True, Round("animal", "owl", (), "", 1)
     bot.hear_chat("Ann", "a bird")
     bot.hear_chat("Sam", "owl")
     bot.hear_chat("Ann", "owl")  # too late
@@ -759,15 +760,15 @@ def test_guesses_in_the_gif_game_are_not_talk():
 def test_claude_starts_and_stops_the_game_and_leaving_ends_it():
     bot, voice, _ = make()
     started = []
-    bot.game.start = lambda: started.append(True)
-    bot.claude.on_game("start")
-    assert started
+    bot.game.start = lambda *how: started.append(how)
+    bot.claude.on_game("start", "actors", "typing")
+    assert started == [("actors", "typing")]
     bot.game.on = True
     assert bot.claude.playing()
     bot.game.score["Ann"] = 2
-    bot.claude.on_game("stop")
+    bot.claude.on_game("stop", None, None)
     assert not bot.game.on and voice.posted == ["🎮 Game over. Score: Ann 2."]
-    bot.claude.on_game("stop")  # none is on
+    bot.claude.on_game("stop", None, None)  # none is on
     assert len(voice.posted) == 1
     bot.game.on = True
     bot.stop()
@@ -789,3 +790,16 @@ def test_a_gif_is_looked_for_and_sent(monkeypatch):
     assert voice.sent == ["https://media.giphy.com/a.gif"] and voice.posted == []
     bot.send_gif("zzz")
     assert "couldn't find a GIF" in voice.posted[0]
+
+
+def test_a_guess_said_in_the_gif_game_wins_and_is_not_talk():
+    bot, voice, _ = make()
+    heard = []
+    bot.claude.hear = lambda lines: heard.extend(line.text for line in lines)
+    bot.speaking.extend([(99.0, frozenset({"Ann"})), (130.0, frozenset())])
+    bot.game.on, bot.game.answer = True, Round("animal", "elephant", (), "", 1)
+    bot.write_down(Utterance(CALL, 100.0, 101.0, None), "Is it a horse?")
+    bot.write_down(Utterance(CALL, 102.0, 103.0, None), "An elephant.")
+    assert bot.game.winner == "Ann" and heard == []
+    bot.write_down(Utterance(CALL, 104.0, 105.0, None), "Can we stop this game now?")
+    assert heard == ["Can we stop this game now?"]

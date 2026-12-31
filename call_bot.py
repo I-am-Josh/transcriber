@@ -25,7 +25,7 @@ from corrections import Corrector
 from definitions import Definitions
 from direct import DirectMessages
 from drawings import Drawings
-from gif_game import GUESS_WORDS, GifGame
+from gif_game import GifGame
 from meeting import CALL, CALL_BOT, Line
 from meeting_claude import CHAT, NAME, SPOKEN_TO, CallClaude, ChatClaude, only_filler
 from meeting_voice import LineSpeech, TurnEnd, powered_by
@@ -73,7 +73,6 @@ FAR_OFF = -42  # dBFS
 JOIN_WITHIN = 1.5  # seconds
 JOINED_MAX = 30  # seconds
 CHAT_MAX = 1000  # characters of one chat message
-GAME = re.compile(r"\b(?:game|play|stop|quit)", re.IGNORECASE)  # about the GIF game, not a guess in it
 ALONE_SHARE = 0.7  # of the speaking shown: surely their line
 
 
@@ -353,7 +352,7 @@ class CallBot:
         line = Line(CHAT, now, now, text, f"{name} (typed)")
         if self.claude.called(line):
             self.together.claude_in_it()
-        elif self.game.on and len(text.split()) <= GUESS_WORDS and not GAME.search(text):
+        elif self.game.is_guess(text):
             return  # a guess
         self.claude.hear([line])
 
@@ -366,10 +365,10 @@ class CallBot:
         return True
 
     # The call ClaudeBot's thread
-    def play(self, do):
-        """`do`: what it was asked about the GIF game, "start" or "stop"."""
+    def play(self, do, about=None, by=None):
+        """`do`: what it was asked about the GIF game, "start" or "stop"; `about` and `by`: as GifGame.start's."""
         if do == "start":
-            self.game.start()
+            self.game.start(about, by)
         elif do == "stop" and self.game.on:
             self.game.stop()
             standing = self.game.standing()
@@ -501,6 +500,7 @@ class CallBot:
             to_it = called or self.claude.alone_with and text.rstrip().endswith("?")
             call_events.add("heard", start=utterance.start, end=utterance.end, text=text, name=name, called=to_it,
                             level=None if audio is None else round(loudness(audio), 1))
+            won = self.game.hear(name, text, spoken=True)
             if called:
                 self.voice.hum()
             self.moderator.hear_voice(self.who_spoke(utterance.start, utterance.end, share=1.0), text)
@@ -511,7 +511,8 @@ class CallBot:
                 words = [w for w in WORD.findall(text.lower()) if not only_filler(w)]
                 self.withdraw(utterance.start, utterance.end, len(words),
                               to_it=called or text.rstrip().endswith("?"))
-            self.claude.hear([line])
+            if not won and (called or not self.game.is_guess(text, spoken=True)):
+                self.claude.hear([line])
             self.leave_them_to_it(line)
             self.on_heard(Line("Them", utterance.start, utterance.end, text, name))
 

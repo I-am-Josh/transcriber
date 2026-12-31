@@ -20,14 +20,25 @@ def giphy_key() -> str | None:
     return found[1].strip().strip("\"'") if found else None
 
 
-def find(words: str, open_url=urllib.request.urlopen, key=giphy_key) -> tuple[str, float] | None:
-    """(address, width / height) of a GIF for `words`, fit for all ages, or None."""
-    asked = urllib.parse.urlencode({"q": words[:50], "api_key": key(), "limit": AMONG, "rating": "g"})
+def search(words: str, most: int, open_url=urllib.request.urlopen, key=giphy_key) -> list[dict]:
+    """GIPHY's best matches for `words`, fit for all ages; none when it can't be asked."""
+    asked = urllib.parse.urlencode({"q": words[:50], "api_key": key(), "limit": most, "rating": "g"})
     request = urllib.request.Request(f"{SEARCH}?{asked}", headers={"User-Agent": "Mozilla/5.0"})
     try:
         with open_url(request, timeout=10) as answer:
-            gif = random.choice(json.load(answer)["data"])["images"]["fixed_height"]
-        return gif["url"], round(int(gif["width"]) / int(gif["height"]), 2)
-    except (OSError, ValueError, LookupError, ZeroDivisionError) as error:
+            return list(json.load(answer)["data"])
+    except (OSError, ValueError, LookupError) as error:
         print(f"[gifs] none for {words!r}: {type(error).__name__}", flush=True)  # not `error`: it may hold the key
-        return None
+        return []
+
+
+def sent_as(gif: dict) -> tuple[str, float]:
+    """(address, width / height), as the chat takes one."""
+    size = gif["images"]["fixed_height"]
+    return size["url"], round(int(size["width"]) / int(size["height"]), 2)
+
+
+def find(words: str, **how) -> tuple[str, float] | None:
+    """A GIF for `words`, as the chat takes it, or None."""
+    found = search(words, AMONG, **how)
+    return sent_as(random.choice(found)) if found else None

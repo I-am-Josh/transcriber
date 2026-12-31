@@ -87,7 +87,8 @@ A bar floats at the bottom of the window:
     (spoken by Kokoro on this Mac)**: Claude does both.
 - Asked in the call, aloud or typed, it also puts these in the group's chat: a **GIF** ("send a funny cat
   GIF", from GIPHY), a **drawing** ("draw a dog on a bike", about 10 seconds), and the **GIF game** ("let's play
-  a game"): it sends a GIF, whoever types first what it shows wins the round, and the first to win three wins.
+  a game"): it sends a GIF, whoever types or says first what it shows wins the round, and the first to win three
+  wins. It can be about anything ("with famous actors": Claude finds the GIFs in about 10 seconds), and "typing only" or "speaking only" works.
   "Stop the game" ends it, and so do two rounds in a row that nobody gets.
 - While it's switched on and its tab is open, it also answers private messages on
   Convose, corrects the English in them (❌ ✅) and gives their level, as in the group.
