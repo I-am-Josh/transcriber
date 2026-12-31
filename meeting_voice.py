@@ -28,6 +28,7 @@ from typing import Callable
 
 import numpy as np
 
+import bot_name
 import call_events
 import group_icon
 
@@ -316,6 +317,7 @@ class Voice:
         self.voice_name = self.saved_voice()
         self.auto_groups = self.saved().get("auto_groups") is not False  # it opens groups by itself
         self.audience = self.saved_audience()
+        bot_name.use(self.saved().get("name"))  # till the tab says it
         self.in_call = False  # it was put in the call: dictate.py says so
         self.work = queue.Queue()  # items said but not yet made into audio
         self.speech = queue.Queue()  # items ready for the tab
@@ -359,6 +361,12 @@ class Voice:
         self.loading = False
         self.lock = threading.Lock()
         threading.Thread(target=self.make_speech, daemon=True).start()
+
+    def call_it(self, name: str | None):
+        """The tab says what its account is called."""
+        if bot_name.use(name):
+            print(f"[voice] the voice bot is called {bot_name.name}", flush=True)
+            self.save("name", bot_name.name)
 
     def saved(self) -> dict:
         try:
@@ -437,9 +445,12 @@ class Voice:
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 origin = self.headers.get("Origin", "")
-                if self.path != "/speech" or (origin and not LOCAL.match(origin)):
+                # /speech?as=Covo: what its account, and so the bot, is called.
+                path, _, query = self.path.partition("?")
+                if path != "/speech" or (origin and not LOCAL.match(origin)):
                     self.send_error(404)
                     return
+                voice.call_it(urllib.parse.parse_qs(query).get("as", [None])[0])
                 connection = self.connection
 
                 def alive():
@@ -510,6 +521,7 @@ class Voice:
                             answer = json.dumps({"shows": shows}).encode() if shows else None
                     elif path == "/direct":
                         said = json.loads(body.decode("utf-8", "replace"))
+                        voice.call_it(said.get("as"))
                         reply = None
                         if said.get("invited"):
                             reply = {"go": True} if voice.on_invited is not None and voice.on_invited() else None

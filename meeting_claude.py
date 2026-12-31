@@ -26,6 +26,7 @@ from typing import NamedTuple
 
 import call_events
 import call_log
+import bot_name
 from meeting import BOT, CALL_BOT, OWNER, Line, format_line
 
 ROOM = "Room"  # the speaker of a note from the Convose call itself
@@ -65,7 +66,9 @@ CALLED = re.compile(rf"\b(?:hello|hi|hey),?\s+{_CALLED}\b"
 # are caught too, but only where people put a name they're calling. Better to
 # answer when it wasn't called than to miss it.
 _SOUNDS = (r"(?!lots?\b|loads?\b)(?:(?:[ckgpqt]?h?l)(?:au|aw|ou|ow|oa|oo|o)(?:d|t|th|ds|ts|dt)(?:e|ie|y|ia)?"
-           r"|claw|lord|s?quad|cla(?:ud|wd)\w?|clode|glauc|cl[ao]ck)")
+           r"|claw|lord|s?quad|cla(?:ud|wd)\w?|clode|glauc|cl[ao]ck"
+           # Covo: "Hey Cavo", "What do you think, Kabo?" (25 of 28 spoken by computer voices, 2026-12-31).
+           r"|[ck](?:o|a|oa|ou|u)[vb]b?(?:o|oh|oe|ow)|cover|covid)")
 SOUNDS_FIRST = re.compile(rf"((?:^|[.?!]\s+)(?:{_BEFORE}[,\s]+)*){_SOUNDS}(?=\s*(?:[,?!]|\.(?:\s|$)|$))", re.IGNORECASE)
 # "Hey Clockbot", "Hey quad bots", "Did you hear my question, Wodbot?"
 SOUNDS_BOT = re.compile(r"(\b(?:hello|hi|hey),?\s+(?:u[hm],?\s+)?|,\s*)\w{2,8}[ -]?(?:bots?|wot)(?=\s*(?:[,.?!]|$))",
@@ -77,7 +80,7 @@ SOUNDS_LAST = re.compile(rf"(,\s*){_SOUNDS}(?=\s*[.?!]*\s*$)", re.IGNORECASE)
 def fix_name(text: str) -> str:
     """`text` with its misheard name put right where someone calls it."""
     for pattern in (SOUNDS_FIRST, SOUNDS_HEY, SOUNDS_LAST):
-        text = pattern.sub(r"\1Claude", text)
+        text = pattern.sub(lambda found: found[1] + bot_name.name, text)
     return SOUNDS_BOT.sub(r"\1ClaudeBot", text)
 
 
@@ -522,8 +525,8 @@ def prompt_for(audience: str) -> str:
 
 def call_prompt_for(audience: str, chat_only: bool = False) -> str:
     if chat_only:
-        return CHAT_PROMPT + CHAT_USERS_PROMPT if audience == "Users" else CHAT_PROMPT
-    return CALL_PROMPT + USERS_PROMPT if audience == "Users" else CALL_PROMPT
+        return bot_name.called(CHAT_PROMPT + CHAT_USERS_PROMPT if audience == "Users" else CHAT_PROMPT)
+    return bot_name.called(CALL_PROMPT + USERS_PROMPT if audience == "Users" else CALL_PROMPT)
 
 
 def talks_to_claudebot(line: Line) -> bool:
@@ -1324,7 +1327,7 @@ class CallClaude(MeetingClaude):
         if self.answering_chat:  # posted, so read; aloud, it's heard once it plays
             # Else what someone is saying aloud right now would count as said before it.
             self.last_said, self.chat_said = aloud, self.last_said
-            self.recent.append(f"{YOU_SAID} {text}")
+            self.recent.append(f"{bot_name.called(YOU_SAID)} {text}")
         else:  # from now, not once it plays: on a busy Mac that can take 5 s
             self.spoke_last = self.unplayed = True
 
@@ -1343,7 +1346,7 @@ class CallClaude(MeetingClaude):
         self.answers = []
         self.spoke_last, self.unplayed = True, False
         if text:
-            self.recent.append(f"{YOU_SAID} {text}")
+            self.recent.append(f"{bot_name.called(YOU_SAID)} {text}")
         self.heard_line = text
         if "?" in text:
             self.asked_before = [*self.asked_before, text][-3:]
@@ -1526,7 +1529,7 @@ class CallClaude(MeetingClaude):
         look = super().ask(batch, False, room)
         if look and look.write:  # also when its line is held back: writing interrupts nobody
             self.on_write(look.write)
-            self.recent.append(f"{YOU_WROTE} {' '.join(look.write.split())}")  # so it isn't written again
+            self.recent.append(f"{bot_name.called(YOU_WROTE)} {' '.join(look.write.split())}")  # so it isn't written again
         if look and (look.write or look.say and not self.withheld):
             self.owed_from = None
         if look and look.topic and not self.aloud:
@@ -1576,6 +1579,6 @@ class ChatClaude(CallClaude):
     def played(self, seconds=0.0, text=""):
         """The voice has said `text`: what people say next may be an answer to it."""
         self.last_said = self.clock()
-        self.recent.append(f"{YOU_SAID} {text}")
+        self.recent.append(f"{bot_name.called(YOU_SAID)} {text}")
         # Not through CallClaude's: "Sam joined the call." may be its own words.
         MeetingClaude.hear_room(self, f'Your voice said aloud: "{text}"')

@@ -16,6 +16,7 @@ import time
 
 import numpy as np
 
+import bot_name
 import call_events
 import call_log
 
@@ -561,7 +562,7 @@ class CallBot:
                 self.waiting = None
         self.together.claude_in_it()
         self.claude.played(seconds, text)
-        self.definitions.hear("Claude", text)
+        self.definitions.hear(bot_name.name, text)
         call_log.write("call", CALL_BOT, text, now)
         self.on_said(Line(CALL_BOT, now, now, text))
 

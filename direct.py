@@ -16,6 +16,7 @@ import re
 import threading
 from pathlib import Path
 
+import bot_name
 import call_events
 import pictures
 from corrections import ask_claude
@@ -153,9 +154,9 @@ def prompt(about: str = PROMPT) -> str:
     try:
         faq = FAQ.read_text().strip()
     except OSError:
-        return about
+        return bot_name.called(about)
     here = ' (where it says "here", say "in a private message to me")' if about is GROUP_PROMPT else ""
-    return f"{about}\nHow to answer what people often ask, for you only{here}:\n\n{faq}\n"
+    return bot_name.called(f"{about}\nHow to answer what people often ask, for you only{here}:\n\n{faq}\n")
 
 
 def line(name: str, message: dict) -> str:

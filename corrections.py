@@ -11,6 +11,7 @@ import re
 import tempfile
 import threading
 
+import bot_name
 from meeting_claude import _answer, find_claude, stream
 from pictures import numbered
 
@@ -357,7 +358,7 @@ class Corrector:
         with self.judging:
             while self.wishes and not self.stopped.is_set():
                 name, lines = self.wishes[0]
-                answer = self.ask(WISH_PROMPT, lines).strip().rstrip(".").upper()
+                answer = self.ask(bot_name.called(WISH_PROMPT), lines).strip().rstrip(".").upper()
                 self.wishes.pop(0)
                 wanted = {"ON": True, "OFF": False}.get(answer)
                 if wanted is None or wanted != (name in self.unwanted):
