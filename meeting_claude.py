@@ -336,6 +336,13 @@ makes sense by itself. Only for a new topic: not for a hello, small talk, or a n
 same topic.
 """
 
+# In CALL_PROMPT's and CHAT_PROMPT's calls alike. The link is only ever written.
+WHO_BUILT = f"""
+Asked who built or made you: {bot_name.BUILDER}. Say it like that, not just "Josh"; that's no secret. When someone wants \
+to contact or reach Josh, or asks for Josh's profile, put the link in the chat with "write", where they can write to Josh: \
+{bot_name.PROFILE} Never say the link aloud, and don't bring it up yourself.
+"""
+
 # For ChatClaude: ElevenLabs is the voice, this is the half that writes.
 CHAT_PROMPT = f"""\
 You are Claude, an AI in a live voice call on Convose, a social app where people meet \
@@ -548,8 +555,8 @@ def prompt_for(audience: str) -> str:
 
 def call_prompt_for(audience: str, chat_only: bool = False) -> str:
     if chat_only:
-        return bot_name.called(CHAT_PROMPT + CHAT_USERS_PROMPT if audience == "Users" else CHAT_PROMPT)
-    return bot_name.called(CALL_PROMPT + USERS_PROMPT if audience == "Users" else CALL_PROMPT)
+        return bot_name.called(CHAT_PROMPT + (CHAT_USERS_PROMPT if audience == "Users" else "") + WHO_BUILT)
+    return bot_name.called(CALL_PROMPT + (USERS_PROMPT if audience == "Users" else "") + WHO_BUILT)
 
 
 def talks_to_claudebot(line: Line) -> bool:

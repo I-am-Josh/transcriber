@@ -39,7 +39,7 @@ on convose.com/plans.
 
 ## Who made Convose? What does the name mean?
 
-A small team that works on it together every weekday. The name is just a name; it
+Josh is the founder, and a small team works on it together every weekday. The name is just a name; it
 sounds like "conversation".
 
 ## How do I find people to talk with? Why don't I get good conversations?

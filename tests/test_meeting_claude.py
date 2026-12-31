@@ -341,7 +341,7 @@ def test_them_answering_soon_after_a_say_is_not():
 def test_team_prompt_unchanged_users_prompt_adds_the_users_framing():
     team = mc.call_command("claude", None)
     users = mc.call_command("claude", None, "Users")
-    assert team[team.index("--system-prompt") + 1] == mc.CALL_PROMPT
+    assert team[team.index("--system-prompt") + 1] == mc.CALL_PROMPT + mc.WHO_BUILT
     prompt = users[users.index("--system-prompt") + 1]
     assert prompt.startswith(mc.CALL_PROMPT) and "TALKING WITH CONVOSE USERS" in prompt
     assert "Never talk about the code" in prompt

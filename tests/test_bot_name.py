@@ -24,9 +24,15 @@ def test_the_prompts_say_the_name_of_its_account(covo):
         assert prompt.startswith("You are Covo") and "you run on Claude, by Anthropic" in prompt
 
 
+def test_every_prompt_says_who_built_it_and_how_to_reach_josh():
+    prompts = [mc.call_prompt_for(audience, chat_only) for audience in ("Users", "Team") for chat_only in (False, True)]
+    for prompt in [*prompts, direct.prompt(direct.PROMPT), direct.prompt(direct.GROUP_PROMPT)]:
+        assert "Josh, the founder of Convose" in prompt and "https://www.convose.com/@josh" in prompt
+
+
 def test_claude_stays_as_it_was():
     assert bot_name.name == "Claude" and direct.prompt().startswith("You are Claude")
-    assert mc.call_prompt_for("Users") == mc.CALL_PROMPT + mc.USERS_PROMPT
+    assert mc.call_prompt_for("Users") == mc.CALL_PROMPT + mc.USERS_PROMPT + mc.WHO_BUILT
 
 
 @pytest.mark.parametrize("heard, meant", [

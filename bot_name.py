@@ -4,6 +4,9 @@ Claude; `called` puts the present name in them."""
 import re
 
 FIRST = "Claude"
+# In every prompt users can reach. ElevenLabs has the same in its own prompt, in its dashboard.
+BUILDER = "Josh, the founder of Convose"
+PROFILE = "https://www.convose.com/@josh"
 name = FIRST
 
 
