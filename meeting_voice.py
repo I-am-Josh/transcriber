@@ -318,7 +318,8 @@ class Voice:
         self.auto_groups = self.saved().get("auto_groups") is not False  # it opens groups by itself
         self.audience = self.saved_audience()
         bot_name.use(self.saved().get("name"))  # till the tab says it
-        self.in_call = False  # it was put in the call: dictate.py says so
+        self.face = self.saved().get("face") is True  # its camera shows its face in calls
+        self.in_call = False  # it was started: dictate.py says so
         self.work = queue.Queue()  # items said but not yet made into audio
         self.speech = queue.Queue()  # items ready for the tab
         self.ids = itertools.count(1)
@@ -492,7 +493,7 @@ class Voice:
                 body = self.rfile.read(length)
                 # Handed on before answering, so it is in when the tab hears back.
                 # For /hear: {"withdrawn": id, "speech": chance (when it can tell)}; for /direct: what direct.py returns.
-                # "elevenLabs", with /hear and /log: ElevenLabs is to talk in the call now.
+                # With /hear and /log, "elevenLabs": ElevenLabs is to talk in the call now, and "face": its camera is to be on.
                 answer = None
                 try:
                     if path == "/hear":
@@ -507,7 +508,7 @@ class Voice:
                             chance = voice.on_call(pcm, chance, speaking_in(query), levels_in(query),
                                                    "true" in urllib.parse.parse_qs(query).get("behind", []))
                         said = {"withdrawn": voice.withdrawn, "voice": voice.voice_name, "hums": voice.hums,
-                                "elevenLabs": voice.elevenlabs and voice.in_call}
+                                **voice.wanted()}
                         if chance is not None:
                             said["speech"] = round(float(chance), 3)
                         answer = json.dumps(said).encode()
@@ -559,7 +560,7 @@ class Voice:
                             voice.on_played(playing.group(2), seconds)
                         if text in GIVING_WAY and voice.on_give_way is not None:
                             voice.on_give_way(GIVING_WAY[text])
-                        answer = json.dumps({"elevenLabs": voice.elevenlabs and voice.in_call}).encode()
+                        answer = json.dumps(voice.wanted()).encode()
                     else:
                         text = body.decode("utf-8", "replace").strip()
                         if text and voice.on_room is not None:
@@ -660,6 +661,15 @@ class Voice:
         self.save("auto_groups", on)
         if not on:
             self.group = None  # nor one the tab hasn't opened yet
+
+    def set_face(self, on: bool) -> None:
+        """Whether its camera shows its face in calls from now on, also in the one it's in, remembered."""
+        self.face = on
+        self.save("face", on)
+
+    def wanted(self) -> dict:
+        """What the tab is told with each answer to /hear and /log."""
+        return {"elevenLabs": self.elevenlabs and self.in_call, "face": self.face}
 
     def open_group(self, bye: str | None = None, after_load: bool = False, asked: bool = False) -> None:
         """Have the tab create a group, with one of the English icons, and start

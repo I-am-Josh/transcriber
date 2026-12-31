@@ -1653,7 +1653,8 @@ class Dictation:
         self.main_window = MainWindow(on_call=self.set_call_bot, on_meeting=self.toggle_meeting_notes,
                                       voices=list(CHOICES), voice=self.voice.voice_name,
                                       on_voice=self.set_voice, auto_groups=self.voice.auto_groups,
-                                      on_auto_groups=self.voice.set_auto_groups)
+                                      on_auto_groups=self.voice.set_auto_groups,
+                                      face=self.voice.face, on_face=self.voice.set_face)
         self.voice_log = VoiceLog(self.main_window.log_pane, bottom_space=BAR_SPACE)
         call_events.listener = lambda event: self.ui(self.voice_log.add, event)
         self.main_window.show()
@@ -1746,8 +1747,8 @@ class Dictation:
             return bot.feed(pcm, time.time(), speech, shown, levels, behind)
         return speech
 
-    # Main thread: the window's "Voice bot" buttons. `audience` is
-    # "Team" or "Users"; None takes it out of the call.
+    # Main thread: the window's "Start voice bot" and "Stop voice bot" buttons.
+    # `audience` is "Team" or "Users"; None stops it.
     def set_call_bot(self, audience):
         self.voice.in_call = False  # ElevenLabs stops at once, whatever Claude is doing
         if self.call_bot is not None:

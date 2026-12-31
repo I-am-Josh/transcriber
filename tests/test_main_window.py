@@ -213,9 +213,9 @@ def test_the_bar_fits_the_smallest_window():
 def test_the_buttons_say_what_they_do():
     window, _ = offscreen()
     content = window.window.contentView()
-    assert find(content, "Voice bot → call · Users") and find(content, "Voice bot → call · Team")
+    assert find(content, "Start voice bot · Users") and find(content, "Start voice bot · Team")
     window.set_call("Users")
-    assert find(content, "Take the voice bot out of the call · Users")
+    assert find(content, "Stop voice bot · Users")
 
 
 def test_auto_groups_can_be_turned_off_and_the_users_tip_says_what_it_does_then():
@@ -224,13 +224,22 @@ def test_auto_groups_can_be_turned_off_and_the_users_tip_says_what_it_does_then(
                            auto_groups=True, on_auto_groups=done.append)
     content = window.window.contentView()
     assert window.groups_box.title() == "Auto create and join groups" and window.groups_box.state()
-    assert "new English group" in find(content, "Voice bot → call · Users").toolTip()
+    assert "new English group" in find(content, USERS).toolTip()
     window.groups_box.performClick_(None)
     assert done == [False] and not window.groups_box.state()
-    tip = find(content, "Voice bot → call · Users").toolTip()
-    assert "new English group" not in tip and "join a call from" in tip and "calls it" in tip
+    tip = find(content, USERS).toolTip()
+    assert "new English group" not in tip and "doesn't join a call by itself" in tip and "calls it" in tip
     assert "someone calls it" in window.groups_box.toolTip()
     window.groups_box.performClick_(None)
     assert done == [False, True]
     assert not mw.MainWindow(on_call=print, on_meeting=print, voices=["Puck"], voice="Puck", on_voice=print,
                              auto_groups=False).groups_box.state()
+
+
+def test_its_face_on_camera_is_off_until_its_turned_on():
+    done = []
+    window = mw.MainWindow(on_call=print, on_meeting=print, voices=["Puck"], voice="Puck", on_voice=print, on_face=done.append)
+    assert window.face_box.title() == "Show expressions on camera" and not window.face_box.state()
+    window.face_box.performClick_(None)
+    window.face_box.performClick_(None)
+    assert done == [True, False]

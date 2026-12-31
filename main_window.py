@@ -22,25 +22,30 @@ BAR_SPACE = 194  # pt kept clear under the notes, so the bar never covers them
 BAR_GAP = 18  # pt between the bar and the window's bottom edge
 BAR_BUTTON_HEIGHT = 44  # every control in the bar, menu included
 BAR_FONT = 15
-CALL_TITLES = {"Users": "Voice bot → call · Users", "Team": "Voice bot → call · Team"}
+# Not "in the call": with GROUPS_TITLE off, or for the team, it's in none until someone brings it to one.
+CALL_TITLES = {"Users": "Start voice bot · Users", "Team": "Start voice bot · Team"}
 LOG_TITLES = {False: "Voice bot log", True: "Hide voice bot log"}
 MEETING_TITLES = {False: "Start meeting notes", True: "End meeting notes"}
 # What things do, shown on hover.
 CALL_TIPS = {
-    "Users": "Puts the voice bot chosen above in a call with Convose users: in a new English group, or in "
-             "the call its browser tab is already in. Opens that tab, and starts the web app, if they aren't open yet.",
+    "Users": "Turns on the voice bot chosen above, for Convose users: it creates a new English group and joins its "
+             "call, or goes on in the call its browser tab is already in. Opens that tab, and starts the web app, if "
+             "they aren't open yet.",
     # With GROUPS_TITLE off.
-    "Users, no group": "Puts the voice bot chosen above in a call with Convose users: join a call from the bot's "
-                       "browser tab, or it creates a group once someone calls it. Opens that tab, and starts the web "
-                       "app, if they aren't open yet.",
-    "Team": "Puts the voice bot chosen above in a call with the Convose team: join the call from the bot's "
-            "browser tab. Opens that tab, and starts the web app, if they aren't open yet.",
+    "Users, no group": "Turns on the voice bot chosen above, for Convose users. It doesn't join a call by itself: join "
+                       "one from its browser tab, or it goes to one once someone invites it or calls it. Opens that "
+                       "tab, and starts the web app, if they aren't open yet.",
+    "Team": "Turns on the voice bot chosen above, for the Convose team. It doesn't join a call by itself: join one "
+            "from its browser tab. Opens that tab, and starts the web app, if they aren't open yet.",
 }
 GROUPS_TITLE = "Auto create and join groups"
 GROUPS_TIP = ("On: with Users, the voice bot creates a new English group and joins its call. When people there have "
               "talked with each other for 5 minutes without needing it, it leaves and does the same again. "
-              "Off: it stays in the call you put it in, and creates a group only when someone calls it on Convose "
+              "Off: it stays in the call it's in, and creates a group only when someone calls it on Convose "
               "while it's in no call. In Team calls it never creates groups.")
+FACE_TITLE = "Show expressions on camera"
+FACE_TIP = ("On: the voice bot's camera is on in calls and shows its face, live: listening, thinking, talking, happy or "
+            "surprised. Off: its camera stays off. It can be changed during a call.")
 MEETING_TIPS = {
     False: "Your private meeting notes: both sides of the call written down, "
            "with ClaudeBot's notes and the tasks you ask it for",
@@ -97,6 +102,9 @@ class MainDelegate(AppKit.NSObject):
     def groupsClicked_(self, sender):
         self.owner.set_auto_groups(bool(sender.state()))
 
+    def faceClicked_(self, sender):
+        self.owner.on_face(bool(sender.state()))
+
     def voiceChanged_(self, sender):
         self.owner.on_voice(self.owner.voices[sender.indexOfSelectedItem()])
 
@@ -111,16 +119,18 @@ def fill(view, parent):
 class MainWindow:
     def __init__(self, on_call: Callable[[str | None], None], on_meeting: Callable[[], None],
                  voices: list[str], voice: str | None, on_voice: Callable[[str], None],
-                 auto_groups: bool = True, on_auto_groups: Callable[[bool], None] = lambda on: None):
-        """`on_call` puts ClaudeBot in the call for "Users" or "Team" (None
-        takes it out), `on_meeting` starts or ends meeting notes (shown in
+                 auto_groups: bool = True, on_auto_groups: Callable[[bool], None] = lambda on: None,
+                 face: bool = False, on_face: Callable[[bool], None] = lambda on: None):
+        """`on_call` starts the voice bot for "Users" or "Team" (None
+        stops it), `on_meeting` starts or ends meeting notes (shown in
         `notes_pane`), and `on_voice` picks one of `voices` (`voice` is shown).
-        `on_auto_groups` is told when that is turned on or off."""
+        `on_auto_groups` and `on_face` (its face on camera) are told when those are turned on or off."""
         self.on_call = on_call
         self.on_meeting = on_meeting
         self.voices, self.voice, self.on_voice = voices, voice, on_voice
         self.auto_groups, self.on_auto_groups = auto_groups, on_auto_groups
-        self.call = None  # the audience ClaudeBot is in the call for, if it is
+        self.on_face = on_face
+        self.call = None  # the audience the voice bot is on for, if it is
         self.meeting = False  # meeting notes are running
         self.delegate = MainDelegate.alloc().init()
         self.delegate.owner = self
@@ -191,8 +201,11 @@ class MainWindow:
         self.bar_rows.setEdgeInsets_(AppKit.NSEdgeInsets(12, 14, 12, 14))
         self.bar_rows.setTranslatesAutoresizingMaskIntoConstraints_(False)
         self.bar_rows.addArrangedSubview_(self.voice_menu())
-        self.groups_box = self.make_groups_box()
-        self.bar_rows.addArrangedSubview_(self.groups_box)
+        self.groups_box = self.make_box(GROUPS_TITLE, "groupsClicked:", auto_groups, GROUPS_TIP)
+        self.face_box = self.make_box(FACE_TITLE, "faceClicked:", face, FACE_TIP)
+        boxes = AppKit.NSStackView.stackViewWithViews_([self.groups_box, self.face_box])
+        boxes.setSpacing_(24)
+        self.bar_rows.addArrangedSubview_(boxes)
         self.bar_rows.addArrangedSubview_(self.bar_row)
         self.bar.addSubview_(self.bar_rows)
         for constraint in (
@@ -232,15 +245,15 @@ class MainWindow:
             menu.intrinsicContentSize().width + 2 * BAR_BUTTON_HEIGHT * 0.4).setActive_(True)
         menu.setTarget_(self.delegate)
         menu.setAction_("voiceChanged:")
-        menu.setToolTip_("Which voice bot goes in the call, and who does what in it. "
+        menu.setToolTip_("Which voice the bot uses in calls, and who does what in them. "
                          "It can be changed during a call.")
         return menu
 
-    def make_groups_box(self):
-        box = AppKit.NSButton.checkboxWithTitle_target_action_(GROUPS_TITLE, self.delegate, "groupsClicked:")
+    def make_box(self, title: str, action: str, on: bool, tip: str):
+        box = AppKit.NSButton.checkboxWithTitle_target_action_(title, self.delegate, action)
         box.setFont_(AppKit.NSFont.systemFontOfSize_weight_(BAR_FONT, AppKit.NSFontWeightSemibold))
-        box.setState_(self.auto_groups)
-        box.setToolTip_(GROUPS_TIP)
+        box.setState_(on)
+        box.setToolTip_(tip)
         return box
 
     def set_auto_groups(self, on: bool) -> None:
@@ -256,8 +269,8 @@ class MainWindow:
                 tip = "Users, no group" if audience == "Users" and not self.auto_groups else audience
                 self.add_button(title, "callClicked:", CALL_TIPS[tip], audience)
         else:
-            self.add_button(f"Take the voice bot out of the call · {self.call}", "callClicked:",
-                            "The voice bot stops listening, talking and writing. Its browser tab stays in the call.", "remove")
+            self.add_button(f"Stop voice bot · {self.call}", "callClicked:",
+                            "The voice bot stops listening, talking and writing. If its browser tab is in a call, it stays there.", "remove")
         self.add_button(MEETING_TITLES[self.meeting], "meetingClicked:", MEETING_TIPS[self.meeting])
         self.add_button(LOG_TITLES[not self.log_pane.isHidden()], "logClicked:",
                         "Exactly what Claude hears in the call and is sent, as it happens, and what the voice bot says and writes")
