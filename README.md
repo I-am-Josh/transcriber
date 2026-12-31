@@ -5,6 +5,13 @@ Private, offline hold-to-talk dictation for macOS, using NVIDIA Parakeet on Appl
 Hold **fn** and talk ("uh" and "um" are left out). A box at the bottom of the screen shows the words
 as you say them; let go and the text is typed wherever your cursor is.
 
+It listens to whichever mic the Mac is using, and moves over when you plug a headset in or out.
+
+For now, until dictation is accurate, a box shows each take with **✓ Right** and **✗ Wrong**
+under it, until you click one or talk again. The sound and text of every take are kept on this
+Mac only, for 14 days, in `~/Library/Application Support/Transcriber/takes` (`takes.py`), to
+try other models and settings on.
+
 Set **System Settings → Keyboard → Press 🌐 key to** to **Do Nothing**, or macOS
 will also open emoji, Apple Dictation or switch input source when you press fn.
 

@@ -37,6 +37,7 @@ from meeting import BOT, OWNER, Line, format_line, SilenceWatch, Transcript, def
 import call_events
 import call_log
 import convose_app
+import takes
 import voice_notes
 from dev_server import STARTING as DEV_STARTING, DevServer, TAB_RECONNECTS, open_tab
 from call_bot import LINE_SPEECH, CallBot
@@ -194,6 +195,18 @@ def touched_at():
         Quartz.CGEventSourceSecondsSinceLastEventType(Quartz.kCGEventSourceStateHIDSystemState, kind)
         for kind in (Quartz.kCGEventKeyDown, Quartz.kCGEventLeftMouseDown)
     )
+
+
+def key_pressed_at():
+    """When you last pressed a real key."""
+    return time.time() - Quartz.CGEventSourceSecondsSinceLastEventType(
+        Quartz.kCGEventSourceStateHIDSystemState, Quartz.kCGEventKeyDown)
+
+
+def clicks():
+    """How many times the mouse has been clicked, ever."""
+    return Quartz.CGEventSourceCounterForEventType(
+        Quartz.kCGEventSourceStateHIDSystemState, Quartz.kCGEventLeftMouseDown)
 
 
 def carries_on(text, unstopped_at, touched):
@@ -754,6 +767,7 @@ class Microphone:
         self.on_audio = on_audio
         self.busy = busy
         self.device = None  # the default input when the stream was opened
+        self.name = None
         self.stream = None
         self.last_heard = time.monotonic()
         self.failing = False
@@ -776,7 +790,8 @@ class Microphone:
             )
             self.stream.start()
             self.last_heard = time.monotonic()
-            print(f"Microphone: {sd.query_devices(kind='input')['name']}", flush=True)
+            self.name = sd.query_devices(kind="input")["name"]
+            print(f"Microphone: {self.name}", flush=True)
             self.failing = False
         except Exception as error:
             self.stream = None
@@ -1185,6 +1200,9 @@ class Dictation:
         self.to_claude = False  # Control was held as fn came up: the text goes to Claude
         self.touched = 0.0  # when a key or the mouse was last pressed, as of fn-down
         self.unstopped_at = 0.0  # when the last take was pasted without its full stop
+        self.clicks_then = 0  # clicks() at that moment
+        self.mic = None  # the Microphone, from main()
+        self.check = takes.CheckBox(self.take_marked)
         self.main_window = None  # from open_window()
         self.status = "Starting Transcriber…"
         # "start" / "stop" (fn), "switch" (model), "meeting_start" / "meeting" (lines to write down)
@@ -1270,6 +1288,7 @@ class Dictation:
             self.touched = touched_at()
             wake_accessibility()
             self.menu.set_listening(True)
+            self.check.hide()
             self.overlay.listen(self.take_level)  # right away, even while the model loads
             self.events.put("start")
 
@@ -1285,6 +1304,18 @@ class Dictation:
 
     def ui(self, method, *args):
         AppHelper.callAfter(method, *args)
+
+    # Main thread
+    def take_marked(self):
+        """✓ or ✗ was clicked. If that's all that was done since the take was typed,
+        you're still right behind it (see carries_on)."""
+        if clicks() == self.clicks_then + 1 and key_pressed_at() < self.unstopped_at:
+            self.unstopped_at = time.time()
+
+    # Main thread
+    def ask_if_right(self, text, path):
+        if path is not None and not self.recording:
+            self.check.ask(text, path)
 
     def set_status(self, text, opens_settings=False, announce=True):
         self.status = text
@@ -1420,12 +1451,19 @@ class Dictation:
             # One full pass over the whole recording is a little more accurate
             # than the live preview.
             start = time.time()
-            said = drop_hesitations(fix_words(transcribe(model, audio), fixes))
+            raw = transcribe(model, audio)
+            said = drop_hesitations(fix_words(raw, fixes))
             text = drop_full_stop(said)
             if not text:
                 print(f"[gate] no words in {len(audio) / SAMPLE_RATE:.2f}s of audio", flush=True)
             if is_guess(text, audio, self.line_speech, DICTATED_SPEECH):
                 text = ""
+            take = takes.save(
+                heard, text=text, raw=raw, model=loaded, mic=self.mic and self.mic.name,
+                room=db(noise) if noise is not None else None, loudest=db(loudest_run(heard)),
+                speech_from=onset / SAMPLE_RATE)
+            if text:
+                self.ui(self.ask_if_right, text, take)
             if not text:
                 self.ui(self.overlay.hide)
                 continue
@@ -1455,6 +1493,7 @@ class Dictation:
             # A new sentence behind the last take: give that one its full stop back.
             join = landed is True and carries_on(text, self.unstopped_at, self.touched)
             self.unstopped_at = time.time() if landed and text != said else 0.0
+            self.clicks_then = clicks()
             if join:
                 text = ". " + text
             if not type_text(text + " ", keep_on_clipboard=not landed, backspace=join):
@@ -1926,9 +1965,11 @@ def main():
     app.setMainMenu_(build_main_menu(menu_bar.actions))
     dictation.open_window()
     call_log.prune()
+    takes.prune()
     threading.Thread(target=dictation.run, daemon=True).start()
 
     mic = Microphone(dictation.on_audio, busy=lambda: dictation.recording)
+    dictation.mic = mic
     mic.open()
     mic.watch()
     try:
