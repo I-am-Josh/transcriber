@@ -307,3 +307,23 @@ def test_it_tells_what_a_picture_shows(monkeypatch):
     assert content(given)[1]["url"] == "u1"
     direct, given = shown(monkeypatch, gone=("u1",))
     assert direct.picture("u1") is None and given == []
+
+
+def test_it_tests_them_on_their_own_mistakes_and_keeps_what_they_know():
+    note = '<test>{"on": true, "language": "Spanish", "right": [1], "wrong": []}</test>'
+    direct, asked = make(f"<message>Right! Next: ...</message>\n{note}", raw=True)
+    chat = says("❌ I goed home\n✅ I went home", "test me please on my english", me=(0,))
+    out = direct.reply("Sam", chat, chat="bot-sam", person="sam", mistakes=["❌ I am agree\n✅ I agree"])
+    assert out == {"text": "Right! Next: ..."}
+    assert "1. ❌ I am agree ✅ I agree" in asked[-1][1] and "2. ❌ I goed home ✅ I went home" in asked[-1][1]
+    assert direct.cards.people["sam"]["language"] == "Spanish" and direct.cards.testing("sam")
+    # Their answers are judged with the card, not corrected again beside it.
+    asked.clear()
+    direct.reply("Sam", [*chat, *says("yesterday I goed to the big shop")], chat="bot-sam", person="sam")
+    assert len(asked) == 1 and "A test is on" in asked[0][1]
+
+
+def test_mistakes_it_corrects_become_their_cards():
+    direct, _ = english(mistakes=[("I goed home", "I went home")])
+    direct.reply("Sam", says("yesterday I goed home"), chat="bot-sam", person="sam")
+    assert [card["right"] for card in direct.cards.people["sam"]["cards"]] == ["I went home"]

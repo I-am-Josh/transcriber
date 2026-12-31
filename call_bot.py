@@ -25,6 +25,7 @@ from corrections import Corrector
 from definitions import Definitions
 from direct import DirectMessages
 from drawings import Drawings
+from flashcards import Flashcards
 from game_host import GameHost
 from gif_game import GifGame
 from meeting import CALL, CALL_BOT, Line
@@ -169,10 +170,13 @@ class CallBot:
         self.claudes = {False: claude, True: chat_claude}  # by whether ElevenLabs talks
         self.with_elevenlabs = voice.elevenlabs
         self.claude = self.new_claude()
-        self.corrector = Corrector(self.post, rate=self.voice.rate_english)
+        self.cards = Flashcards()
+        self.ids = {}  # name -> id of who is or was in the call, for their cards; not names two of them have
+        self.corrector = Corrector(self.post, rate=self.voice.rate_english,
+                                   keep=lambda name, text: self.cards.add(self.ids.get(name), text))
         self.definitions = Definitions(self.post)
         self.together = TalkingTogether()
-        self.direct = DirectMessages(hear=listen)
+        self.direct = DirectMessages(hear=listen, cards=self.cards)
         self.moderator = Moderator(self.post, self.voice.remove)
         self.game = GifGame(self.post, self.voice.send_gif)
         self.drawings = Drawings(self.send_drawing, self.post)
@@ -334,6 +338,10 @@ class CallBot:
         self.claude.hear_room(text, at)
 
     # The voice server's threads
+    def know(self, people):
+        """`people`: {name: id} of those in the call now; "" for a name two of them have."""
+        self.ids |= {str(name): str(id) for name, id in people.items()}
+
     def hear_chat(self, name, text, id=None, earlier=(), shows=None):
         """Someone typed in the group's chat: the same talk as the call's. `shows`: what
         the picture they sent shows."""

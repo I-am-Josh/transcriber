@@ -276,11 +276,12 @@ def ask_claude(prompt: str, text: str, model: str = MODEL, run=stream, claude=No
 
 
 class Corrector:
-    def __init__(self, post, run=stream, claude=None, rate=lambda name, points: None):
+    def __init__(self, post, run=stream, claude=None, rate=lambda name, points: None, keep=lambda name, text: None):
         """`post(text)` puts a message in the group's chat; `rate(name, points)`
-        sets someone's English on their profile."""
+        sets someone's English on their profile; `keep(name, text)` gets each correction posted."""
         self.post = post
         self.rate = rate
+        self.keep = keep
         self.run = run
         self.claude = claude
         self.unwanted = set()  # names of those who asked it to stop
@@ -384,6 +385,7 @@ class Corrector:
                 with self.judging:
                     if name not in self.unwanted and not self.stopped.is_set():
                         self.post(text)
+                        self.keep(name, text)
 
     def check_levels(self) -> None:
         with self.lock:

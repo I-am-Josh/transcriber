@@ -93,6 +93,9 @@ A bar floats at the bottom of the window:
   wins. It can be about anything ("with famous actors": Claude finds the GIFs in about 10 seconds), and "typing only" or "speaking only" works.
   Any other game works too, also one they make up or a mix ("draw something and we guess", "20 questions", "word chain with a GIF
   every few words"): Claude leads it in the chat and the score is kept for it.
+- **Flashcards.** Someone who writes "test me on my English" to it privately gets tested on their own mistakes: those it corrected in that chat
+  and, from 2027-01-01, in calls. It asks for their native language once. What they know comes back after 1, 3, 7, 16 and 35 days. Kept on
+  this Mac in `~/Library/Application Support/Transcriber/flashcards.json`.
   "Stop the game" ends it, and so do two rounds in a row that nobody gets.
 - While it's switched on and its tab is open, it also answers private messages on
   Convose, corrects the English in them (❌ ✅) and gives their level, as in the group.

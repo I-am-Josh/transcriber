@@ -467,3 +467,5 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   chat with writing, GIFs and drawings. While one is on it gets all that's typed and said, and the chat half gets nothing but what it passes
   on. First right answers and the score are plain code. Tried with made-up players: 20 questions, drawings to guess, emoji films, captions, a
   typed-only quiz, a word chain. It can't speak, so with ElevenLabs the voice only says "Game on, watch the chat!".
+- 2027-01-01, flashcards (`flashcards.py`): kept by the person's id, which the tab sends (`/direct` with `person`, and `people` for a call), as two
+  people can share a name. Mistakes from calls before that were only stored by name, so they aren't used. Moves to the backend when Covo is hosted.

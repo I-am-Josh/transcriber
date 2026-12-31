@@ -339,6 +339,7 @@ class Voice:
         self.on_direct = None
         self.on_invited = None  # returns whether it may go to a call it's invited to
         self.on_called = None  # someone calls it and it's in no call: returns whether it opens a group for them
+        self.on_people = None  # called with {name: id} of those in the call
         self.on_direct_level = None  # called with a private chat's id; returns DirectMessages.level()
         # Called when the tab can't make a sound before someone clicks in it.
         self.on_needs_click = None
@@ -527,12 +528,17 @@ class Voice:
                             reply = {"go": True} if voice.on_invited is not None and voice.on_invited() else None
                         elif said.get("called"):
                             reply = {"go": True} if voice.on_called is not None and voice.on_called() else None
+                        elif isinstance(said.get("people"), dict):
+                            if voice.on_people is not None:
+                                voice.on_people(said["people"])
                         elif said.get("judge"):
                             if voice.on_direct_level is not None:
                                 reply = voice.on_direct_level(str(said["chat"]))
                         elif voice.on_direct is not None and said["messages"]:
                             reply = voice.on_direct(str(said["name"]), said["messages"], said.get("call"), said.get("chat"),
-                                                    said.get("invite"), group=bool(said.get("group")))
+                                                    said.get("invite"), group=bool(said.get("group")),
+                                                    **({"person": str(said["person"]), "mistakes": said.get("mistakes") or ()}
+                                                       if said.get("person") else {}))
                         answer = json.dumps(reply).encode() if reply else None
                     elif path == "/log":
                         # What the tab did with ClaudeBot's lines (spoken, held, posted, given

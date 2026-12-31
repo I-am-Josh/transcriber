@@ -817,3 +817,11 @@ def test_a_game_it_leads_takes_all_that_is_typed_and_said():
     bot.hear_chat("Ben", "Claude, is it big?")
     bot.write_down(Utterance(CALL, 100.0, 101.0, None), "Can it fly?")
     assert moves[1:] == [("Ben", "Claude, is it big?", False), ("Ann", "Can it fly?", True)] and heard == []
+
+
+def test_mistakes_in_a_call_become_the_cards_of_who_made_them():
+    bot, _, _ = make()
+    bot.know({"Ann": "id-ann", "Sam": ""})  # two are called Sam
+    for name in ("Ann", "Sam", "Someone"):
+        bot.corrector.keep(name, f"{name}:\n❌ I goed\n✅ I went")
+    assert list(bot.cards.people) == ["id-ann"]

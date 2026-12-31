@@ -1224,6 +1224,7 @@ class Dictation:
         self.voice.on_invited = self.may_go
         self.voice.on_called = self.called
         self.voice.on_direct_level = self.direct_level
+        self.voice.on_people = self.people_in_call
         self.voice.on_needs_click = lambda: self.ui(
             self.overlay.notice, "Click once in Claude's tab, so it can talk", 10)
         self.voice.on_moved = self.call_moved
@@ -1689,12 +1690,18 @@ class Dictation:
         return shows
 
     # The voice server's threads: someone wrote to ClaudeBot privately, or in a group's chat
-    def direct_message(self, name, messages, call=None, chat=None, invite=None, group=False):
+    def direct_message(self, name, messages, call=None, chat=None, invite=None, group=False, person=None, mistakes=()):
         bot = self.call_bot
         if bot is None:
             return None
         # The team's call isn't for users.
-        return bot.direct.reply(name, messages, call if bot.audience == "Users" else None, chat, invite, group)
+        return bot.direct.reply(name, messages, call if bot.audience == "Users" else None, chat, invite, group,
+                                person, mistakes)
+
+    def people_in_call(self, people):
+        bot = self.call_bot
+        if bot is not None:
+            bot.know(people)
 
     def voice_waiting(self):
         return not self.voice_lines.empty()
