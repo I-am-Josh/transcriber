@@ -7,6 +7,7 @@ Run with:  uv run dictate.py   (or open Transcriber.app, see build_app.sh)
 """
 
 import collections
+import ctypes
 import gc
 import os
 import pathlib
@@ -725,16 +726,34 @@ class MenuBar:
         self.status.setTarget_(self.actions if opens_settings else None)
 
 
-class Microphone:
-    """Keeps a mic stream open on the current default input, reopening it when it dies.
+CORE_AUDIO = ctypes.CDLL("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
 
-    Sleep, waking up, or a headset coming or going can quietly kill the
-    stream (PortAudio just logs an AUHAL error), so we notice when audio stops
-    arriving and open it again. Main thread only.
+
+def default_input():
+    """The id of the mic macOS is using now, or None. Asked of macOS itself:
+    PortAudio only looks when it starts up."""
+    # kAudioHardwarePropertyDefaultInputDevice, global scope, of the system object (1)
+    address = (ctypes.c_uint32 * 3)(*(int.from_bytes(code, "big") for code in (b"dIn ", b"glob")), 0)
+    device, size = ctypes.c_uint32(0), ctypes.c_uint32(4)
+    error = CORE_AUDIO.AudioObjectGetPropertyData(
+        ctypes.c_uint32(1), address, ctypes.c_uint32(0), None, ctypes.byref(size), ctypes.byref(device))
+    return device.value or None if error == 0 else None
+
+
+class Microphone:
+    """Keeps a mic stream open on the current default input.
+
+    Sleep, waking up, or a headset going can quietly kill the stream (PortAudio
+    just logs an AUHAL error), so we notice when audio stops arriving and open
+    it again. A headset coming doesn't: the old mic just carries on, so we also
+    look at which one macOS is using. Main thread only.
     """
 
-    def __init__(self, on_audio):
+    def __init__(self, on_audio, busy=lambda: False):
+        """`busy()`: someone is dictating, so this isn't the moment to change mics."""
         self.on_audio = on_audio
+        self.busy = busy
+        self.device = None  # the default input when the stream was opened
         self.stream = None
         self.last_heard = time.monotonic()
         self.failing = False
@@ -750,6 +769,7 @@ class Microphone:
             # it to pick up whichever mic macOS is using now.
             sd._terminate()
             sd._initialize()
+            self.device = default_input()
             self.stream = sd.InputStream(
                 samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=MIC_BLOCK,
                 callback=self.callback,
@@ -773,7 +793,7 @@ class Microphone:
             self.stream = None
 
     def watch(self):
-        """Reopen whenever no audio has arrived for a while, and after every wake."""
+        """Reopen whenever no audio has arrived for a while or macOS uses another mic, and after every wake."""
         AppKit.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(
             MIC_CHECK_EVERY, True, lambda timer: self.check()
         )
@@ -782,7 +802,8 @@ class Microphone:
         )
 
     def check(self):
-        if self.stream is None or time.monotonic() - self.last_heard > MIC_SILENT_FOR:
+        moved = default_input() not in (None, self.device) and not self.busy()
+        if self.stream is None or moved or time.monotonic() - self.last_heard > MIC_SILENT_FOR:
             self.open()
 
 
@@ -1907,7 +1928,7 @@ def main():
     call_log.prune()
     threading.Thread(target=dictation.run, daemon=True).start()
 
-    mic = Microphone(dictation.on_audio)
+    mic = Microphone(dictation.on_audio, busy=lambda: dictation.recording)
     mic.open()
     mic.watch()
     try:
