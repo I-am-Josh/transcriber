@@ -321,8 +321,8 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   Level messages are about 16% shorter, in easier words (Josh), in the group too.
 - Same night, messages left unanswered: a missed call right after a voice message hid it, and the
   phone app adds a transcript only after sending, which the tab didn't notice. Calls are now
-  skipped, a transcript is waited for (up to about 80 s), and messages from the last 24 hours, not
-  1, are answered when the bot is switched on.
+  skipped, a transcript is waited for (up to about 80 s), and messages from the last week (24
+  hours until 2026-12-31, when Josh saw day-old ones left unread) are answered when the bot is switched on.
 - 2026-12-25, later that night: levels came far too late (Josh), and mostly not for want of words. A
   line counted only when one person was surely its speaker, by who the call showed speaking, and a
   noisy mic is shown all the time: 65 of one caller's 1178 words counted, none of another's 625. The tab
