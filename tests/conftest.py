@@ -1,9 +1,16 @@
 import pytest
 
+import bot_name
 import call_events
 import call_log
 import flashcards
 import private_english
+
+
+@pytest.fixture(autouse=True)
+def first_name(monkeypatch):
+    """A Voice() takes the name saved on this Mac, which must not reach the next test."""
+    monkeypatch.setattr(bot_name, "name", bot_name.FIRST)
 
 
 @pytest.fixture(autouse=True)
