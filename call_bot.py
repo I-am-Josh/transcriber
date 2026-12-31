@@ -19,10 +19,13 @@ import numpy as np
 import bot_name
 import call_events
 import call_log
+import gifs
 
 from corrections import Corrector
 from definitions import Definitions
 from direct import DirectMessages
+from drawings import Drawings
+from gif_game import GUESS_WORDS, GifGame
 from meeting import CALL, CALL_BOT, Line
 from meeting_claude import CHAT, NAME, SPOKEN_TO, CallClaude, ChatClaude, only_filler
 from meeting_voice import LineSpeech, TurnEnd, powered_by
@@ -70,6 +73,7 @@ FAR_OFF = -42  # dBFS
 JOIN_WITHIN = 1.5  # seconds
 JOINED_MAX = 30  # seconds
 CHAT_MAX = 1000  # characters of one chat message
+GAME = re.compile(r"\b(?:game|play|stop|quit)", re.IGNORECASE)  # about the GIF game, not a guess in it
 ALONE_SHARE = 0.7  # of the speaking shown: surely their line
 
 
@@ -170,6 +174,8 @@ class CallBot:
         self.together = TalkingTogether()
         self.direct = DirectMessages(hear=listen)
         self.moderator = Moderator(self.post, self.voice.remove)
+        self.game = GifGame(self.post, self.voice.send_gif)
+        self.drawings = Drawings(self.send_drawing, self.post)
 
     def new_claude(self):
         claude = self.claudes[self.with_elevenlabs](
@@ -177,6 +183,10 @@ class CallBot:
             behind=lambda: self.writing or bool(self.lines), speech_at=lambda: self.speech_at or 0.0)
         claude.on_topic = lambda topic: self.post(f"Topic: {topic}", pin=True)
         claude.on_write = self.post
+        claude.on_gif = lambda words: threading.Thread(target=self.send_gif, args=(words,), daemon=True).start()
+        claude.on_draw = lambda of: self.drawings.ask(of)
+        claude.on_game = self.play
+        claude.playing = lambda: self.game.on
         return claude
 
     # Main thread
@@ -214,6 +224,8 @@ class CallBot:
         self.corrector.stop()
         self.definitions.stop()
         self.moderator.stop()
+        self.game.stop()
+        self.drawings.stop()
         self.voice.forget()  # what it hasn't said yet is no longer wanted
         call_events.stop()
 
@@ -327,6 +339,10 @@ class CallBot:
         if self.stopped.is_set() or not name or not (text or shows):
             return
         now = self.clock()
+        if text and self.game.hear(name, text):
+            call_log.write("call", f"Chat ({name})", text, now)
+            call_events.add("chat", name=name, text=text)
+            return
         if text:
             self.moderator.hear_chat(name, text, id, [t[:CHAT_MAX] for t in earlier])
             self.corrector.hear_wish(name, text, typed=True)
@@ -337,6 +353,8 @@ class CallBot:
         line = Line(CHAT, now, now, text, f"{name} (typed)")
         if self.claude.called(line):
             self.together.claude_in_it()
+        elif self.game.on and len(text.split()) <= GUESS_WORDS and not GAME.search(text):
+            return  # a guess
         self.claude.hear([line])
 
     # The corrector's and the moderator's threads
@@ -346,6 +364,29 @@ class CallBot:
         # Someone may ask about it.
         self.claude.hear_room("You posted in the group's chat: " + " ".join(text.split()), self.clock())
         return True
+
+    # The call ClaudeBot's thread
+    def play(self, do):
+        """`do`: what it was asked about the GIF game, "start" or "stop"."""
+        if do == "start":
+            self.game.start()
+        elif do == "stop" and self.game.on:
+            self.game.stop()
+            standing = self.game.standing()
+            self.post("🎮 Game over." + (f" Score: {standing}." if standing else ""))
+
+    # Its own thread
+    def send_gif(self, words):
+        gif = gifs.find(words)
+        if gif is None:
+            self.post("Sorry, I couldn't find a GIF for that.")
+        elif self.voice.send_gif(*gif):
+            self.claude.hear_room(f"You sent a GIF in the group's chat: {words}", self.clock())
+
+    # The drawings' thread
+    def send_drawing(self, svg, of):
+        if self.voice.send_drawing(svg):
+            self.claude.hear_room(f"You sent your drawing in the group's chat: {of}", self.clock())
 
     def shown_speaking(self, start, end):
         """How long the call showed each person speaking in start..end."""
@@ -482,6 +523,9 @@ class CallBot:
         if self.audience != "Users":
             return
         if self.claude.called(line):
+            self.together.claude_in_it()
+            return
+        if self.game.on:
             self.together.claude_in_it()
             return
         names = set(self.shown_speaking(line.start, line.end))

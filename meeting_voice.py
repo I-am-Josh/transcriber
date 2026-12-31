@@ -618,7 +618,7 @@ class Voice:
                 print(f"[voice] line {item['id']} kept: the tab that asked has gone", flush=True)
                 break
             if self.fresh(item):
-                body = json.dumps({key: item[key] for key in ("id", "kind", "text", "pcm", "to", "typed", "wipe", "pin", "more")}).encode()
+                body = json.dumps({key: item[key] for key in ("id", "kind", "text", "pcm", "to", "typed", "wipe", "pin", "more", "ratio")}).encode()
                 if item["kind"] != "more":
                     print(f"[voice] line {item['id']} handed to the tab", flush=True)
                     call_events.add("handed", id=item["id"])
@@ -638,6 +638,14 @@ class Voice:
         """Put `text` in the call's chat, and with `pin` at its top. False if no tab is there to post it.
         Like a message, not taken back by withdraw() or forget()."""
         return self.add("post", text, pin=pin)
+
+    def send_gif(self, url: str, ratio: float) -> bool:
+        """Put the GIF at `url`, `ratio` times as wide as high, in the call's chat. Like a post."""
+        return self.add("gif", url, ratio=ratio)
+
+    def send_drawing(self, svg: str) -> bool:
+        """Put a picture in the call's chat: the tab makes it of `svg`. Like a post."""
+        return self.add("drawing", svg)
 
     def set_auto_groups(self, on: bool) -> None:
         """Whether it opens groups by itself from now on, remembered."""
@@ -690,12 +698,12 @@ class Voice:
         return self.add("level", str(points), name)
 
     def add(self, kind: str, text: str, to: str | None = None, typed: str | None = None,
-            wipe: bool = False, pin: bool = False) -> bool:
+            wipe: bool = False, pin: bool = False, ratio: float | None = None) -> bool:
         if self.server is None or not self.connected():
             return False
         number = self.last_id = next(self.ids)
         if kind != "say":
-            call_events.add(kind, id=number, text=text, to=to)
+            call_events.add(kind, id=number, text=None if kind == "drawing" else text, to=to)
         else:
             call_events.add("said", id=number, text=text)
         self.work.put(
@@ -710,6 +718,7 @@ class Voice:
                 "typed": typed,
                 "wipe": wipe,
                 "pin": pin,
+                "ratio": ratio,
                 "more": False,  # for a "say": only its first sentence; the rest follows as a "more"
                 "generation": self.generation if kind == "say" else None,
             }

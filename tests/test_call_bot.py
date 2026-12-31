@@ -60,6 +60,7 @@ class FakeVoice:
         self.said, self.forgotten, self.withdrawals, self.hums = [], 0, 0, 0
         self.posted, self.pinned, self.byes = [], [], []
         self.warmed = 0
+        self.sent = []  # GIFs and drawings
 
     def open_group(self, bye=None):
         self.byes.append(bye)
@@ -76,6 +77,14 @@ class FakeVoice:
     def post(self, text, pin=False):
         self.posted.append(text)
         self.pinned += [text] * pin
+        return True
+
+    def send_gif(self, url, ratio):
+        self.sent.append(url)
+        return True
+
+    def send_drawing(self, svg):
+        self.sent.append(svg)
         return True
 
     def remove(self, *who):
@@ -729,3 +738,54 @@ def test_without_levels_who_spoke_goes_by_who_was_shown():
     for i in range(8):
         bot.feed(talk(0.25), 100 + (i + 1) / 4, shown=frozenset({"Ann"}), levels={"Ann": 0.0} if i % 2 else None)
     assert bot.who_spoke(100, 102, share=0.7) == "Ann"
+
+
+def test_guesses_in_the_gif_game_are_not_talk():
+    bot, voice, _ = make()
+    judged, heard = [], []
+    bot.moderator.hear_chat = lambda name, text, id, earlier: judged.append(text)
+    bot.claude.hear = lambda lines: heard.extend(line.text for line in lines)
+    bot.game.on, bot.game.answer = True, "owl"
+    bot.hear_chat("Ann", "a bird")
+    bot.hear_chat("Sam", "owl")
+    bot.hear_chat("Ann", "owl")  # too late
+    assert heard == [] and judged == ["a bird", "owl"]  # still kept free of abuse
+    assert bot.game.winner == "Sam"
+    bot.hear_chat("Ann", "stop the game")
+    bot.hear_chat("Ann", "this is so much fun, where are you all from?")
+    assert heard == ["stop the game", "this is so much fun, where are you all from?"]
+
+
+def test_claude_starts_and_stops_the_game_and_leaving_ends_it():
+    bot, voice, _ = make()
+    started = []
+    bot.game.start = lambda: started.append(True)
+    bot.claude.on_game("start")
+    assert started
+    bot.game.on = True
+    assert bot.claude.playing()
+    bot.game.score["Ann"] = 2
+    bot.claude.on_game("stop")
+    assert not bot.game.on and voice.posted == ["🎮 Game over. Score: Ann 2."]
+    bot.claude.on_game("stop")  # none is on
+    assert len(voice.posted) == 1
+    bot.game.on = True
+    bot.stop()
+    assert not bot.game.on
+
+
+def test_it_does_not_leave_people_who_are_playing():
+    bot, voice, _ = make()
+    bot.game.on = True
+    chat_between(bot, ["Ann", "Sam"] * 40)
+    assert voice.byes == []
+
+
+def test_a_gif_is_looked_for_and_sent(monkeypatch):
+    bot, voice, _ = make()
+    found = {"happy cat": ("https://media.giphy.com/a.gif", 1.5)}
+    monkeypatch.setattr("gifs.find", found.get)
+    bot.send_gif("happy cat")
+    assert voice.sent == ["https://media.giphy.com/a.gif"] and voice.posted == []
+    bot.send_gif("zzz")
+    assert "couldn't find a GIF" in voice.posted[0]

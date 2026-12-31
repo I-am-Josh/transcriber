@@ -1709,3 +1709,43 @@ def test_only_users_are_kept_from_the_code():
 def test_asked_to_write_without_a_comma(audience, text):
     call, clock = group_call(audience)
     assert call.called(said(clock, text))
+
+
+def test_asked_for_a_gif_a_drawing_or_the_game_it_passes_that_on():
+    for make in (call_claude_for_pictures, lambda results: chat_call(results)[:2]):
+        call, clock = make(['{"say": "Game on!", "game": "start"}', '{"gif": "happy cat"}', '{"draw": "a red bus"}'])
+        did = []
+        call.on_gif, call.on_draw, call.on_game = (lambda what, k=k: did.append((k, what)) for k in ("gif", "draw", "game"))
+        for asked in ("Claude, can we play a game?", "Claude, send a happy cat GIF", "Claude, draw a red bus"):
+            clock.now += 30
+            call.hear([answer(clock, asked)])
+            call.step()
+        assert did == [("game", "start"), ("gif", "happy cat"), ("draw", "a red bus")]
+        assert call.owed_from is None  # that was the answer
+
+
+def call_claude_for_pictures(results):
+    clock = Clock()
+    call = mc.CallClaude(say=lambda text: None, claude="claude", run=fake_claude(list(results), []), clock=clock,
+                         audience=lambda: "Users")
+    call.hear_room("People in this call with you right now: Ben and Josh.")
+    return call, clock
+
+
+def test_a_silence_during_the_game_is_left_alone():
+    for playing in (True, False):
+        call, clock = call_claude_for_pictures([])
+        call.playing = lambda: playing
+        call.joined.clear()  # welcomed already
+        call.last_heard = clock()
+        due = False
+        for _ in range(60):
+            clock.now += 1
+            due = due or call.is_due()
+        assert due is not playing
+
+
+def test_both_parts_are_told_what_they_can_send():
+    for chat_only in (True, False):
+        prompt = mc.call_prompt_for("Users", chat_only=chat_only)
+        assert '{"game": "start"}' in prompt and '{"gif": "happy cat"}' in prompt and "{EXTRAS}" not in prompt

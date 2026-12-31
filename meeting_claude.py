@@ -244,6 +244,16 @@ seem to want.
 """
 
 # The call ClaudeBot's own prompt. It knows nothing of the notes.
+# What it can put in the group's chat besides words, in both prompts below.
+EXTRAS = """\
+When someone asks for one, you can put these in the group's chat too, whoever asks: \
+{"gif": "happy cat"} sends a GIF, found by those few words. \
+{"draw": "a smiling orange cat on a skateboard, blue sky"} sends a simple picture drawn for them; it takes \
+about ten seconds. Say in it all that should be in the picture. \
+{"game": "start"} starts the GIF game: a GIF is sent, whoever types first what it shows wins the round, and the \
+first to win three wins. It is also the game to start when they ask to play something and name no other. It runs by itself, with the score: while \
+it is on, don't guess, comment on guesses or bring up other things. {"game": "stop"} ends it when they ask."""
+
 CALL_PROMPT = f"""\
 You are Claude, a participant in a live voice call on Convose, a social app \
 where people meet others through shared interests. Lines under a person's name are \
@@ -293,6 +303,9 @@ and in easy words, making sense to someone who missed the talk. They often ask l
 unasked, when someone still can't follow after you've said it a second time. Never say you can't write, and \
 never say it's in the chat without "write". Otherwise leave "write" out, also when you answer something typed: that answer is in the chat already.
 
+{EXTRAS} Add it to your line, once: {{"say": "Game on! Watch the chat.", "game": "start"}}. Without it nothing \
+happens, so never say one is coming and leave it out. You can do this, so never say you can't.
+
 Beyond that you only talk: you cannot make changes, look at code or take notes from here, so \
 never claim to. Four things happen by themselves: everyone in the call is corrected \
 in the group's chat when they make a mistake in English, except who asks, in any words, \
@@ -330,7 +343,7 @@ the call and what people are interested in (from their public profiles). The tra
 machine-made, so words may be misheard ("Cloud", "Clod", "Loth", "Lord" or "Squad" for "Claude"); \
 some call you ClaudeBot, or Covo, your old name.
 
-Reply {NOTHING} unless one of these three is called for, which is seldom. Then reply with exactly one JSON object, with only what is \
+Reply {NOTHING} unless one of these is called for, which is seldom. Then reply with exactly one JSON object, with only what is \
 needed:
 
 - {{"write": "..."}} when someone asks, aloud, for something to be written, typed, posted, sent or put in \
@@ -348,6 +361,8 @@ one short question in easy words, without names, that makes sense by itself. Not
 an example, a part of the same subject, hellos, where someone is from, sound trouble, or complaints to you.
 - {{"say": "..."}} only to answer the latest thing typed to you, or typed in answer to you. It's \
 put in the chat for you: one or two short, friendly sentences.
+- "gif", "draw" or "game", asked for aloud or typed. {EXTRAS} When your voice has just said \
+one is coming, that is you who sends it, unless you have already.
 
 Four things happen by themselves: everyone in the call is corrected in the group's chat when they \
 make a mistake in English, except who asks, in any words, not to be (that's done for them alone, for \
@@ -575,11 +590,14 @@ class Look(NamedTuple):
     task: str | None
     topic: str | None = None  # what the call is to talk about now, when "say" or the people open a new topic
     write: str | None = None  # for the group's chat, when asked to put something in writing
+    gif: str | None = None  # what to look for a GIF of, for that chat
+    draw: str | None = None  # what to draw for it
+    game: str | None = None  # "start" or "stop": the GIF game in it
 
 
-KEYS = {"say", "takeaways", "brain_update", "could_do", "task", "topic", "write"}
+KEYS = {"say", "takeaways", "brain_update", "could_do", "task", "topic", "write", "gif", "draw", "game"}
 FENCE = re.compile(r"^```[a-zA-Z]*\s*(.*?)\s*```$", re.DOTALL)
-KEY = re.compile(r'"(?:say|takeaways|brain_update|could_do|task|topic|write)"\s*:')
+KEY = re.compile(r'"(?:say|takeaways|brain_update|could_do|task|topic|write|gif|draw|game)"\s*:')
 SAY = re.compile(r'"say"\s*:\s*("(?:[^"\\\n]|\\.)*")')
 
 
@@ -643,9 +661,9 @@ def parse_look(result: str | None, addressed: bool) -> Look | None:
         could_do, task = " ".join(x for x in (could_do, task) if x), None
     topic = _text(data.get("topic"))
     write = _text(data.get("write"))
-    if not any((say, takeaways, brain, could_do, task, topic, write)):
-        return None
-    return Look(say, takeaways, brain, could_do, task, topic, write)
+    gif, draw, game = (_text(data.get(k)) for k in ("gif", "draw", "game"))
+    look = Look(say, takeaways, brain, could_do, task, topic, write, gif, draw, game)
+    return look if any(look) else None
 
 
 def find_claude() -> str | None:
@@ -1109,6 +1127,9 @@ class CallClaude(MeetingClaude):
         self.posted_topic = None  # the latest one: what the chat says the call is about
         self.on_topic = lambda topic: None  # a topic it has opened aloud, for the chat
         self.on_write = lambda text: None  # something it was asked to write in the chat
+        self.on_gif = self.on_draw = lambda of: None  # what it was asked for a GIF or a drawing of
+        self.on_game = lambda do: None  # "start" or "stop": the game it was asked for
+        self.playing = lambda: False  # that game is on
         self.topics = []  # shuffled, still to be given to it
         self.answers = []  # what was said aloud since its last line was heard
         self.asked_before = []  # its questions people have heard, not to be asked again
@@ -1432,7 +1453,8 @@ class CallClaude(MeetingClaude):
                     self.last_spoken, self.speech_at(), self.quiet_from) >= ANSWERED):
                 self.finished, self.lull, self.nudged = self.answering(), True, True
                 return True
-            if quiet >= self.lull_wait() and not self.nudged and not self.spoke_last:
+            if (quiet >= self.lull_wait() and not self.nudged and not self.spoke_last
+                    and (self.owes() or not self.playing())):
                 self.lull = self.nudged = True
                 return True
         if self.last_said is not None and not any(
@@ -1530,7 +1552,11 @@ class CallClaude(MeetingClaude):
         if look and look.write:  # also when its line is held back: writing interrupts nobody
             self.on_write(look.write)
             self.recent.append(f"{bot_name.called(YOU_WROTE)} {' '.join(look.write.split())}")  # so it isn't written again
-        if look and (look.write or look.say and not self.withheld):
+        for wanted, do in ((look.gif, self.on_gif), (look.draw, self.on_draw), (look.game, self.on_game)) if look else ():
+            if wanted:
+                do(wanted)
+        made = look and (look.write or look.gif or look.draw or look.game)
+        if made or look and look.say and not self.withheld:
             self.owed_from = None
         if look and look.topic and not self.aloud:
             if spoken:
@@ -1546,7 +1572,7 @@ class CallClaude(MeetingClaude):
         call_log.write("call", f"{CALL_BOT} (thinking)",
                        f"looked at {len(batch)} line(s) in {self.clock() - started:.1f}s: "
                        + (f"say {look.say!r}" if look and look.say else "nothing to say"))
-        if not (look and (look.say or look.write or look.topic and not self.aloud)):
+        if not (made or look and (look.say or look.topic and not self.aloud)):
             call_events.add("silent", aloud=self.aloud)
         return Look(look.say, None, None, None, None) if look and look.say else None
 

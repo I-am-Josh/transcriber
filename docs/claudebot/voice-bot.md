@@ -455,3 +455,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   conversation costs credits by the minute (Josh asked): an hour with nobody there cost 48,000. The tab now connects when the
   first person is in the call, and hangs up 30 s after the last one left (`eleven-labs.ts`). The log says "Voice bot on",
   not "New call". Not yet seen in a real call: look there for how soon it hears the first person.
+- 2027-01-01: it sends GIFs and drawings and runs a GIF game in the call's chat (Josh). Claude's answer only says
+  what is wanted (`gif`, `draw`, `game`); `gifs.py`, `drawings.py` and `gif_game.py` do it, so its talk never waits.
+  Rounds and score are plain code. The game's 217 GIFs (`game_gifs.json`) were each looked at by Claude and by eye:
+  live search gave a bald man for "turtle". The tab tells ElevenLabs only that a GIF was sent, not of what.

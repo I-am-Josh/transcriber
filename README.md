@@ -85,6 +85,10 @@ A bar floats at the bottom of the window:
     new group.
   - **Puck voice** / **Heart voice · Claude decides what to say and does the chat
     (spoken by Kokoro on this Mac)**: Claude does both.
+- Asked in the call, aloud or typed, it also puts these in the group's chat: a **GIF** ("send a funny cat
+  GIF", from GIPHY), a **drawing** ("draw a dog on a bike", about 10 seconds), and the **GIF game** ("let's play
+  a game"): it sends a GIF, whoever types first what it shows wins the round, and the first to win three wins.
+  "Stop the game" ends it, and so do two rounds in a row that nobody gets.
 - While it's switched on and its tab is open, it also answers private messages on
   Convose, corrects the English in them (❌ ✅) and gives their level, as in the group.
   In the chats of the groups it's in, also those whose call it isn't in, it answers whoever
