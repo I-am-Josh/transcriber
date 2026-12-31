@@ -669,6 +669,11 @@ def build_main_menu(actions):
     edit.addItemWithTitle_action_keyEquivalent_("Copy", "copy:", "c")
     edit.addItemWithTitle_action_keyEquivalent_("Paste", "paste:", "v")
     edit.addItemWithTitle_action_keyEquivalent_("Select All", "selectAll:", "a")
+    edit.addItem_(AppKit.NSMenuItem.separatorItem())
+    for title, key, action in (("Find…", "f", AppKit.NSTextFinderActionShowFindInterface),
+                               ("Find Next", "g", AppKit.NSTextFinderActionNextMatch),
+                               ("Find Previous", "G", AppKit.NSTextFinderActionPreviousMatch)):
+        edit.addItemWithTitle_action_keyEquivalent_(title, "performTextFinderAction:", key).setTag_(action)
     edit_item.setSubmenu_(edit)
     return main
 

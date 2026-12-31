@@ -126,6 +126,8 @@ class MeetingWindow:
         )
         self.text.setEditable_(False)
         self.text.setSelectable_(True)
+        self.text.setUsesFindBar_(True)  # Cmd+F
+        self.text.setIncrementalSearchingEnabled_(True)
         self.text.setDrawsBackground_(False)
         self.text.setTextContainerInset_((PAD, PAD))
         self.text.setMinSize_((0, self.scroll.contentSize().height))

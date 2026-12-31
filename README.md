@@ -51,7 +51,9 @@ Meet, Teams, a browser tab…). Each line shows a second or two after the
 speaker pauses, like `[14:32] Them: …`, with the newest at the bottom. Select
 text and copy it with Cmd+C at any time; scroll up and the page stays put
 while new lines arrive, until you press **↓ Jump to bottom**, which shows while
-you're scrolled up (the voice bot log has one too). The icon turns into a waveform while a meeting runs;
+you're scrolled up (the voice bot log has one too). **Cmd+F** finds words in the
+notes, or in the voice bot log if you clicked in it or no notes are running;
+Cmd+G goes to the next match. The icon turns into a waveform while a meeting runs;
 **Show meeting notes** brings the window back.
 
 Works with headphones or speakers: on speakers, the microphone hears the other

@@ -67,6 +67,17 @@ class PageWindow(AppKit.NSWindow):
                 return True
         return objc.super(PageWindow, self).performKeyEquivalent_(event)
 
+    def performTextFinderAction_(self, sender):
+        """Find, when no text has the focus: a text that has it answers first."""
+        text = self.delegate().owner.text_shown()
+        self.makeFirstResponder_(text)
+        text.performTextFinderAction_(sender)
+
+    def validateMenuItem_(self, item):
+        if item.action() == "performTextFinderAction:":
+            return self.delegate().owner.text_shown() is not None
+        return objc.super(PageWindow, self).validateMenuItem_(item)
+
 
 class MainDelegate(AppKit.NSObject):
     def windowShouldClose_(self, window):
@@ -276,6 +287,14 @@ class MainWindow:
         self.hint.setHidden_(running)
         if not running:
             self.window.setTitle_(TITLE)
+
+    def text_shown(self):
+        """The text Cmd+F searches: the notes while they run, else the log if it's open."""
+        for pane in (self.notes_pane, self.log_pane):
+            for view in pane.subviews():
+                if isinstance(view, AppKit.NSScrollView) and not pane.isHidden():
+                    return view.documentView()
+        return None
 
     def show(self) -> None:
         self.window.makeKeyAndOrderFront_(None)

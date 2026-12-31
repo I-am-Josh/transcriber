@@ -91,6 +91,8 @@ class VoiceLog:
         scroll.setTranslatesAutoresizingMaskIntoConstraints_(False)
         text = self.text = scroll.documentView()
         text.setEditable_(False)
+        text.setUsesFindBar_(True)  # Cmd+F
+        text.setIncrementalSearchingEnabled_(True)
         text.setDrawsBackground_(False)
         text.setTextContainerInset_((PAD, PAD))
         pane.addSubview_(scroll)
