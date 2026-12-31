@@ -537,7 +537,8 @@ class Voice:
                         elif voice.on_direct is not None and said["messages"]:
                             reply = voice.on_direct(str(said["name"]), said["messages"], said.get("call"), said.get("chat"),
                                                     said.get("invite"), group=bool(said.get("group")),
-                                                    **({"person": str(said["person"]), "mistakes": said.get("mistakes") or ()}
+                                                    **({"person": str(said["person"]), "mistakes": said.get("mistakes") or (),
+                                                        "flips": bool(said.get("flips"))}
                                                        if said.get("person") else {}))
                         answer = json.dumps(reply).encode() if reply else None
                     elif path == "/log":

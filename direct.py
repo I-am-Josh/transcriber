@@ -20,7 +20,7 @@ import bot_name
 import call_events
 import pictures
 from corrections import ask_claude
-from flashcards import HOW, Flashcards
+from flashcards import DECKS, HOW, SCORE, Flashcards
 from meeting_claude import stream
 from private_english import PrivateEnglish
 
@@ -217,7 +217,11 @@ class DirectMessages:
             answer = self.ask(prompt, text, MODEL, images)
             found = MESSAGE.findall(answer)
             if found:
-                noted(answer)
+                try:
+                    noted(answer)
+                except ValueError as error:  # the deck its message is about
+                    print(f"[flashcards] can't read the deck in {answer[-300:]!r}: {error}", flush=True)
+                    continue
                 return found[-1].strip() or None
             print(f"[direct] no message in {answer[:200]!r}", flush=True)
         return None
@@ -238,39 +242,55 @@ class DirectMessages:
 
     # The voice server's threads: each request has its own, and waits here
     def reply(self, name: str, messages: list[dict], call: str | None = None, chat: str | None = None,
-              invite: dict | None = None, group: bool = False, person: str | None = None, mistakes=()) -> dict | None:
-        """What to write back: any of "corrections" (messages to send first), "text", and "judge"
-        (the tab is to ask for level() now). None for nothing. `call`: the link of the group whose
+              invite: dict | None = None, group: bool = False, person: str | None = None, mistakes=(), flips: bool = False) -> dict | None:
+        """What to write back: any of "corrections" (messages to send first), "text", "deck" (one more
+        message, their flashcards) and "judge" (the tab is to ask for level() now). None for nothing. `call`: the link of the group whose
         call it's in. `chat`: the chat's id, without which their English is left alone. `invite`: what
         will come of the group's link they sent, as "state" (INVITES) and "group", its name. `group`:
         it's a group's chat; `name` is the group's, and each message has its sender's. `person`: their id,
-        for their flashcards, and `mistakes`: corrections it sent them further back in the chat."""
+        for their flashcards, and `mistakes`: corrections it sent them further back in the chat. `flips`: their
+        app shows a deck as cards to flip; the others are tested in the chat itself."""
         name = " ".join(name.split())
         messages = self.with_voices(messages)
         if group:
             return self.group_reply(name, messages, call)
-        out, checking, found = {}, None, []
+        out, checking, found, decks = {}, None, [], []
+        flips = flips and bool(person)
         with self.turns:
-            lines = self.english.hear(chat, messages) if chat else []
+            # A score is no English of theirs
+            lines = self.english.hear(chat, [{**m, "text": ""} if SCORE.fullmatch(str(m.get("text", ""))) else m
+                                             for m in messages]) if chat else []
             if person:
                 for text in [*mistakes, *(str(m.get("text", "")) for m in messages if m.get("me"))]:
                     self.cards.add(person, str(text), again=False)
-            if lines and not self.cards.testing(person):  # in a test they're told with the card  # meanwhile, so the reply doesn't wait for it to start
+            if flips:
+                self.cards.score(person, messages)
+            # Meanwhile, so the reply doesn't wait for it to start. In a test in the chat they're told with the card.
+            if lines and (flips or not self.cards.testing(person)):
                 checking = threading.Thread(target=self.check, args=(lines, found), daemon=True)
                 checking.start()
             shown, seen = with_pictures(messages)
-            text = self.message(prompt(), as_text(name, shown, call, self.english.about(chat) if chat else None, invite,
-                                                  self.cards.about(person) if person else None), seen,
-                                noted=lambda answer: self.cards.take(person, answer) if person else None)
+
+            def noted(answer):
+                if flips:
+                    decks[:] = filter(None, [self.cards.deck(person, answer)])
+                elif person:
+                    self.cards.take(person, answer)
+
+            text = self.message(prompt(PROMPT.replace(HOW, DECKS) if flips else PROMPT), as_text(name, shown, call, self.english.about(chat) if chat else None, invite,
+                                                  self.cards.about(person, flips) if person else None), seen, noted)
             if checking:
                 checking.join()
-        call_events.add("direct", name=name, text=str(messages[-1].get("text", "")), reply=text, corrections=found)
+        call_events.add("direct", name=name, text=str(messages[-1].get("text", "")), reply=text, corrections=found,
+                        **({"deck": decks[0]} if decks else {}))
         if found:
             out["corrections"] = found
             for correction in found:
                 self.cards.add(person, correction)
         if text:
             out["text"] = text
+        if decks:
+            out["deck"] = decks[0]
         if chat and self.english.missing(chat) == 0:
             out["judge"] = True
         return out or None

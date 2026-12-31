@@ -1,3 +1,5 @@
+import pytest
+
 from flashcards import DAY, Flashcards, parse
 
 
@@ -52,3 +54,32 @@ def test_none_due_and_notes_it_cannot_read(tmp_path):
     assert "know all their cards" in cards.about("mia") and "1. ❌ a ✅ b" in cards.about("mia")
     for bad in ("<test>nope</test>", "<test>[1]</test>", '<test>{"right": 3}</test>', "no note"):
         cards.take("mia", bad)
+
+
+def test_a_deck_goes_out_as_one_message_and_its_score_comes_back(tmp_path):
+    cards, now = made(tmp_path)
+    cards.add("mia", "❌ I am agree\n✅ I agree")
+    cards.add("mia", "❌ I goed\n✅ I went")
+    answer = ('<message>Here you go!</message><deck>{"language": "Spanish", "cards": [{"id": 2, "front": "Fui  a\\ncasa.", "back": "I went home.", '
+              '"why": "go, went"}, {"front": "Hola", "back": "Hi"}, {"id": 1, "front": "Estoy de acuerdo", "back": "I agree"}, {"front": "x"}]}</deck>')
+    text = cards.deck("mia", answer)
+    assert text == "🎴 3 flashcards\n\n1. Fui a casa.\n→ I went home.\n💡 go, went\n\n2. Hola\n→ Hi\n\n3. Estoy de acuerdo\n→ I agree"
+    assert not cards.testing("mia") and "Spanish" in cards.about("mia", deck=True)
+    sent, score = {"me": True, "text": text}, {"me": False, "text": "🎴 2 of 3 right\n✅✅❌"}
+    cards.score("mia", [score, sent])  # that was the deck before
+    cards.score("mia", [sent, {"me": False, "text": "🎴 1 of 1 right\n✅"}, {"me": False, "text": "hm"}])
+    assert "2 due now" in cards.about("mia")
+    cards.score("mia", [sent, score])
+    cards.score("mia", [sent, score, {"me": False, "text": "thanks"}])  # seen again: counts once
+    told = cards.about("mia", deck=True)
+    assert "1 due now" in told and "1. ❌ I am agree ✅ I agree (wrong in tests 1 times)" in told
+    now[0] += DAY
+    assert "2 due now" in cards.about("mia")
+
+
+def test_a_deck_it_cannot_read(tmp_path):
+    cards, _ = made(tmp_path)
+    assert cards.deck("mia", "<message>Hi</message>") is None
+    for bad in ("nope", "[]", '{"cards": 3}', '{"cards": []}', '{"cards": [{"front": "x"}]}', '{"cards": ["x"]}'):
+        with pytest.raises(ValueError):
+            cards.deck("mia", f"<deck>{bad}</deck>")

@@ -1690,13 +1690,14 @@ class Dictation:
         return shows
 
     # The voice server's threads: someone wrote to ClaudeBot privately, or in a group's chat
-    def direct_message(self, name, messages, call=None, chat=None, invite=None, group=False, person=None, mistakes=()):
+    def direct_message(self, name, messages, call=None, chat=None, invite=None, group=False, person=None, mistakes=(),
+                       flips=False):
         bot = self.call_bot
         if bot is None:
             return None
         # The team's call isn't for users.
         return bot.direct.reply(name, messages, call if bot.audience == "Users" else None, chat, invite, group,
-                                person, mistakes)
+                                person, mistakes, flips)
 
     def people_in_call(self, people):
         bot = self.call_bot

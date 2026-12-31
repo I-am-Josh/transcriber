@@ -327,3 +327,18 @@ def test_mistakes_it_corrects_become_their_cards():
     direct, _ = english(mistakes=[("I goed home", "I went home")])
     direct.reply("Sam", says("yesterday I goed home"), chat="bot-sam", person="sam")
     assert [card["right"] for card in direct.cards.people["sam"]["cards"]] == ["I went home"]
+
+
+def test_a_deck_for_who_can_flip_it():
+    deck = '<deck>{"language": "Spanish", "cards": [{"front": "Hola", "back": "Hi"}]}</deck>'
+    direct, asked = make(message("Here you go!") + "<deck>{oops}</deck>", message("Here you go!") + deck, message("Well done!"), raw=True)
+    chat = says("test me")
+    assert direct.reply("Sam", chat, chat="bot-sam", person="sam", flips=True) == {"text": "Here you go!", "deck": "🎴 1 flashcard\n\n1. Hola\n→ Hi"}
+    assert len(asked) == 2 and direct_module.DECKS in asked[0][0] and direct_module.HOW not in asked[0][0]
+    chat += [{"id": "d", "me": True, "text": "🎴 1 flashcard\n\n1. Hola\n→ Hi"}, {"id": "s", "me": False, "text": "🎴 1 of 1 right\n✅"}]
+    assert direct.reply("Sam", chat, chat="bot-sam", person="sam", flips=True) == {"text": "Well done!"}
+    assert "deck" not in direct.cards.people["sam"]
+    # Nobody else is told of decks, and one that comes all the same isn't sent.
+    direct, asked = make(message("Hi!") + deck, raw=True)
+    assert direct.reply("Sam", says("test me"), chat="bot-sam", person="sam") == {"text": "Hi!"}
+    assert direct_module.HOW in asked[0][0] and direct_module.DECKS not in asked[0][0]
