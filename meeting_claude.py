@@ -252,11 +252,14 @@ When someone asks for one, you can put these in the group's chat too, whoever as
 {"gif": "happy cat"} sends a GIF, found by those few words. \
 {"draw": "a smiling orange cat on a skateboard, blue sky"} sends a simple picture drawn for them; it takes \
 about ten seconds. Say in it all that should be in the picture. \
-{"game": "start"} starts the GIF game: a GIF is sent, whoever types or says first what it shows wins the round, and the \
-first to win three wins. Only when they name what it should be about, whatever that is, add it in English: "theme": "<what they named>". \
+{"game": "start", "play": "20 questions, about animals"} starts any other game they ask for: one they know, one they make up, or a mix of writing, GIFs \
+and drawings ("draw something and we guess", "make a quiz about football"). Put in "play" all they said about how it should go, in English; when they just want to play \
+something, "play": "any game". You can lead any game in the chat, so never say you can't, and don't explain or begin it yourself: that is done for you. \
+For the GIF game leave "play" out, also when it's about something: {"game": "start"}, or {"game": "start", "theme": "famous actors"}. In it a GIF is sent, whoever types or says first what it shows wins the round, and the \
+first to win three wins. "theme" is only for what they name themselves, whatever that is, in English. \
 Only when they ask that one way of answering counts, add "answer_by": "typing" or "answer_by": "speaking". Otherwise leave both out. \
-For another theme or way during a game, start it again with that. It is also the game to start when they ask to play something and name no other. It runs by itself, with the score: while \
-it is on, don't guess, comment on guesses or bring up other things. {"game": "stop"} ends it when they ask."""
+For another theme, way or game during one, start it again with that. A game runs by itself, with the score: while \
+one is on, don't guess, comment on guesses or bring up other things. {"game": "stop"} ends it when they ask."""
 
 CALL_PROMPT = f"""\
 You are Claude, a participant in a live voice call on Convose, a social app \
@@ -596,9 +599,10 @@ class Look(NamedTuple):
     write: str | None = None  # for the group's chat, when asked to put something in writing
     gif: str | None = None  # what to look for a GIF of, for that chat
     draw: str | None = None  # what to draw for it
-    game: str | None = None  # "start" or "stop": the GIF game in it
-    theme: str | None = None  # what that game is to be about
+    game: str | None = None  # "start" or "stop": a game in it
+    theme: str | None = None  # what the GIF game is to be about
     answer_by: str | None = None  # "typing" or "speaking", when only that is to count in it
+    play: str | None = None  # another game than the GIF game: which, and how they want it
 
 
 KEYS = {"say", "takeaways", "brain_update", "could_do", "task", "topic", "write", "gif", "draw", "game"}
@@ -667,9 +671,10 @@ def parse_look(result: str | None, addressed: bool) -> Look | None:
         could_do, task = " ".join(x for x in (could_do, task) if x), None
     topic = _text(data.get("topic"))
     write = _text(data.get("write"))
-    gif, draw, game, theme, by = (_text(data.get(k)) for k in ("gif", "draw", "game", "theme", "answer_by"))
-    look = Look(say, takeaways, brain, could_do, task, topic, write, gif, draw, game, theme, by)
-    return look if any(look[:-2]) else None
+    gif, draw, game, theme, by, play = (
+        _text(data.get(k)) for k in ("gif", "draw", "game", "theme", "answer_by", "play"))
+    look = Look(say, takeaways, brain, could_do, task, topic, write, gif, draw, game, theme, by, play)
+    return look if any(look[:-3]) else None
 
 
 def find_claude() -> str | None:
@@ -1134,7 +1139,7 @@ class CallClaude(MeetingClaude):
         self.on_topic = lambda topic: None  # a topic it has opened aloud, for the chat
         self.on_write = lambda text: None  # something it was asked to write in the chat
         self.on_gif = self.on_draw = lambda of: None  # what it was asked for a GIF or a drawing of
-        self.on_game = lambda do, about, by: None  # as CallBot.play: the game it was asked for
+        self.on_game = lambda do, about, by, play, asked: None  # as CallBot.play: the game it was asked for
         self.playing = lambda: False  # that game is on
         self.topics = []  # shuffled, still to be given to it
         self.answers = []  # what was said aloud since its last line was heard
@@ -1564,7 +1569,8 @@ class CallClaude(MeetingClaude):
             self.on_draw(look.draw)
         if look and look.game:
             # Claude's quick model adds "answer_by" unasked now and then.
-            self.on_game(look.game, look.theme, look.answer_by if any(BY.search(l.text) for l in batch) else None)
+            self.on_game(look.game, look.theme, look.answer_by if any(BY.search(l.text) for l in batch) else None,
+                         look.play, "\n".join(format_line(l) for l in sorted(batch, key=lambda l: l.start)[-6:]))
         made = look and (look.write or look.gif or look.draw or look.game)
         if made or look and look.say and not self.withheld:
             self.owed_from = None

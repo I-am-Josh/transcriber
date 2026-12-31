@@ -1721,7 +1721,7 @@ def test_asked_for_a_gif_a_drawing_or_the_game_it_passes_that_on():
             clock.now += 30
             call.hear([answer(clock, asked)])
             call.step()
-        assert did == [("game", "start", "famous actors", None), ("gif", "happy cat"), ("draw", "a red bus")]
+        assert did[0][:5] == ("game", "start", "famous actors", None, None) and did[1:] == [ ("gif", "happy cat"), ("draw", "a red bus")]
         assert call.owed_from is None  # that was the answer
 
 
@@ -1759,4 +1759,13 @@ def test_only_typing_counts_in_the_game_only_when_someone_asked_for_it():
         call.on_game = lambda *what: did.append(what)
         call.hear([answer(clock, asked)])
         call.step()
-        assert did == [("start", None, by)]
+        assert did[0][:4] == ("start", None, by, None) and asked in did[0][4]
+
+
+def test_another_game_is_asked_for_with_what_they_said():
+    call, clock = call_claude_for_pictures(['{"game": "start", "play": "20 questions about animals"}'])
+    did = []
+    call.on_game = lambda *what: did.append(what)
+    call.hear([answer(clock, "Claude, let's play 20 questions, only animals")])
+    call.step()
+    assert did[0][:4] == ("start", None, None, "20 questions about animals") and "only animals" in did[0][4]

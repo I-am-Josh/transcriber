@@ -463,3 +463,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   count, and Josh asked for famous actors. Now what's said counts too, and `game_themes.py` finds GIFs for any theme:
   Claude names 14 answers and looks at each one's GIFs. 38 of 42 found for three themes, all clear. Spoken answers come 1-2 s
   after typed ones, as they're written down once the line ends.
+- 2027-01-01: Josh wants no fixed list of games. `game_host.py`: a Claude of its own (Sonnet, about 1-2 s a turn) leads any game in the
+  chat with writing, GIFs and drawings. While one is on it gets all that's typed and said, and the chat half gets nothing but what it passes
+  on. First right answers and the score are plain code. Tried with made-up players: 20 questions, drawings to guess, emoji films, captions, a
+  typed-only quiz, a word chain. It can't speak, so with ElevenLabs the voice only says "Game on, watch the chat!".

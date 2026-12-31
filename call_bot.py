@@ -25,6 +25,7 @@ from corrections import Corrector
 from definitions import Definitions
 from direct import DirectMessages
 from drawings import Drawings
+from game_host import GameHost
 from gif_game import GifGame
 from meeting import CALL, CALL_BOT, Line
 from meeting_claude import CHAT, NAME, SPOKEN_TO, CallClaude, ChatClaude, only_filler
@@ -175,6 +176,8 @@ class CallBot:
         self.moderator = Moderator(self.post, self.voice.remove)
         self.game = GifGame(self.post, self.voice.send_gif)
         self.drawings = Drawings(self.send_drawing, self.post)
+        self.host = GameHost(self.post, self.voice.send_gif, self.voice.send_drawing, self.drawings.make,
+                             people=lambda: self.claude.people, pass_on=lambda lines: self.claude.hear(lines))
 
     def new_claude(self):
         claude = self.claudes[self.with_elevenlabs](
@@ -185,7 +188,7 @@ class CallBot:
         claude.on_gif = lambda words: threading.Thread(target=self.send_gif, args=(words,), daemon=True).start()
         claude.on_draw = lambda of: self.drawings.ask(of)
         claude.on_game = self.play
-        claude.playing = lambda: self.game.on
+        claude.playing = lambda: self.game.on or self.host.on
         return claude
 
     # Main thread
@@ -224,6 +227,7 @@ class CallBot:
         self.definitions.stop()
         self.moderator.stop()
         self.game.stop()
+        self.host.stop()
         self.drawings.stop()
         self.voice.forget()  # what it hasn't said yet is no longer wanted
         call_events.stop()
@@ -352,7 +356,9 @@ class CallBot:
         line = Line(CHAT, now, now, text, f"{name} (typed)")
         if self.claude.called(line):
             self.together.claude_in_it()
-        elif self.game.is_guess(text):
+        if self.host.hear(name, text, False, line):
+            return  # a move in the game it leads
+        if not self.claude.called(line) and self.game.is_guess(text):
             return  # a guess
         self.claude.hear([line])
 
@@ -365,9 +371,14 @@ class CallBot:
         return True
 
     # The call ClaudeBot's thread
-    def play(self, do, about=None, by=None):
-        """`do`: what it was asked about the GIF game, "start" or "stop"; `about` and `by`: as GifGame.start's."""
-        if do == "start":
+    def play(self, do, about=None, by=None, play=None, asked=""):
+        """`do`: what it was asked about a game, "start" or "stop"; `about` and `by`: as GifGame.start's.
+        `play`: another game than that, and `asked` what they said, as GameHost.start's."""
+        if do == "start" and play:
+            self.game.stop()
+            self.host.start(play, asked)
+        elif do == "start":
+            self.host.stop()
             self.game.start(about, by)
         elif do == "stop" and self.game.on:
             self.game.stop()
@@ -511,7 +522,9 @@ class CallBot:
                 words = [w for w in WORD.findall(text.lower()) if not only_filler(w)]
                 self.withdraw(utterance.start, utterance.end, len(words),
                               to_it=called or text.rstrip().endswith("?"))
-            if not won and (called or not self.game.is_guess(text, spoken=True)):
+            if self.host.hear(surely, text, True, line):
+                pass  # a move in the game it leads
+            elif not won and (called or not self.game.is_guess(text, spoken=True)):
                 self.claude.hear([line])
             self.leave_them_to_it(line)
             self.on_heard(Line("Them", utterance.start, utterance.end, text, name))
@@ -526,7 +539,7 @@ class CallBot:
         if self.claude.called(line):
             self.together.claude_in_it()
             return
-        if self.game.on:
+        if self.game.on or self.host.on:
             self.together.claude_in_it()
             return
         names = set(self.shown_speaking(line.start, line.end))

@@ -56,16 +56,19 @@ class Drawings:
     def stop(self) -> None:
         self.stopped.set()
 
+    def make(self, of: str) -> str | None:
+        try:
+            return svg_in(ask_claude(PROMPT, of, MODEL, run=self.run, claude=self.claude))
+        except Exception as error:
+            print(f"[drawings] {error}", flush=True)
+            return None
+
     # Its own thread
     def draw(self, of: str) -> None:
         with self.one_at_a_time:
             if self.stopped.is_set():
                 return
-            try:
-                svg = svg_in(ask_claude(PROMPT, of, MODEL, run=self.run, claude=self.claude))
-            except Exception as error:
-                print(f"[drawings] {error}", flush=True)
-                svg = None
+            svg = self.make(of)
             if self.stopped.is_set():
                 return
             if svg is None:

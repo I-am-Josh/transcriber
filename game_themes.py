@@ -77,6 +77,26 @@ def labelled(gif: dict, answer: str) -> bool:
     return any(word in title for word in words if len(word) > 3 or len(words) == 1)
 
 
+def clear_gif(word: str, words: str, kind: str = "", run=stream, claude=None, search=gifs.search,
+              fetch=pictures.fetch) -> tuple[str, float] | None:
+    """A GIF that shows `word` clearly and doesn't give it away, searched for by `words`, or None."""
+    try:
+        found = [gif for gif in search(words, 20) if labelled(gif, word)][:LOOKED_AT]
+        seen = [(gif, fetch(gif["images"]["fixed_height_still"]["url"])) for gif in found]
+        seen = [(gif, still) for gif, still in seen if still]
+        if not seen:
+            return None
+        what = f'"{word}" ({kind})' if kind else f'"{word}"'
+        reply = ask_claude(LOOK_PROMPT, f"The answer is {what}. Which of images 1 to {len(seen)}?",
+                           MODEL, run=run, claude=claude, images=[still for _, still in seen])
+        best = json.loads(reply[reply.index("["):reply.index("]") + 1])
+        if best and isinstance(best[0], int) and 1 <= best[0] <= len(seen):
+            return gifs.sent_as(seen[best[0] - 1][0])
+    except Exception as error:
+        print(f"[game] no GIF for {word!r}: {type(error).__name__}", flush=True)
+    return None
+
+
 class Theme:
     """Rounds about one thing, looked for in the background."""
 
@@ -124,16 +144,6 @@ class Theme:
         if self.stopped.is_set():
             return
         word = answer["answer"]
-        try:
-            found = [gif for gif in self.search(answer["search"], 20) if labelled(gif, word)][:LOOKED_AT]
-            seen = [(gif, self.fetch(gif["images"]["fixed_height_still"]["url"])) for gif in found]
-            seen = [(gif, still) for gif, still in seen if still]
-            if not seen or self.stopped.is_set():
-                return
-            reply = ask_claude(LOOK_PROMPT, f'The answer is "{word}" ({kind}). Which of images 1 to {len(seen)}?',
-                               MODEL, run=self.run, claude=self.claude, images=[still for _, still in seen])
-            best = json.loads(reply[reply.index("["):reply.index("]") + 1])
-            if best and isinstance(best[0], int) and 1 <= best[0] <= len(seen):
-                self.ready.put(Round(kind, word, answer["also"], *gifs.sent_as(seen[best[0] - 1][0])))
-        except Exception as error:
-            print(f"[game] no GIF for {word!r}: {type(error).__name__}", flush=True)
+        found = clear_gif(word, answer["search"], kind, self.run, self.claude, self.search, self.fetch)
+        if found:
+            self.ready.put(Round(kind, word, answer["also"], *found))

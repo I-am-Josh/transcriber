@@ -803,3 +803,17 @@ def test_a_guess_said_in_the_gif_game_wins_and_is_not_talk():
     assert bot.game.winner == "Ann" and heard == []
     bot.write_down(Utterance(CALL, 104.0, 105.0, None), "Can we stop this game now?")
     assert heard == ["Can we stop this game now?"]
+
+
+def test_a_game_it_leads_takes_all_that_is_typed_and_said():
+    bot, voice, _ = make()
+    heard, moves = [], []
+    bot.claude.hear = lambda lines: heard.extend(lines)
+    bot.host.start = lambda wanted, asked: moves.append((wanted, asked))
+    bot.claude.on_game("start", None, None, "20 questions", "Ann: 20 questions")
+    assert moves == [("20 questions", "Ann: 20 questions")]
+    bot.host.hear = lambda name, text, spoken, line: moves.append((name, text, spoken)) or True
+    bot.speaking.extend([(99.0, frozenset({"Ann"})), (130.0, frozenset())])
+    bot.hear_chat("Ben", "Claude, is it big?")
+    bot.write_down(Utterance(CALL, 100.0, 101.0, None), "Can it fly?")
+    assert moves[1:] == [("Ben", "Claude, is it big?", False), ("Ann", "Can it fly?", True)] and heard == []

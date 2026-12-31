@@ -91,6 +91,8 @@ A bar floats at the bottom of the window:
   GIF", from GIPHY), a **drawing** ("draw a dog on a bike", about 10 seconds), and the **GIF game** ("let's play
   a game"): it sends a GIF, whoever types or says first what it shows wins the round, and the first to win three
   wins. It can be about anything ("with famous actors": Claude finds the GIFs in about 10 seconds), and "typing only" or "speaking only" works.
+  Any other game works too, also one they make up or a mix ("draw something and we guess", "20 questions", "word chain with a GIF
+  every few words"): Claude leads it in the chat and the score is kept for it.
   "Stop the game" ends it, and so do two rounds in a row that nobody gets.
 - While it's switched on and its tab is open, it also answers private messages on
   Convose, corrects the English in them (❌ ✅) and gives their level, as in the group.
