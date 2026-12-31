@@ -697,3 +697,17 @@ def test_the_call_it_was_invited_to_or_opened_is_a_new_one(served):
             "http://127.0.0.1:8793/log", data=line.encode(), method="POST",
             headers={"Origin": "http://localhost:3012"}), timeout=5)
     assert len(moves) == 3
+
+
+def test_the_web_app_asks_about_a_flashcard(served):
+    served.on_cards = lambda asked: {"audio": "bXAz"} if asked.get("say") else None
+
+    def ask(body, origin="http://localhost:3000"):
+        request = urllib.request.Request("http://127.0.0.1:8793/cards", data=json.dumps(body).encode(), headers={"Origin": origin})
+        with urllib.request.urlopen(request, timeout=5) as answer:
+            return answer.status, answer.read(), answer.headers.get("Access-Control-Allow-Origin")
+
+    assert ask({"say": "Hi"}) == (200, b'{"audio": "bXAz"}', "http://localhost:3000")
+    assert ask({"audio": ""})[0] == 204
+    with pytest.raises(urllib.error.HTTPError):
+        ask({"say": "Hi"}, "https://example.com")

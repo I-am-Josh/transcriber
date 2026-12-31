@@ -41,6 +41,7 @@ import takes
 import voice_notes
 from dev_server import STARTING as DEV_STARTING, DevServer, TAB_RECONNECTS, open_tab
 from call_bot import LINE_SPEECH, CallBot
+from card_voice import CardVoice
 from meeting_claude import ROOM_KEEP, MeetingClaude, fix_name
 from meeting_task import TaskRunner
 from meeting_voice import CHOICES, LineSpeech, Voice
@@ -1224,6 +1225,7 @@ class Dictation:
         self.voice.on_invited = self.may_go
         self.voice.on_called = self.called
         self.voice.on_direct_level = self.direct_level
+        self.voice.on_cards = CardVoice(self.written).answer
         self.voice.on_people = self.people_in_call
         self.voice.on_needs_click = lambda: self.ui(
             self.overlay.notice, "Click once in Claude's tab, so it can talk", 10)
@@ -1712,8 +1714,10 @@ class Dictation:
     # "" when there are none in it, None when it couldn't be listened to.
     def voice_note(self, url):
         audio = voice_notes.fetch(url)
-        if audio is None:
-            return None
+        return None if audio is None else self.written(audio)
+
+    # The voice server's threads: the words in a sound, as voice_note() gives them
+    def written(self, audio):
         words = queue.Queue()
         self.voice_lines.put((audio, words))
         self.events.put("meeting")

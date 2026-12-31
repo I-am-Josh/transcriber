@@ -67,6 +67,7 @@ OPENED = "[bot] opened a group"  # when it was in no call (also claude-runtime.t
 INVITED = "[bot] joined the call it was invited to"  # by someone's private message (also bot-invite.ts)
 NEEDS_CLICK = "[bot] no sound yet: click once in this tab"
 DIRECT_MAX = 100_000  # bytes: a private chat's last 30 messages
+CARDS_MAX = 2_000_000  # bytes: what someone says for a flashcard, in base64
 LOG_MAX = 4000  # bytes; a line of the tab's own log, for Transcriber's
 LOCAL = re.compile(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$")
 # "src/bot/elevenLabs.js:108" is better said as "elevenLabs.js".
@@ -337,6 +338,7 @@ class Voice:
         self.on_chat = None
         # Called with (name, messages, link of the call's group or None, chat id or None) for a private chat,
         # or a group's with group=True; returns what the tab is to send, as DirectMessages.reply does, or None.
+        self.on_cards = None  # called with what the web app asks of a flashcard; returns CardVoice.answer()
         self.on_direct = None
         self.on_invited = None  # returns whether it may go to a call it's invited to
         self.on_called = None  # someone calls it and it's in no call: returns whether it opens a group for them
@@ -486,7 +488,7 @@ class Voice:
                 # or music behind someone in the call (usual-voice.ts there).
                 path, _, query = self.path.partition("?")
                 limit = {"/room": ROOM_MAX, "/chat": ROOM_MAX, "/hear": HEAR_MAX, "/log": LOG_MAX,
-                         "/direct": DIRECT_MAX}.get(path, 0)
+                         "/direct": DIRECT_MAX, "/cards": CARDS_MAX}.get(path, 0)
                 if (origin and not LOCAL.match(origin)) or not 0 < length <= limit:
                     self.send_error(404)
                     return
@@ -542,6 +544,10 @@ class Voice:
                                                         "flips": bool(said.get("flips"))}
                                                        if said.get("person") else {}))
                         answer = json.dumps(reply).encode() if reply else None
+                    elif path == "/cards":
+                        if voice.on_cards is not None:
+                            reply = voice.on_cards(json.loads(body))
+                            answer = json.dumps(reply).encode() if reply else None
                     elif path == "/log":
                         # What the tab did with ClaudeBot's lines (spoken, held, posted, given
                         # up), so a line that was never heard can be traced afterwards.
