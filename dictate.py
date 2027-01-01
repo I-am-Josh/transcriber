@@ -1225,6 +1225,8 @@ class Dictation:
         self.voice.on_invited = self.may_go
         self.voice.on_called = self.called
         self.voice.on_direct_level = self.direct_level
+        self.voice.on_drawing = self.direct_drawing
+        self.voice.on_greet = self.direct_greeting
         self.voice.on_cards = CardVoice(self.written).answer
         self.voice.on_people = self.people_in_call
         self.voice.on_needs_click = lambda: self.ui(
@@ -1743,6 +1745,14 @@ class Dictation:
     def direct_level(self, chat):
         bot = self.call_bot
         return None if bot is None else bot.direct.level(chat)
+
+    def direct_drawing(self, of, chat=None):
+        bot = self.call_bot
+        return None if bot is None else bot.direct.picture_of(of, chat)
+
+    def direct_greeting(self, asked):
+        bot = self.call_bot
+        return None if bot is None else bot.direct.greet(str(asked["person"]), str(asked["name"]), asked["messages"], asked.get("quiet"))
 
     # The voice server's threads: the call's audio, for the call ClaudeBot
     def call_audio(self, pcm, speech=None, shown=None, levels=None, behind=False):

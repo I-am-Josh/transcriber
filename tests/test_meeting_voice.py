@@ -711,3 +711,17 @@ def test_the_web_app_asks_about_a_flashcard(served):
     assert ask({"audio": ""})[0] == 204
     with pytest.raises(urllib.error.HTTPError):
         ask({"say": "Hi"}, "https://example.com")
+
+
+def test_a_private_chats_picture_and_greeting(served):
+    def ask(path, body):
+        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:8793/{path}", data=json.dumps(body).encode(),
+                                                           headers={"Origin": "http://localhost:3000"}), timeout=5) as answer:
+            return json.loads(answer.read() or b"null")
+
+    greeting = {"greet": {"person": "p", "name": "Sam", "messages": []}}
+    assert ask("direct", {"draw": "a cat", "chat": "a-b"}) is None and ask("cards", greeting) is None
+    served.on_drawing = lambda of, chat: {"svg": f"{of} in {chat}"}
+    served.on_greet = lambda asked: {"text": f"Hi {asked['name']}!"}
+    assert ask("direct", {"draw": "a cat", "chat": "a-b"}) == {"svg": "a cat in a-b"}
+    assert ask("cards", greeting) == {"text": "Hi Sam!"}

@@ -342,3 +342,43 @@ def test_a_deck_for_who_can_flip_it():
     direct, asked = make(message("Hi!") + deck, raw=True)
     assert direct.reply("Sam", says("test me"), chat="bot-sam", person="sam") == {"text": "Hi!"}
     assert direct_module.HOW in asked[0][0] and direct_module.DECKS not in asked[0][0]
+
+
+def test_a_picture_is_drawn_after_the_words_and_remembered():
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100"/></svg>'
+    direct, asked = make(message("Here you go!") + "\n<draw>a  cat\non the moon</draw>", svg, message("Nice!"), "NO", raw=True)
+    hi = [{"me": False, "text": "hm", "id": "1"}]  # too short to check its English
+    assert direct.reply("Sam", hi, chat="a-b") == {"text": "Here you go!", "draw": "a cat on the moon"}
+    assert direct.picture_of("a cat on the moon", "a-b") == {"svg": svg}
+    assert direct.reply("Sam", hi, chat="a-b") == {"text": "Nice!"}
+    assert '"a cat on the moon"' in asked[2][1]
+    assert "couldn't draw" in direct.picture_of("something rude", "a-b")["text"]
+    assert direct.drawn == {"a-b": ["a cat on the moon"]}
+
+
+def test_a_games_secret_is_kept_from_them_and_given_back():
+    direct, asked = make(message("Is it big? Ask me!") + "<keep>A penguin.</keep>", message("No."), message("Yes, a penguin!") + "<keep></keep>", message("Bye"), raw=True)
+    for _ in range(4):
+        out = direct.reply("Sam", [{"me": False, "text": "hm", "id": "1"}], chat="a-b")
+        assert "keep" not in out["text"]
+    assert ["A penguin." in text for _, text in asked] == [False, True, True, False]
+    direct.reply("Mia", [{"me": False, "text": "hm", "id": "1"}], chat="a-c")
+    assert "A penguin." not in asked[-1][1]
+
+
+def test_it_greets_them_and_knows_it_did():
+    direct, asked = make("Hi Sam! How was the exam?")
+    assert direct.greet("sam-id", "Sam", [{"me": False, "text": "I have an exam"}], 2880) == {"text": "Hi Sam! How was the exam?"}
+    assert "Quiet for: 2 days." in asked[0][1] and asked[0][1].endswith("Sam: I have an exam")
+    direct.reply("Sam", [{"me": False, "text": "good"}], person="sam-id")
+    assert "How was the exam?" in asked[1][1]
+    direct.reply("Mia", [{"me": False, "text": "good"}], person="mia-id")
+    assert "How was the exam?" not in asked[2][1]
+    direct.greeted["sam-id"] = (0, "Hi Sam! How was the exam?")
+    direct.reply("Sam", [{"me": False, "text": "good"}], person="sam-id")
+    assert "How was the exam?" not in asked[3][1]
+
+
+def test_no_greeting_when_claude_has_none():
+    direct, _ = make("")
+    assert direct.greet("sam-id", "Sam", []) is None and not direct.greeted

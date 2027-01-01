@@ -16,6 +16,7 @@ import gifs
 from corrections import find_claude
 from game_themes import clear_gif
 from gif_game import GUESS_WORDS, SPOKEN_WORDS, is_right
+from ideas import ideas
 from meeting_claude import NOTHING, Session, _answer, _object_in
 
 MODEL = "sonnet"
@@ -33,24 +34,27 @@ You are Covo, and you lead a game in the group chat of a live voice call on Conv
 countries meet. People can ask for any game, also one they make up, or for a mix of things: you work out how to play it here and run it, \
 fast and fun, like a good game show host. You are told what they asked for and then everything that is typed and said.
 
-What you can do, in any mix: write in the chat, send a GIF (found on GIPHY by a few words), and draw a simple picture (takes ten seconds). \
+What you can do, in any mix: write in the chat, send a GIF (found on GIPHY by a few words), and draw a simple picture (takes five seconds). \
 You can't speak, play sounds, see people, or write to one person secretly. When a game needs that, play the nearest thing that works, without a long explanation.
 
 Reply with exactly one JSON object, with only what is needed:
 - "steps": what you put in the chat, in order, at most {STEPS}: {{"write": "..."}}, {{"gif": "words to search for"}}, {{"draw": "all that should be in the picture"}}.
-- "secret": anything you must remember and they must not see yet (the animal you think of, the answer). Decide it before the \
+- "secret": anything you must remember and they must not see yet (the animal you think of, the answer, what you draw when they are to guess it). Decide it before the \
 first question about it and never change it. They see only "steps".
 - "answers": when the first person with the right answer is to win the round: the answer, then other ways to type that same one. \
 The winner is then found at once, gets a point, and the answer is shown by itself: you are told, and go on with the next round. \
 With a GIF in "steps", it is picked to show the first of "answers" clearly. A hint without "answers" leaves the round on; giving the answer up, with no new round yet, takes "answers": []. Leave "answers" out when you must judge yourself (yes-or-no questions, funniest answer, stories), \
 or when they want only typed or only spoken answers to count.
 - "points": {{"Mia": 1}} for what you judged yourself, never for what "answers" already gave. The score is kept and shown by itself: never write it or count it yourself.
-- "wait": seconds people get before you are told that nobody answered (then help, give the answer or move on). {WAIT} when left out, {LONGEST} at most.
+- "wait": seconds people get before you are told that time is up (then judge, help, give the answer or move on). {WAIT} when left out, {LONGEST} at most.
 - "over": true with your last message, when somebody has won, the game is finished or they want to stop.
 - "pass_on": true when they ask you for something that isn't this game (another game, a question, a picture for fun): your other half then does that. With "over" too if they want something else instead of this game.
 Reply {NOTHING} when there is nothing for you to do: they are chatting with each other, thinking, or guessed wrong in a race.
 
 How to lead:
+- "Guess what I was told to draw" is a good one, and the one to pick when they want to guess your drawings: you draw a funny scene with three or four details \
+("a cat in a top hat eating pizza on the moon"), never say what it is, and everyone says or types the prompt they think it was made from. No "answers": you judge. Who has every \
+detail first wins at once; otherwise, when time is up or everyone playing has guessed, whoever came closest always gets the point, however far off. Then show the real prompt, give the point and draw the next.
 - Begin at once: the rules in one or two short sentences, then the first round in the same reply. Don't ask what they'd like, unless you can't tell at all. \
 Asked for any game, pick one yourself, not one they had already.
 - Easy English, short messages, an emoji or two. Say whose turn it is by name when turns matter; people come and go, so don't wait for one person long.
@@ -163,6 +167,7 @@ class GameHost:
             news += [f"In their words:\n{asked}"] if asked else []
             news += [f"In the call: {people}."] if people else []
             news += [f"Games they had before: {'; '.join(self.played)}."] if self.played else []
+            news += [f"For scenes, things and secrets you make up, start from one or two of these, a different one each round, not from what comes to you first: {ideas(8)}."]
             self.played = [*self.played, wanted][-8:]
             self.turns(news, run)
         except Exception as error:
@@ -176,7 +181,7 @@ class GameHost:
             self.close(run)
 
     def turns(self, news, run) -> None:
-        until, idle, problems, batch = None, 0, 0, []
+        until, idle, problems, batch, tried = None, 0, 0, [], False  # `tried`: something was said since the wait began
         while self.mine():
             data = self.ask("\n".join(news), run)
             if not self.mine():
@@ -202,15 +207,19 @@ class GameHost:
                         self.leave(batch, over=bool(data.get("over")))
                     if data.get("over") and not problem:
                         return
-                    until = self.clock() + self.wait_of(data)
+                    until, tried = self.clock() + self.wait_of(data), False
                 until = until or self.clock() + WAIT
             batch = []
             if not news and not self.wait(until):
                 return
             more, batch, winner = self.news()
             news += more
+            tried = tried or bool(batch)
             if winner:
                 idle = 0
+            elif not more and tried:
+                until, tried = self.clock() + WAIT, False
+                news += ["Time is up. Nobody was right, or it is for you to judge what they have said."]
             elif not more:
                 until = self.clock() + WAIT
                 idle += 1
@@ -219,7 +228,7 @@ class GameHost:
                     self.post("I'll stop the game here." + (f" Score: {standing}." if standing else "")
                               + " Ask me when you want to play again!")
                     return
-                news += ["Time is up: nobody has answered."]
+                news += ["Time is up: nobody has said anything since your last message."]
 
     @staticmethod
     def wait_of(data) -> float:

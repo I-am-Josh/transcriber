@@ -344,6 +344,8 @@ class Voice:
         self.on_called = None  # someone calls it and it's in no call: returns whether it opens a group for them
         self.on_people = None  # called with {name: id} of those in the call
         self.on_direct_level = None  # called with a private chat's id; returns DirectMessages.level()
+        self.on_drawing = None  # called with what a private reply said it draws; returns DirectMessages.picture_of()
+        self.on_greet = None  # called with who opens its private chat in the web app; returns DirectMessages.greet()
         # Called when the tab can't make a sound before someone clicks in it.
         self.on_needs_click = None
         # Called when the tab has left a call for a new group's.
@@ -537,6 +539,9 @@ class Voice:
                         elif said.get("judge"):
                             if voice.on_direct_level is not None:
                                 reply = voice.on_direct_level(str(said["chat"]))
+                        elif said.get("draw"):
+                            if voice.on_drawing is not None:
+                                reply = voice.on_drawing(str(said["draw"]), said.get("chat"))
                         elif voice.on_direct is not None and said["messages"]:
                             reply = voice.on_direct(str(said["name"]), said["messages"], said.get("call"), said.get("chat"),
                                                     said.get("invite"), group=bool(said.get("group")),
@@ -545,9 +550,13 @@ class Voice:
                                                        if said.get("person") else {}))
                         answer = json.dumps(reply).encode() if reply else None
                     elif path == "/cards":
-                        if voice.on_cards is not None:
-                            reply = voice.on_cards(json.loads(body))
-                            answer = json.dumps(reply).encode() if reply else None
+                        said = json.loads(body)
+                        reply = None
+                        if said.get("greet"):
+                            reply = voice.on_greet(said["greet"]) if voice.on_greet is not None else None
+                        elif voice.on_cards is not None:
+                            reply = voice.on_cards(said)
+                        answer = json.dumps(reply).encode() if reply else None
                     elif path == "/log":
                         # What the tab did with ClaudeBot's lines (spoken, held, posted, given
                         # up), so a line that was never heard can be traced afterwards.

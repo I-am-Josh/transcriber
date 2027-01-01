@@ -118,6 +118,13 @@ def test_it_moves_on_when_time_is_up_and_ends_when_nobody_plays(monkeypatch):
     assert "Time is up" in talk.told[1] and "stop the game here" in chat[-1][1]
 
 
+def test_when_time_is_up_it_judges_what_they_said(monkeypatch):
+    quick(monkeypatch, wait=0.15)
+    talk = Talk([{"steps": [{"draw": "a cat on the moon"}]}, "PASS"])
+    talk.play(("Sam", "a cat in space"))
+    assert "a cat in space" in talk.told[1] and "for you to judge" in talk.told[2]
+
+
 def test_what_is_no_part_of_the_game_goes_to_the_other_half(monkeypatch):
     quick(monkeypatch)
     talk = Talk([{"steps": [{"write": "Q"}]}, {"pass_on": True, "over": True}])
