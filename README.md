@@ -69,7 +69,8 @@ A bar floats at the bottom of the window:
   browser tab is in a call already, and talks like a friendly guest, never about
   the code, the repos or internal plans; with **Team** you join the call from its
   browser tab, and it's the usual: Josh and Eapen, the code, the product.
-  **Stop voice bot** turns it off; if its tab is in a call, it stays there.
+  **Stop voice bot** turns it off; if its tab is in a call, it stays there. After a restart or a
+  crash it goes on by itself; after quitting Transcriber it stays off.
 - **Voice bot log** shows, beside the notes, exactly what Claude hears in the
   call and is sent, as it happens, and what the voice bot says and writes. It
   starts with who does what.
