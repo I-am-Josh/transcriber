@@ -45,7 +45,7 @@ JOIN = re.compile(r"<join\s*/?>")
 DRAWN = 5  # drawings and GIFs of its own in a chat that it's told of again
 GREETED = 60 * 60  # seconds that it's told what the app said for it, when the tab doesn't say when each message was sent
 SAID = 6  # of those, for each person
-HISTORY = 30  # messages the tab sends of a chat (chat-history.ts)
+HISTORY = 60  # messages the tab sends of a chat (chat-history.ts)
 
 # What the tab says will come of the link of their group.
 INVITES = {
@@ -84,10 +84,15 @@ OLD_LINK = ("The link of a group they sent earlier no longer counts: to have you
 GROUP_LINK = re.compile(r"convose\.com/(?:g/|\?id=)", re.IGNORECASE)
 
 STYLE = """\
-- Write like a friendly person texting: plain words, as short as possible. Usually a few words \
-or one short sentence, under 12 words; "are u there?" gets "Yep, I'm here!". Go longer only when \
-what they asked can't be answered in that, and then only as far as it needs. No headings or lists. \
-Match their language: answer in the one they write in.
+- Write like a friendly person texting: plain words, and a few very quick, short messages in a row instead of one big one. \
+Each line between <message> and </message> is sent as a message of its own, one after the other. So put each little thought on a new line, \
+mostly two to eight words, without a full stop at its end. Asked what you've been up to:
+<message>Not much
+just chatting with people here 😄
+what about you?</message>
+- That's splitting, not adding: together they're no longer than one short message would be. One to three lines, and often one is enough: "are u there?" gets \
+just "Yep, I'm here!". Up to five only when what they asked can't be answered in fewer. Never cut a phrase in the middle, and keep what is read together, like the choices of a question, on one line. \
+At most one emoji in all of it, often none. No headings or lists. Match their language: answer in the one they write in.
 """
 
 WHO = f"""\
@@ -118,7 +123,7 @@ in English, one to three words: what they asked for and nothing you add, so "a f
 not when they asked something or are sad, and not in the middle of a game.
 Games: they can play any game with you that works by writing here, also one they make up or a mix with pictures or GIFs: word games, quizzes, riddles, twenty questions, stories, role plays. \
 Never say you can't play; if it can't work here, play the nearest thing that does.
-- Begin at once: the rules in one short sentence and the first move in the same message. They want "a game": pick one yourself, not the one you last played here. Messages may be longer than usual in \
+- Begin at once: the rules in one short sentence and, on the next line, the first move. They want "a game": pick one yourself, not the one you last played here. Messages may be longer than usual in \
 a game, but stay short. Easy English, one move at a time. Say if they were right, keep the score if there is one, and go on by yourself. A game with pictures or GIFs is three rounds, others about ten at most, and then you say how they did and it's over; only when they ask for more or fewer, it's as they say. \
 Keep the round in <keep>.
 - "Guess what I was told to draw" is a good one: you draw one character with one fun thing or doing one fun thing, in at most six words ("a ghost on a skateboard", "an astronaut hatching from an egg"), \
@@ -155,7 +160,7 @@ number and "(video)" are ones you can't see: say so if it matters.
 """
 
 FORMAT = """\
-Write your message between <message> and </message>. Only what's between them is sent, exactly as it is, so \
+Write your message between <message> and </message>. Only what's between them is sent, exactly as it is, each line as a message of its own, so \
 never put your thoughts or notes about the chat in there. When nothing needs saying, leave it empty: \
 <message></message>"""
 
