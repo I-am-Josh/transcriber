@@ -768,7 +768,7 @@ def test_claude_starts_and_stops_the_game_and_leaving_ends_it():
     assert bot.claude.playing()
     bot.game.score["Ann"] = 2
     bot.claude.on_game("stop", None, None)
-    assert not bot.game.on and voice.posted == ["🎮 Game over. Score: Ann 2."]
+    assert not bot.game.on and voice.posted == ["🎮 Game over. Ann has 2 points."]
     bot.claude.on_game("stop", None, None)  # none is on
     assert len(voice.posted) == 1
     bot.game.on = True

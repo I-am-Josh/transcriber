@@ -105,7 +105,8 @@ A bar floats at the bottom of the window:
 - While it's switched on and its tab is open, it also answers private messages on
   Convose, corrects the English in them (❌ ✅) and gives their level, as in the group.
   In the chats of the groups it's in, also those whose call it isn't in, it answers whoever
-  speaks to it (by name, in a reply to it, or right after it wrote). It sees the pictures people
+  speaks to it (by name, in a reply to it, or right after it wrote). There it draws, sends GIFs and
+  leads games too, and "Covo, join our call" has it come to that group's call, as an invite does. It sees the pictures people
   send in all of these; videos it doesn't. It listens to voice messages that come without their
   words (written down on this Mac), except in the chat of the call it's in: there it only reads those with a transcript.
   In the users' call, someone can also invite it to their own group's call by sending it the

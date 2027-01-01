@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 import gifs
 from corrections import find_claude
 from game_themes import titled_gif
-from gif_game import GUESS_WORDS, SPOKEN_WORDS, is_right
+from gif_game import GUESS_WORDS, SPOKEN_WORDS, is_right, score_line
 from ideas import ideas
 from meeting_claude import NOTHING, Session, _answer, _object_in
 
@@ -147,7 +147,7 @@ class GameHost:
                     for one in self.answers):
                 self.won, self.answers = (name, self.answers[0]), None
                 self.score[name] += 1
-                shown = f"✅ {name} got it: {self.won[1]}! {self.standing()}."
+                shown = f"✅ {name} got it: {self.won[1]}! {score_line(self.score)}"
             else:
                 self.heard.append(Heard(name, text, spoken, line))
                 shown = None
@@ -224,8 +224,7 @@ class GameHost:
                 until = self.clock() + WAIT
                 idle += 1
                 if idle >= IDLE:
-                    standing = self.standing()
-                    self.post("I'll stop the game here." + (f" Score: {standing}." if standing else "")
+                    self.post("I'll stop the game here." + (f" {score_line(self.score, end=True)}" if self.score else "")
                               + " Ask me when you want to play again!")
                     return
                 news += ["Time is up: nobody has said anything since your last message."]
@@ -300,7 +299,7 @@ class GameHost:
             if data.get("points") or data.get("over") or "answers" in data:
                 self.answers = None  # the round before is over; a hint leaves it on
             given = self.give(data.get("points"))
-        if given and not self.post(f"✅ {given} {self.standing()}."):
+        if given and not self.post(f"✅ {given} {score_line(self.score)}"):
             return self.lost()
         answers = [str(one).strip() for one in data.get("answers") or () if str(one).strip()] if isinstance(
             data.get("answers"), list) else []

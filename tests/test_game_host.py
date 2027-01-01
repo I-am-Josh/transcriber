@@ -64,7 +64,7 @@ def test_a_race_is_won_by_the_first_right_answer_and_goes_on(monkeypatch):
     talk = Talk([{"steps": [{"write": "Capitals!"}, {"write": "Capital of France?"}], "answers": ["Paris"]},
                  {"steps": [{"write": "Mia wins!"}], "over": True}])
     chat = talk.play(("Mia", "I think it's Paris", True))
-    assert chat == [("write", "Capitals!"), ("write", "Capital of France?"), ("write", "✅ Mia got it: Paris! Mia 1."), ("write", "Mia wins!")]
+    assert chat == [("write", "Capitals!"), ("write", "Capital of France?"), ("write", "✅ Mia got it: Paris! That's 1 point so far."), ("write", "Mia wins!")]
     assert "a game" in talk.told[0] and "Mia: play a game" in talk.told[0] and "Mia was first" in talk.told[1]
 
 
@@ -73,7 +73,7 @@ def test_claude_judges_and_the_score_is_counted_for_it(monkeypatch):
     talk = Talk([{"steps": [{"write": "Funniest ending wins!"}], "secret": "x"},
                  {"points": {"sam": 2, "Nobody Here": 5, "Mia": "3"}, "steps": [{"write": "Ha!"}], "over": True}])
     chat = talk.play(("Sam", "a duck in a suit"))
-    assert ("write", "✅ 2 points for Sam! Sam 2.") in chat and talk.host.score == {"Sam": 2}
+    assert ("write", "✅ 2 points for Sam! That's 2 points so far.") in chat and talk.host.score == {"Sam": 2}
     assert "Sam (typed): a duck in a suit" in talk.told[1]
 
 

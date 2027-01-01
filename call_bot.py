@@ -27,7 +27,7 @@ from direct import DirectMessages
 from drawings import Drawings
 from flashcards import Flashcards
 from game_host import GameHost
-from gif_game import GifGame
+from gif_game import GifGame, score_line
 from meeting import CALL, CALL_BOT, Line
 from meeting_claude import CHAT, EARLIER_CHAT, NAME, SPOKEN_TO, CallClaude, ChatClaude, only_filler
 from meeting_voice import LineSpeech, TurnEnd, powered_by
@@ -394,8 +394,8 @@ class CallBot:
             self.game.start(about, by, rounds)
         elif do == "stop" and self.game.on:
             self.game.stop()
-            standing = self.game.standing()
-            self.post("🎮 Game over." + (f" Score: {standing}." if standing else ""))
+            score = score_line(self.game.score, end=True)
+            self.post("🎮 Game over." + (f" {score}" if score else ""))
 
     # Its own thread
     def send_gif(self, words, asked=True):

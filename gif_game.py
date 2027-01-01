@@ -41,6 +41,15 @@ ALSO = {
     "pineapple": ("ananas",), "piano": ("keyboard",), "tennis": ("tenis",), "candle": ("candles",),
 }
 ENDINGS = ("", "s", "es")
+def score_line(score, end: bool = False) -> str:
+    """ "Score: Mia 2" was read as a name with a number in it (2027-01-01)."""
+    best = score.most_common()
+    points = lambda count: f"{count} point{'' if count == 1 else 's'}"
+    if len(best) < 2:
+        return "" if not best else f"{best[0][0]} has {points(best[0][1])}." if end else f"That's {points(best[0][1])} so far."
+    return f"Score: {', '.join(f'{name} has {count}' for name, count in best)}."
+
+
 ABOUT_IT = re.compile(r"\b(?:game|play|stop|quit|score|winning)", re.IGNORECASE)  # about the game, not a guess in it
 
 
@@ -135,9 +144,6 @@ class GifGame:
         """Whether that is most likely someone guessing, and no talk."""
         return self.on and len(text.split()) <= (SPOKEN_WORDS if spoken else GUESS_WORDS) and not ABOUT_IT.search(text)
 
-    def standing(self) -> str:
-        return ", ".join(f"{name} {wins}" for name, wins in self.score.most_common())
-
     # Its own thread
     def run(self, about: str = "", by: str | None = None, before=None, rounds: int | None = None) -> None:
         if before is not None:
@@ -205,7 +211,7 @@ class GifGame:
             if number == self.rounds:
                 self.post(f"{told} {self.result()} Ask me to play again!")
                 return
-            self.post(told + (f" {self.standing()}." if winner else ""))
+            self.post(told + (f" {score_line(self.score)}" if winner else ""))
             self.wait(NEXT_AFTER)
             up = self.theme.next(FIND_WITHIN) if self.theme else self.from_ours(kind)
             if up is None:
@@ -218,12 +224,12 @@ class GifGame:
         if not best:
             return "Nobody won this time."
         if len(best) == 2 and best[0][1] == best[1][1]:
-            return f"🤝 It's a draw! {self.standing()}."
-        return f"🏆 {best[0][0]} wins the game! {self.standing()}."
+            return f"🤝 It's a draw! {score_line(self.score)}"
+        name, wins = best[0]
+        return f"🏆 {name} wins the game" + (f"! {score_line(self.score)}" if len(best) == 2 else f" with {wins} point{'' if wins == 1 else 's'}!")
 
     def final(self) -> str:
-        standing = self.standing()
-        return (f" Score: {standing}." if standing else "") + " Ask me when you want to play again!"
+        return (f" {score_line(self.score, end=True)}" if self.score else "") + " Ask me when you want to play again!"
 
     def known(self, about: str) -> str | None:
         """The kind of ours that `about` names ("animals"), if it's one."""

@@ -29,14 +29,14 @@ def test_who_won_most_of_three_rounds_wins():
     posted, sent, game = played([[("Mia", "WORD")], [("Sam", "it's a WORD!"), ("Mia", "WORD")],
                                  [("Sam", "dog"), ("Mia", "WORDs")]])
     assert "3 rounds." in posted[0] and len(sent) == 3 and sent[0][0].startswith("https://media.giphy.com/media/")
-    assert "Mia wins the game! Mia 2, Sam 1" in posted[-1]
-    assert "Mia got it" in posted[2] and "Sam got it" in posted[4] and "Mia 1, Sam 1" in posted[4]
+    assert "Mia wins the game! Score: Mia has 2, Sam has 1." in posted[-1]
+    assert "Mia got it" in posted[2] and "Sam got it" in posted[4] and "Score: Mia has 1, Sam has 1." in posted[4]
     assert not game.on
 
 
 def test_a_draw_nobody_right_and_as_many_rounds_as_they_ask_for():
     posted, _, _ = played([[("Mia", "WORD")], [("Sam", "WORD")], []])
-    assert "Time's up" in posted[-1] and "It's a draw! Mia 1, Sam 1." in posted[-1]
+    assert "Time's up" in posted[-1] and "It's a draw! Score: Mia has 1, Sam has 1." in posted[-1]
     posted, sent, _ = played([[]], rounds_asked=1)
     assert len(sent) == 1 and "1 round." in posted[0] and "Nobody won this time." in posted[-1]
     _, sent, _ = played([[("Mia", "WORD")]] * 9, rounds_asked=5)
@@ -57,7 +57,7 @@ def test_no_word_comes_twice_before_all_have():
 def test_it_ends_when_nobody_plays():
     posted, sent, game = played([[("Mia", "WORD")], [], [("Sam", "no idea")]])
     assert len(sent) == 3 and "Time's up" in posted[4]
-    assert "I'll stop the game here. Score: Mia 1." in posted[-1] and not game.on
+    assert "I'll stop the game here. Mia has 1 point." in posted[-1] and not game.on
 
 
 def test_stopped_it_says_nothing_more():
@@ -104,7 +104,7 @@ def test_an_answer_said_aloud_counts_too_unless_they_asked_for_typing_only():
     posted, _, game = played(said, by="typing")
     assert "I'll stop the game" in posted[-1] and "you type what" in posted[0]
     posted, _, _ = played([[("Sam", "WORD"), ("Mia", "WORD", True)]] * 3, by="speaking")
-    assert "Mia wins the game! Mia 3." in posted[-1] and "you say what" in posted[0]
+    assert "Mia wins the game with 3 points!" in posted[-1] and "you say what" in posted[0]
 
 
 def test_nobody_known_to_have_said_it_wins_nothing():
@@ -143,7 +143,7 @@ def test_a_game_about_what_they_ask_for():
     FakeTheme.found = [Round("actor", name, (), f"https://x.giphy.com/{name}", 1.2) for name in ("Tom Cruise", "Will Smith")]
     posted, sent, game = played([[("Mia", "WORD")]] * 3, about="famous actors", theme=FakeTheme)
     assert "GIF game: famous actors!" in posted[0] and posted[1] == "Round 1: which actor is this?"
-    assert len(sent) == 2 and "all the GIFs I have" in posted[-1] and "Score: Mia 2." in posted[-1]
+    assert len(sent) == 2 and "all the GIFs I have" in posted[-1] and "Mia has 2 points." in posted[-1]
     assert game.had["famous actors"] == ["Tom Cruise", "Will Smith"]  # others next time
 
 

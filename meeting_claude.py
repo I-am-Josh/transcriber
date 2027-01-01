@@ -258,7 +258,7 @@ EXTRAS = """\
 When someone asks for one, you can put these in the group's chat too, whoever asks: \
 {"gif": "happy cat"} sends a GIF, found by those few words. \
 {"draw": "a smiling orange cat on a skateboard, blue sky"} sends a simple picture drawn for them; it takes \
-about five seconds. Say in it all that should be in the picture. \
+about five seconds. Say in it all that should be in the picture; for a picture of you, "yourself" and what you do in it: what you look like is known. \
 {"game": "start", "play": "20 questions, about animals"} starts any other game they ask for: one they know, one they make up, or a mix of writing, GIFs \
 and drawings ("draw something and we guess", "make a quiz about football"). Put in "play" all they said about how it should go, in English; when they just want to play \
 something, "play": "any game". You can lead any game in the chat, so never say you can't, and don't explain or begin it yourself: that is done for you. \

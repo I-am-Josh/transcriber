@@ -1752,6 +1752,8 @@ class Dictation:
 
     def direct_greeting(self, asked):
         bot = self.call_bot
+        if bot is not None and asked.get("said"):  # the app said that for it, about one of the greeting's tags
+            return bot.direct.said(str(asked["person"]), str(asked["said"]))
         return None if bot is None else bot.direct.greet(str(asked["person"]), str(asked["name"]), asked["messages"], asked.get("quiet"))
 
     # The voice server's threads: the call's audio, for the call ClaudeBot

@@ -291,8 +291,34 @@ def test_it_answers_in_a_group_it_is_not_in_the_call_of():
     assert direct.reply("Book club", chat, "https://x.test/g/other", "group1", group=True) == {"text": "Hi Mia!"}
     prompt, text = asked[0]
     assert prompt.startswith(direct_module.GROUP_PROMPT) and "You are Claude" in prompt
-    assert text == ('Right now you\'re in the call of another group, which people can join: https://x.test/g/other\n'
-                    'The chat of the group "Book club" so far, the latest last:\nSam: hey all\nYou: Hello\nMia: Claude, is it free?')
+    assert text.startswith("Right now you're in the call of another group, which people can join: https://x.test/g/other\n")
+    assert text.endswith('\nThe chat of the group "Book club" so far, the latest last:\nSam: hey all\nYou: Hello\nMia: Claude, is it free?')
+
+
+def test_it_comes_to_the_call_of_a_group_that_asks_there():
+    chat = [{"me": False, "name": "Mia", "text": "join us Claude"}]
+    answer = lambda state, raw: make(raw, raw=True)[0].reply("Chess", chat, None, "g", {"state": state}, group=True)
+    for state in direct_module.COMES:
+        assert answer(state, message("Coming!") + "<join/>") == {"text": "Coming!", "join": True}
+    assert answer("private", message("I can't") + "<join/>") == {"text": "I can't"}
+    assert answer("joining", message("Hi!")) == {"text": "Hi!"}
+    direct, asked = make("Hi")
+    direct.reply("Chess", chat, None, "g", {"state": "waiting"}, group=True)
+    direct.reply("Chess", chat, None, "g", None, group=True)
+    assert direct_module.HERE["waiting"] in asked[0][1] and not any(one in asked[1][1] for one in direct_module.HERE.values())
+
+
+def test_it_draws_sends_gifs_and_plays_in_a_group():
+    chat = [{"me": False, "name": "Mia", "text": "Claude draw a parrot"}]
+    direct, _ = make(message("Here!") + "<draw>a parrot</draw>", raw=True)
+    assert direct.reply("Chess", chat, None, "g", group=True) == {"text": "Here!", "draw": "a parrot"}
+    gif = lambda words: ("https://media.giphy.com/f.gif", 1.0)
+    direct, _ = make(message("") + "<gif>funny</gif>", raw=True, find_gif=gif)
+    assert direct.reply("Chess", chat, None, "g", group=True) == {"gif": {"url": "https://media.giphy.com/f.gif", "ratio": 1.0}}
+    direct, asked = make(message("What is it?") + "<gif>owl</gif><keep>It's an owl. Mia 1</keep>", message("Over!") + "<keep></keep>", raw=True, find_gif=gif)
+    assert direct.reply("Chess", chat, None, "g", group=True)["game"] is True
+    assert direct.reply("Chess", chat, None, "g", group=True) == {"text": "Over!"}
+    assert "It's an owl. Mia 1" in asked[1][1] and "It's an owl" not in asked[0][1]
 
 
 def test_it_can_leave_a_group_to_itself():
@@ -381,9 +407,23 @@ def test_it_greets_them_and_knows_it_did():
     assert "How was the exam?" in asked[1][1]
     direct.reply("Mia", [{"me": False, "text": "good"}], person="mia-id")
     assert "How was the exam?" not in asked[2][1]
-    direct.greeted["sam-id"] = (0, "Hi Sam! How was the exam?")
+    direct.greeted["sam-id"] = [(0, "Hi Sam! How was the exam?")]
     direct.reply("Sam", [{"me": False, "text": "good"}], person="sam-id")
     assert "How was the exam?" not in asked[3][1]
+
+
+def test_what_the_app_said_for_it_stands_where_it_was_said():
+    direct, asked = make("Sure!")
+    chat = [{"me": True, "text": "Send me the link", "at": 1000}, {"me": False, "text": "ok", "at": 2000}, {"me": False, "text": "sure", "at": 9000}]
+    direct.said("sam-id", "Shall we play again?", 5)
+    direct.reply("Sam", chat, person="sam-id")
+    assert asked[0][1].endswith("You: Send me the link\nSam: ok\nYou: Shall we play again?\nSam: sure") and asked[0][1].count("play again") == 1
+    direct.said("sam-id", "Tell me what to play.", 20)  # the server's clock is behind
+    direct.reply("Sam", chat, person="sam-id")
+    assert asked[1][1].endswith("You: Shall we play again?\nYou: Tell me what to play.\nSam: sure")
+    direct.said("new-id", "Hi!", 1)
+    direct.reply("New", [{"me": False, "text": "hello", "at": 2000}], person="new-id")
+    assert asked[2][1].endswith("You: Hi!\nNew: hello")
 
 
 def test_no_greeting_when_claude_has_none():
