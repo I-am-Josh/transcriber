@@ -24,6 +24,12 @@ TAB_RECONNECTS = 3  # seconds an open tab gets to find a server that just starte
 KILL_AFTER = 5  # seconds after SIGTERM before SIGKILL
 
 
+def code() -> str | None:
+    """The version of the voice tab's code: its last commit."""
+    found = subprocess.run(["/usr/bin/git", "-C", str(FOLDER), "rev-parse", "HEAD"], capture_output=True, text=True)
+    return found.stdout.strip() or None
+
+
 def port_listens(port: int) -> bool:
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=0.5):

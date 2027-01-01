@@ -57,6 +57,13 @@ class FakeVoice:
         self.group = None
         self.in_call = False
         self.chosen = None
+        self.kept = {}
+
+    def saved(self):
+        return self.kept
+
+    def save(self, key, value):
+        self.kept[key] = value
 
     def set_voice(self, name):
         self.chosen = name
@@ -707,6 +714,32 @@ def test_claudebot_joins_the_call_for_an_audience_without_meeting_notes(monkeypa
     dictation.set_call_bot(None)
     assert dictation.call_bot is None and dictation.main_window.call is None
     assert dictation.dev_server.stops == 0  # the dev server stays up for the bot tab
+
+
+def test_after_a_restart_the_voice_bot_goes_on_by_itself_but_not_when_it_was_off(monkeypatch, tmp_path):
+    flag = tmp_path / "restarting"
+    monkeypatch.setattr(dictate, "RESTART_FLAG", flag)
+    monkeypatch.setattr(dictate, "tab_code", lambda: "abc")
+    before = call_dictation(monkeypatch)
+    before.set_call_bot("Users")
+    assert before.voice.code == "abc"
+    flag.touch()
+    before.should_quit()
+
+    def opened_again(kept, running):
+        again = call_dictation(monkeypatch, FakeDevServer(elsewhere=running))
+        again.voice.kept = kept
+        again.resume_call_bot()
+        return again
+
+    again = opened_again(before.voice.kept, running=True)
+    assert again.call_bot.audience == "Users" and again.voice.group is None  # its tab is still in the call
+    assert opened_again(before.voice.kept, running=False).voice.group == "after load"
+    again.should_quit()  # by hand
+    assert opened_again(again.voice.kept, running=True).call_bot is None
+    again.set_call_bot("Team")
+    again.set_call_bot(None)
+    assert opened_again(again.voice.kept, running=True).call_bot is None
 
 
 def test_elevenlabs_talks_only_while_it_is_in_the_call_and_its_voice_can_change_there(monkeypatch):

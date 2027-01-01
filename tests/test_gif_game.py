@@ -7,7 +7,7 @@ from gif_game import ALSO, GifGame, is_right
 GIFS = {"animal": {"owl": [["o1", 1.5]], "penguin": [["p1", 1.0]], "rabbit": [["r1", 1.0]]}}
 
 
-def played(rounds, gifs=GIFS, about="", by=None, theme=None):
+def played(rounds, gifs=GIFS, about="", by=None, theme=None, rounds_asked=None):
     """A whole game. `rounds`: per round what is typed, as (name, text), with WORD for its answer; said with a third, True."""
     posted, sent, rounds = [], [], list(rounds)
 
@@ -21,17 +21,26 @@ def played(rounds, gifs=GIFS, about="", by=None, theme=None):
 
     game = GifGame(lambda text: posted.append(text) or True, lambda *gif: sent.append(gif) or True, gifs, wait, theme)
     game.thread = threading.current_thread()
-    game.run(about, by)
+    game.run(about, by, rounds=rounds_asked)
     return posted, sent, game
 
 
-def test_the_first_to_win_three_rounds_wins():
+def test_who_won_most_of_three_rounds_wins():
     posted, sent, game = played([[("Mia", "WORD")], [("Sam", "it's a WORD!"), ("Mia", "WORD")],
-                                 [("Mia", "WORDs")], [("Sam", "dog"), ("Mia", "WORD")]])
-    assert len(sent) == 4 and sent[0][0].startswith("https://media.giphy.com/media/")
-    assert "Mia wins the game! Mia 3, Sam 1" in posted[-1]
+                                 [("Sam", "dog"), ("Mia", "WORDs")]])
+    assert "3 rounds." in posted[0] and len(sent) == 3 and sent[0][0].startswith("https://media.giphy.com/media/")
+    assert "Mia wins the game! Mia 2, Sam 1" in posted[-1]
     assert "Mia got it" in posted[2] and "Sam got it" in posted[4] and "Mia 1, Sam 1" in posted[4]
     assert not game.on
+
+
+def test_a_draw_nobody_right_and_as_many_rounds_as_they_ask_for():
+    posted, _, _ = played([[("Mia", "WORD")], [("Sam", "WORD")], []])
+    assert "Time's up" in posted[-1] and "It's a draw! Mia 1, Sam 1." in posted[-1]
+    posted, sent, _ = played([[]], rounds_asked=1)
+    assert len(sent) == 1 and "1 round." in posted[0] and "Nobody won this time." in posted[-1]
+    _, sent, _ = played([[("Mia", "WORD")]] * 9, rounds_asked=5)
+    assert len(sent) == 5
 
 
 def test_nothing_said_before_the_answer_gives_it_away():

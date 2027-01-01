@@ -16,6 +16,7 @@ from moderation import VOICE_MESSAGE
 FILE = Path.home() / "Library" / "Application Support" / "Transcriber" / "private-english.json"
 STOP = re.compile(r"\b(?:stop|don't|do not) correct(?:ing)?\b", re.IGNORECASE)
 AGAIN = re.compile(r"\bcorrect (?:me|my)\b", re.IGNORECASE)  # unless it's STOP
+ASKS_LEVEL = re.compile(r"\blevel\b", re.IGNORECASE)
 UNREADABLE = re.compile(r"\(\w+\)")  # "(image)", from the tab: nothing they said
 
 WRITTEN = f"""
@@ -41,6 +42,10 @@ def spoken(text: str) -> str:
 
 def words(texts) -> int:
     return sum(len(spoken(text).split()) for text in texts)
+
+
+def counts(text: str) -> bool:
+    return len(spoken(text).split()) >= MIN_WORDS and not UNREADABLE.fullmatch(text) and not STOP.search(text)
 
 
 class PrivateEnglish:
@@ -82,14 +87,23 @@ class PrivateEnglish:
                     known["unwanted"], known["said"] = True, []
                 elif AGAIN.search(text):
                     known["unwanted"] = False
-            new = [text for text in new if len(spoken(text).split()) >= MIN_WORDS and not UNREADABLE.fullmatch(text)
-                   and not STOP.search(text)]
+            new = [text for text in new if counts(text)]
             if known.get("unwanted"):
                 new = []
             if new and not known.get("done"):
                 known["said"] = known.get("said", []) + new
             self.save()
             return new
+
+    def recall(self, chat: str, past: list[str]) -> None:
+        """They ask for their level: what they wrote long before it was kept counts too."""
+        with self.lock:
+            known = self.chats.setdefault(chat, {})
+            if known.get("done") or known.get("unwanted") or known.get("level"):
+                return
+            said = known.get("said", [])
+            known["said"] = [text for text in past if counts(text) and text not in said] + said
+            self.save()
 
     def corrections(self, lines: list[str]) -> list[str]:
         answer = self.ask(PROMPT, "\n".join(f"{SOMEONE}: {' '.join(text.split())}" for text in lines), corrections.MODEL)
@@ -109,6 +123,8 @@ class PrivateEnglish:
             return "They asked you to stop correcting their English, so you don't."
         if known.get("level"):
             return f"Their English level as you last told them: {known['level']}."
+        if missing == 0:
+            return "Their English level is being worked out and comes by itself in a message right after yours: if they asked for it, just say you're looking at it."
         return f"Their English level comes by itself after about {missing} more words from them."
 
     def level(self, chat: str) -> dict | None:

@@ -1769,3 +1769,11 @@ def test_another_game_is_asked_for_with_what_they_said():
     call.hear([answer(clock, "Claude, let's play 20 questions, only animals")])
     call.step()
     assert did[0][:4] == ("start", None, None, "20 questions about animals") and "only animals" in did[0][4]
+
+
+def test_what_was_typed_before_it_came_is_background_and_no_news_of_who_is_there():
+    call = mc.CallClaude(say=lambda text: None, claude="claude", run=fake_run([]))
+    call.hear_room("People in this call with you right now: Josh.", 1)
+    note = f"{mc.EARLIER_CHAT} now, oldest first.\nSam (2 h ago): Mia joined the call."
+    call.hear_room(note, 2)
+    assert call.people == {"Josh"} and call.room[-1].text == note

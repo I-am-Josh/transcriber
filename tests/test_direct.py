@@ -382,3 +382,25 @@ def test_it_greets_them_and_knows_it_did():
 def test_no_greeting_when_claude_has_none():
     direct, _ = make("")
     assert direct.greet("sam-id", "Sam", []) is None and not direct.greeted
+
+
+def test_a_gif_they_ask_for_is_found_and_goes_with_the_reply():
+    looked = []
+    direct, _ = make(message("Here he is!") + "<gif>brad  pitt</gif>", raw=True,
+                     find_gif=lambda words: looked.append(words) or ("https://media.giphy.com/media/brad/200.gif", 1.5))
+    assert direct.reply("Sam", says("show me a gif of brad pitt")) == {
+        "text": "Here he is!", "gif": {"url": "https://media.giphy.com/media/brad/200.gif", "ratio": 1.5}}
+    assert looked == ["brad pitt"]
+    direct, _ = make(message("Here!") + "<gif>qqq</gif>", raw=True, find_gif=lambda words: None)
+    assert direct.reply("Sam", says("a gif of qqq")) == {"text": "Sorry, I couldn't find a GIF for that."}
+
+
+def test_asked_for_their_level_what_they_wrote_long_before_counts():
+    direct, asked = english()
+    past = ["one two three four"] * 3 + [f"{n} " + "word " * 100 for n in range(private_english.LEVEL_WORDS // 100 + 1)]
+    told = direct.reply("Sam", says("hello my good friend"), chat="a", said=past)
+    assert "judge" not in told  # not asked for
+    told = direct.reply("Sam", says("hello my good friend", "what's my level?"), chat="a")
+    assert told["judge"] and "right after yours" in dict(asked)["reply"]
+    assert direct.level("a")["text"].startswith("From our chat, your English level")
+    assert direct.reply("Sam", says("hello my good friend", "what's my level?", "my level again please"), chat="a", said=past).get("judge") is None

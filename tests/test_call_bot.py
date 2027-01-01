@@ -762,7 +762,8 @@ def test_claude_starts_and_stops_the_game_and_leaving_ends_it():
     started = []
     bot.game.start = lambda *how: started.append(how)
     bot.claude.on_game("start", "actors", "typing")
-    assert started == [("actors", "typing")]
+    bot.claude.on_game("start", None, None, rounds=10)
+    assert started == [("actors", "typing", None), (None, None, 10)]
     bot.game.on = True
     assert bot.claude.playing()
     bot.game.score["Ann"] = 2
@@ -773,6 +774,13 @@ def test_claude_starts_and_stops_the_game_and_leaving_ends_it():
     bot.game.on = True
     bot.stop()
     assert not bot.game.on
+
+
+def test_what_was_typed_before_it_came_says_nothing_of_who_is_there():
+    bot, *_ = make()
+    note = "Typed in the group's chat before now, oldest first.\nSam (2 h ago): Mia joined the call. Now speaking: Ann."
+    bot.hear_room(note, 1.0)
+    assert bot.claude.room[-1] == (1.0, note) and not bot.speaking
 
 
 def test_it_does_not_leave_people_who_are_playing():

@@ -361,6 +361,13 @@ def test_speech_detector_reports_none_before_a_whole_window():
     assert detector(np.zeros(100, np.float32)) is None
 
 
+def test_the_tab_is_told_the_version_of_its_code(tmp_path):
+    voice = mv.Voice(settings=tmp_path / "c.json")
+    assert "code" not in voice.wanted()
+    voice.code = "abc"
+    assert voice.wanted()["code"] == "abc"
+
+
 def test_speech_detector_tells_speech_from_noise():
     """The real Silero model: steady noise and hum are not speech."""
     detector = mv.SpeechDetector()

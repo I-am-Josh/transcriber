@@ -350,6 +350,7 @@ class Voice:
         self.on_needs_click = None
         # Called when the tab has left a call for a new group's.
         self.on_moved = None
+        self.code = None  # the version of the tab's code on this Mac: one with older code reloads
         self.group_waits = False  # for the tab's page to load
         self.group = None  # one for the tab to open: (when asked, its item), handed over once
         # Called with the text of each of ClaudeBot's lines when the tab
@@ -497,7 +498,8 @@ class Voice:
                 body = self.rfile.read(length)
                 # Handed on before answering, so it is in when the tab hears back.
                 # For /hear: {"withdrawn": id, "speech": chance (when it can tell)}; for /direct: what direct.py returns.
-                # With /hear and /log, "elevenLabs": ElevenLabs is to talk in the call now, and "face": its camera is to be on.
+                # With /hear and /log, "elevenLabs": ElevenLabs is to talk in the call now, and "face": its camera is to be on,
+                # "code": the version of the tab's code.
                 answer = None
                 try:
                     if path == "/hear":
@@ -546,7 +548,7 @@ class Voice:
                             reply = voice.on_direct(str(said["name"]), said["messages"], said.get("call"), said.get("chat"),
                                                     said.get("invite"), group=bool(said.get("group")),
                                                     **({"person": str(said["person"]), "mistakes": said.get("mistakes") or (),
-                                                        "flips": bool(said.get("flips"))}
+                                                        "flips": bool(said.get("flips")), "said": said.get("said") or ()}
                                                        if said.get("person") else {}))
                         answer = json.dumps(reply).encode() if reply else None
                     elif path == "/cards":
@@ -684,7 +686,7 @@ class Voice:
 
     def wanted(self) -> dict:
         """What the tab is told with each answer to /hear and /log."""
-        return {"elevenLabs": self.elevenlabs and self.in_call, "face": self.face}
+        return {"elevenLabs": self.elevenlabs and self.in_call, "face": self.face, **({"code": self.code} if self.code else {})}
 
     def open_group(self, bye: str | None = None, after_load: bool = False, asked: bool = False) -> None:
         """Have the tab create a group, with one of the English icons, and start

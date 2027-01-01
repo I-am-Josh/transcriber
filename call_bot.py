@@ -29,7 +29,7 @@ from flashcards import Flashcards
 from game_host import GameHost
 from gif_game import GifGame
 from meeting import CALL, CALL_BOT, Line
-from meeting_claude import CHAT, NAME, SPOKEN_TO, CallClaude, ChatClaude, only_filler
+from meeting_claude import CHAT, EARLIER_CHAT, NAME, SPOKEN_TO, CallClaude, ChatClaude, only_filler
 from meeting_voice import LineSpeech, TurnEnd, powered_by
 from moderation import Moderator
 from speech import SAMPLE_RATE, Segmenter
@@ -329,6 +329,9 @@ class CallBot:
         return not self.speech_ended(self.segmenter.now)
 
     def hear_room(self, text, at=None):
+        if text.startswith(EARLIER_CHAT):
+            self.claude.hear_room(text, at)
+            return
         names = speaking_names(text)
         if names is not None and not self.told_names:
             with self.lock:
@@ -379,15 +382,15 @@ class CallBot:
         return True
 
     # The call ClaudeBot's thread
-    def play(self, do, about=None, by=None, play=None, asked=""):
-        """`do`: what it was asked about a game, "start" or "stop"; `about` and `by`: as GifGame.start's.
+    def play(self, do, about=None, by=None, play=None, asked="", rounds=None):
+        """`do`: what it was asked about a game, "start" or "stop"; `about`, `by` and `rounds`: as GifGame.start's.
         `play`: another game than that, and `asked` what they said, as GameHost.start's."""
         if do == "start" and play:
             self.game.stop()
             self.host.start(play, asked)
         elif do == "start":
             self.host.stop()
-            self.game.start(about, by)
+            self.game.start(about, by, rounds)
         elif do == "stop" and self.game.on:
             self.game.stop()
             standing = self.game.standing()

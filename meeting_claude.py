@@ -255,8 +255,8 @@ about five seconds. Say in it all that should be in the picture. \
 {"game": "start", "play": "20 questions, about animals"} starts any other game they ask for: one they know, one they make up, or a mix of writing, GIFs \
 and drawings ("draw something and we guess", "make a quiz about football"). Put in "play" all they said about how it should go, in English; when they just want to play \
 something, "play": "any game". You can lead any game in the chat, so never say you can't, and don't explain or begin it yourself: that is done for you. \
-For the GIF game leave "play" out, also when it's about something: {"game": "start"}, or {"game": "start", "theme": "famous actors"}. In it a GIF is sent, whoever types or says first what it shows wins the round, and the \
-first to win three wins. "theme" is only for what they name themselves, whatever that is, in English. \
+For the GIF game leave "play" out, also when it's about something: {"game": "start"}, or {"game": "start", "theme": "famous actors"}. In it a GIF is sent, whoever types or says first what it shows wins the round; it has \
+three rounds, and only when they ask for another number add that, like "rounds": 10. "theme" is only for what they name themselves, whatever that is, in English. \
 Only when they ask that one way of answering counts, add "answer_by": "typing" or "answer_by": "speaking". Otherwise leave both out. \
 For another theme, way or game during one, start it again with that. A game runs by itself, with the score: while \
 one is on, don't guess, comment on guesses or bring up other things. {"game": "stop"} ends it when they ask. \
@@ -611,9 +611,12 @@ class Look(NamedTuple):
     theme: str | None = None  # what the GIF game is to be about
     answer_by: str | None = None  # "typing" or "speaking", when only that is to count in it
     play: str | None = None  # another game than the GIF game: which, and how they want it
+    rounds: int | None = None  # of the GIF game, when they asked for a number
 
 
 KEYS = {"say", "takeaways", "brain_update", "could_do", "task", "topic", "write", "gif", "draw", "game"}
+# How the tab's note of what was typed before it came begins (claude-runtime.ts).
+EARLIER_CHAT = "Typed in the group's chat before"
 FENCE = re.compile(r"^```[a-zA-Z]*\s*(.*?)\s*```$", re.DOTALL)
 KEY = re.compile(r'"(?:say|takeaways|brain_update|could_do|task|topic|write|gif|draw|game)"\s*:')
 SAY = re.compile(r'"say"\s*:\s*("(?:[^"\\\n]|\\.)*")')
@@ -681,8 +684,9 @@ def parse_look(result: str | None, addressed: bool) -> Look | None:
     write = _text(data.get("write"))
     gif, draw, game, theme, by, play = (
         _text(data.get(k)) for k in ("gif", "draw", "game", "theme", "answer_by", "play"))
-    look = Look(say, takeaways, brain, could_do, task, topic, write, gif, draw, game, theme, by, play)
-    return look if any(look[:-3]) else None
+    look = Look(say, takeaways, brain, could_do, task, topic, write, gif, draw, game, theme, by, play,
+                data["rounds"] if type(data.get("rounds")) is int else None)
+    return look if any(look[:-4]) else None
 
 
 def find_claude() -> str | None:
@@ -1277,6 +1281,9 @@ class CallClaude(MeetingClaude):
         return "\n".join([FRESH, *self.recent, *topic, *here])
 
     def hear_room(self, text: str, at: float | None = None):
+        if text.startswith(EARLIER_CHAT):  # what people typed tells nothing of who is there
+            super().hear_room(text, at)
+            return
         before = self.people
         people = PEOPLE.match(text)
         if people:
@@ -1578,7 +1585,8 @@ class CallClaude(MeetingClaude):
         if look and look.game:
             # Claude's quick model adds "answer_by" unasked now and then.
             self.on_game(look.game, look.theme, look.answer_by if any(BY.search(l.text) for l in batch) else None,
-                         look.play, "\n".join(format_line(l) for l in sorted(batch, key=lambda l: l.start)[-6:]))
+                         look.play, "\n".join(format_line(l) for l in sorted(batch, key=lambda l: l.start)[-6:]),
+                         **({"rounds": look.rounds} if look.rounds else {}))
         made = look and (look.write or look.gif or look.draw or look.game)
         if made or look and look.say and not self.withheld:
             self.owed_from = None

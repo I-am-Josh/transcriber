@@ -39,7 +39,7 @@ import call_log
 import convose_app
 import takes
 import voice_notes
-from dev_server import STARTING as DEV_STARTING, DevServer, TAB_RECONNECTS, open_tab
+from dev_server import STARTING as DEV_STARTING, DevServer, TAB_RECONNECTS, code as tab_code, open_tab
 from call_bot import LINE_SPEECH, CallBot
 from card_voice import CardVoice
 from meeting_claude import ROOM_KEEP, MeetingClaude, fix_name
@@ -1696,13 +1696,13 @@ class Dictation:
 
     # The voice server's threads: someone wrote to ClaudeBot privately, or in a group's chat
     def direct_message(self, name, messages, call=None, chat=None, invite=None, group=False, person=None, mistakes=(),
-                       flips=False):
+                       flips=False, said=()):
         bot = self.call_bot
         if bot is None:
             return None
         # The team's call isn't for users.
         return bot.direct.reply(name, messages, call if bot.audience == "Users" else None, chat, invite, group,
-                                person, mistakes, flips)
+                                person, mistakes, flips, said)
 
     def people_in_call(self, people):
         bot = self.call_bot
@@ -1762,8 +1762,9 @@ class Dictation:
         return speech
 
     # Main thread: the window's "Start voice bot" and "Stop voice bot" buttons.
-    # `audience` is "Team" or "Users"; None stops it.
-    def set_call_bot(self, audience):
+    # `audience` is "Team" or "Users"; None stops it. `again`: it was on when the app went away.
+    def set_call_bot(self, audience, again=False):
+        self.voice.save("on", audience)
         self.voice.in_call = False  # ElevenLabs stops at once, whatever Claude is doing
         if self.call_bot is not None:
             self.call_bot.stop()
@@ -1771,19 +1772,27 @@ class Dictation:
         self.voice.group = None
         if audience is not None:
             self.voice.in_call = True
+            self.voice.code = tab_code()
             self.voice.set_audience(audience)  # the notes ClaudeBot follows it too
             self.voice.start()
             self.voice.load()
             self.start_call_bot(audience)
             self.events.put("meeting_start")  # the worker loads the model if it must
             running = self.dev_server.is_listening()
-            if audience == "Users":  # the team has its own group
+            # The team has its own group, and a tab that stayed open is still in its call.
+            if audience == "Users" and not (again and running):
                 self.voice.open_group(after_load=not running)
             if running:
                 open_tab()
             else:  # dev_status opens the tab once it's up
                 self.dev_server.ensure(lambda text: self.ui(self.dev_status, text))
         self.main_window.set_call(audience)
+
+    # Main thread, as the app opens: after a restart or a crash the voice bot goes on by itself (Josh, 2027-01-01)
+    def resume_call_bot(self):
+        audience = self.voice.saved().get("on")
+        if audience in ("Team", "Users"):
+            self.set_call_bot(audience, again=True)
 
     # Main thread: the window's voice menu, also during a call
     def set_voice(self, name):
@@ -1961,6 +1970,7 @@ class Dictation:
             if self.meeting is not None:
                 self.end_meeting()
             return AppKit.NSTerminateNow
+        self.voice.save("on", None)  # quit by hand: it stays off
         if self.meeting is None:
             self.dev_server.stop(wait=True)
             return AppKit.NSTerminateNow
@@ -1992,6 +2002,7 @@ def main():
     app.setDelegate_(delegate)
     app.setMainMenu_(build_main_menu(menu_bar.actions))
     dictation.open_window()
+    dictation.resume_call_bot()
     call_log.prune()
     takes.prune()
     threading.Thread(target=dictation.run, daemon=True).start()

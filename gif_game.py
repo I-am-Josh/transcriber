@@ -1,5 +1,5 @@
 """A game in the call's group chat (Josh, 2027-01-01): the voice bot sends a GIF, whoever types or says
-first what it shows wins the round, and the first to win three wins.
+first what it shows wins the round. After three rounds, unless they asked for another number, who won most wins.
 
 Claude only starts and stops it. The rounds and the score are kept here, so nobody
 waits for Claude and it can't miscount. Asked for a theme, game_themes.py finds the GIFs;
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from game_themes import Round, Theme
 
-WINS = 3
+ROUNDS, MOST_ROUNDS = 3, 20  # when they ask for no number, and at most
 FIRST_AFTER = 5  # seconds from the rules to the first GIF
 NEXT_AFTER = 4  # from one round's end to the next GIF
 ROUND = 30  # seconds to guess in
@@ -91,6 +91,7 @@ class GifGame:
         self.on = False
         self.score = collections.Counter()
         self.answer = None  # the Round that is up
+        self.rounds = ROUNDS
         self.by = None  # TYPING or SPEAKING when only that counts
         self.make_theme = theme
         self.theme = None  # a Theme, when the game is about something
@@ -99,16 +100,16 @@ class GifGame:
         self.winner = None  # who had it first
         self.left = []  # (what it is, word) still to come: none comes twice before all have
 
-    def start(self, about: str | None = None, by: str | None = None) -> None:
+    def start(self, about: str | None = None, by: str | None = None, rounds: int | None = None) -> None:
         """`about`: what the GIFs are to be of; anything, without it. `by`: TYPING or SPEAKING, when only that is to
-        count. A game that is on gives way to one asked for with either."""
+        count. `rounds`: how many they asked for. A game that is on gives way to one asked for with any of these."""
         about, by = (about or "").strip()[:80], by if by in (TYPING, SPEAKING) else None
         with self.lock:
-            if self.thread is not None and not (about or by):
+            if self.thread is not None and not (about or by or rounds):
                 return
             before = self.thread
             self.on, self.answer = False, None
-            self.thread = threading.Thread(target=self.run, args=(about, by, before), daemon=True)
+            self.thread = threading.Thread(target=self.run, args=(about, by, before, rounds), daemon=True)
             self.thread.start()
         self.wake.set()
 
@@ -138,7 +139,7 @@ class GifGame:
         return ", ".join(f"{name} {wins}" for name, wins in self.score.most_common())
 
     # Its own thread
-    def run(self, about: str = "", by: str | None = None, before=None) -> None:
+    def run(self, about: str = "", by: str | None = None, before=None, rounds: int | None = None) -> None:
         if before is not None:
             before.join()
         me = threading.current_thread()
@@ -147,6 +148,7 @@ class GifGame:
                 return  # stopped, or another was asked for
             self.on, self.answer, self.winner, self.by = True, None, None, by
             self.score.clear()
+            self.rounds = min(max(rounds or ROUNDS, 1), MOST_ROUNDS)
             self.wake.clear()
         self.theme = None
         try:
@@ -163,7 +165,7 @@ class GifGame:
     def rules(self, about: str) -> str:
         does = {TYPING: "type", SPEAKING: "say"}.get(self.by, "type or say")
         return (f"🎮 GIF game{': ' + about if about else ''}! I send a GIF, you {does} what it shows. The fastest right "
-                f"answer wins the round, and the first to win {WINS} wins the game. Get ready…")
+                f"answer wins the round. {self.rounds} round{'s' if self.rounds > 1 else ''}. Get ready…")
 
     def play(self, about: str) -> None:
         if not self.post(self.rules(about)):
@@ -196,19 +198,28 @@ class GifGame:
                 if missed == NOBODY:
                     self.post(f"⏰ It was: {up.word}. I'll stop the game here." + self.final())
                     return
-                self.post(f"⏰ Time's up! It was: {up.word}.")
+                told = f"⏰ Time's up! It was: {up.word}."
             else:
                 missed = 0
-                if self.score[winner] == WINS:
-                    self.post(f"✅ {up.word}! 🏆 {winner} wins the game! {self.standing()}. Ask me to play again!")
-                    return
-                self.post(f"✅ {winner} got it: {up.word}! {self.standing()}.")
+                told = f"✅ {winner} got it: {up.word}!"
+            if number == self.rounds:
+                self.post(f"{told} {self.result()} Ask me to play again!")
+                return
+            self.post(told + (f" {self.standing()}." if winner else ""))
             self.wait(NEXT_AFTER)
             up = self.theme.next(FIND_WITHIN) if self.theme else self.from_ours(kind)
             if up is None:
                 if self.on:
                     self.post("That's all the GIFs I have for this one!" + self.final())
                 return
+
+    def result(self) -> str:
+        best = self.score.most_common(2)
+        if not best:
+            return "Nobody won this time."
+        if len(best) == 2 and best[0][1] == best[1][1]:
+            return f"🤝 It's a draw! {self.standing()}."
+        return f"🏆 {best[0][0]} wins the game! {self.standing()}."
 
     def final(self) -> str:
         standing = self.standing()
