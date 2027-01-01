@@ -53,5 +53,11 @@ def best(found: list[dict]) -> tuple[str, float] | None:
 
 
 def find(words: str, **how) -> tuple[str, float] | None:
-    """A GIF for `words`, as the chat takes it, or None."""
-    return best(search(words, AMONG, **how))
+    """A GIF for `words`, as the chat takes it, or None. GIPHY has none for many a longer search ("hedgehog taking
+    a bath"), so then the first two words are tried, and the first."""
+    short = [word for word in words.split() if word.lower() not in ("a", "an", "the")]
+    for tried in dict.fromkeys((words, " ".join(short[:2]), " ".join(short[:1]))):
+        found = best(search(tried, AMONG, **how)) if tried else None
+        if found:
+            return found
+    return None

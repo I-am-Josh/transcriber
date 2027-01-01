@@ -58,12 +58,15 @@ def answers_in(reply: str) -> tuple[str, list[dict]]:
 
 
 def titled_gif(word: str, words: str, search=gifs.search) -> tuple[str, float] | None:
-    """The best match for `words` whose title on GIPHY names `word`: all its longer words if there is one, else any. Or None."""
+    """The best match for `words`, or else for `word`, whose title on GIPHY names `word`: all its longer words if there is one, else any. Or None."""
     parts = re.findall(r"\w+", word.lower())
     parts = [part for part in parts if len(part) > 3] or parts
-    named = [(sum(part in str(gif.get("title") or "").lower() for part in parts), gif) for gif in search(words, AMONG)]
-    most = max((count for count, _ in named), default=0)
-    return gifs.best([gif for count, gif in named if count == most]) if most else None
+    for tried in dict.fromkeys((words, word)):
+        named = [(sum(part in str(gif.get("title") or "").lower() for part in parts), gif) for gif in search(tried, AMONG)]
+        most = max((count for count, _ in named), default=0)
+        if most:
+            return gifs.best([gif for count, gif in named if count == most])
+    return None
 
 
 class Theme:

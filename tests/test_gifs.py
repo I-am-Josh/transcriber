@@ -30,3 +30,13 @@ def test_the_best_match_comes_first_and_the_same_one_only_when_all_were_sent():
     size = {"width": "300", "height": "200"}
     found = [{"id": f"funny{n}", "images": {"fixed_height": {**size, "url": f"u{n}"}}} for n in range(3)]
     assert [gifs.best(found)[0] for _ in range(5)] == ["u0", "u1", "u2", "u0", "u1"]
+
+
+def test_a_search_too_long_for_giphy_is_tried_shorter():
+    asked, size = [], {"url": "bath", "width": "300", "height": "200"}
+
+    def open_url(request, timeout):
+        asked.append(request.full_url.split("q=")[1].split("&")[0])
+        return io.BytesIO(json.dumps({"data": [{"id": "h", "images": {"fixed_height": size}}] if asked[-1] == "hedgehog" else []}).encode())
+    assert gifs.find("a hedgehog taking a bath", open_url=open_url, key=lambda: "k") == ("bath", 1.5)
+    assert asked == ["a+hedgehog+taking+a+bath", "hedgehog+taking", "hedgehog"]

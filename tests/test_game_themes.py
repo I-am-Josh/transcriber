@@ -36,6 +36,12 @@ def test_one_called_by_all_of_it_comes_first():
     assert titled_gif("The Lion King", "the lion king", lambda words, most: gifs_found)[0].endswith("Happy Lion King GIF")
 
 
+def test_searched_by_the_answer_itself_when_the_words_bring_none():
+    asked = []
+    found = titled_gif("Up", "up pixar house film", lambda words, most: asked.append(words) or ([gif("Up GIF")] if words == "Up" else []))
+    assert found and asked == ["up pixar house film", "Up"]
+
+
 def test_none_called_by_it_or_refused_gives_no_rounds():
     assert theme(ONE, ["Happy Dog GIF"])[0].next(1) is None
     assert theme("NO", ["Tom Cruise GIF"])[0].next(1) is None
