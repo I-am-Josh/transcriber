@@ -92,10 +92,12 @@ A bar floats at the bottom of the window:
     (spoken by Kokoro on this Mac)**: Claude does both.
 - Asked in the call, aloud or typed, it also puts these in the group's chat: a **GIF** ("send a funny cat
   GIF", from GIPHY), a **drawing** ("draw a dog on a bike", about 10 seconds), and the **GIF game** ("let's play
-  a game"): it sends a GIF, whoever types or says first what it shows wins the round, and the first to win three
-  wins. It can be about anything ("with famous actors": Claude finds the GIFs in about 10 seconds), and "typing only" or "speaking only" works.
+  a game"): it sends a GIF, whoever types or says first what it shows wins the round, three rounds unless they ask for
+  another number. It can be about anything ("with famous actors": ready in about 4 seconds; nobody looks at the GIFs, GIPHY's titles are trusted), and "typing only" or "speaking only" works.
   Any other game works too, also one they make up or a mix ("draw something and we guess", "20 questions", "word chain with a GIF
   every few words"): Claude leads it in the chat and the score is kept for it.
+- Unasked, it sends a laughing GIF when someone in the call is really funny and applause when they do something well, at most one in 90 seconds
+  and none during a game. In a private chat it may answer with just a GIF.
 - **Flashcards.** Someone who writes "test me on my English" to it privately gets tested on their own mistakes: those it corrected in that chat
   and, from 2027-01-01, in calls. It asks for their native language once. What they know comes back after 1, 3, 7, 16 and 35 days. Kept on
   this Mac in `~/Library/Application Support/Transcriber/flashcards.json`.

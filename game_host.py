@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import gifs
 from corrections import find_claude
-from game_themes import clear_gif
+from game_themes import titled_gif
 from gif_game import GUESS_WORDS, SPOKEN_WORDS, is_right
 from ideas import ideas
 from meeting_claude import NOTHING, Session, _answer, _object_in
@@ -43,7 +43,7 @@ Reply with exactly one JSON object, with only what is needed:
 first question about it and never change it. They see only "steps".
 - "answers": when the first person with the right answer is to win the round: the answer, then other ways to type that same one. \
 The winner is then found at once, gets a point, and the answer is shown by itself: you are told, and go on with the next round. \
-With a GIF in "steps", it is picked to show the first of "answers" clearly. A hint without "answers" leaves the round on; giving the answer up, with no new round yet, takes "answers": []. Leave "answers" out when you must judge yourself (yes-or-no questions, funniest answer, stories), \
+With a GIF in "steps", the first one called by the first of "answers" is sent. A hint without "answers" leaves the round on; giving the answer up, with no new round yet, takes "answers": []. Leave "answers" out when you must judge yourself (yes-or-no questions, funniest answer, stories), \
 or when they want only typed or only spoken answers to count.
 - "points": {{"Mia": 1}} for what you judged yourself, never for what "answers" already gave. The score is kept and shown by itself: never write it or count it yourself.
 - "wait": seconds people get before you are told that time is up (then judge, help, give the answer or move on). {WAIT} when left out, {LONGEST} at most.
@@ -83,13 +83,13 @@ def steps_in(data: dict) -> list[tuple[str, str]]:
 
 class GameHost:
     def __init__(self, post, send_gif, send_drawing, draw, people=lambda: (), pass_on=lambda lines: None,
-                 run=None, claude=None, find=gifs.find, clear=clear_gif, clock=time.time):
+                 run=None, claude=None, find=gifs.find, titled=titled_gif, clock=time.time):
         """`post(text)`, `send_gif(url, ratio)` and `send_drawing(svg)` put something in the group's chat: False when that
         can't be. `draw(of)` makes a picture's SVG, or None. `pass_on(lines)`: what they asked for is no part of the game."""
         self.post, self.send_gif, self.send_drawing, self.draw = post, send_gif, send_drawing, draw
         self.people, self.pass_on = people, pass_on
         self.new_run, self.claude = run or Session, claude
-        self.find, self.clear, self.clock = find, clear, clock
+        self.find, self.titled, self.clock = find, titled, clock
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.thread = None  # the game's; None when none is on
@@ -334,7 +334,7 @@ class GameHost:
             return what
         if kind == "draw":
             return self.draw(what)
-        return self.clear(answers[0], what) if answers else self.find(what)
+        return self.titled(answers[0], what) if answers else self.find(what)
 
     def give(self, points) -> str:
         """Under the lock. "A point for Mia!" """

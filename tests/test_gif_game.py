@@ -124,7 +124,7 @@ class FakeTheme:
     found = []
     asked = []
 
-    def __init__(self, about, not_again):
+    def __init__(self, about, not_again, rounds):
         self.about, self.left = about, list(self.found)
         self.asked.append((about, list(not_again)))
 

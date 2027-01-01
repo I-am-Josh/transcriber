@@ -24,3 +24,9 @@ def test_nothing_found_or_giphy_away_is_none():
         raise OSError("no network")
     assert gifs.find("x", open_url=giphy([]), key=lambda: "k") is None
     assert gifs.find("x", open_url=away, key=lambda: "k") is None
+
+
+def test_the_best_match_comes_first_and_the_same_one_only_when_all_were_sent():
+    size = {"width": "300", "height": "200"}
+    found = [{"id": f"funny{n}", "images": {"fixed_height": {**size, "url": f"u{n}"}}} for n in range(3)]
+    assert [gifs.best(found)[0] for _ in range(5)] == ["u0", "u1", "u2", "u0", "u1"]

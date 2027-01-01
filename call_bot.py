@@ -190,6 +190,7 @@ class CallBot:
         claude.on_topic = lambda topic: self.post(f"Topic: {topic}", pin=True)
         claude.on_write = self.post
         claude.on_gif = lambda words: threading.Thread(target=self.send_gif, args=(words,), daemon=True).start()
+        claude.on_react = lambda words: threading.Thread(target=self.send_gif, args=(words, False), daemon=True).start()
         claude.on_draw = lambda of: self.drawings.ask(of)
         claude.on_game = self.play
         claude.playing = lambda: self.game.on or self.host.on
@@ -397,10 +398,11 @@ class CallBot:
             self.post("🎮 Game over." + (f" Score: {standing}." if standing else ""))
 
     # Its own thread
-    def send_gif(self, words):
+    def send_gif(self, words, asked=True):
         gif = gifs.find(words)
         if gif is None:
-            self.post("Sorry, I couldn't find a GIF for that.")
+            if asked:
+                self.post("Sorry, I couldn't find a GIF for that.")
         elif self.voice.send_gif(*gif):
             self.claude.hear_room(f"You sent a GIF in the group's chat: {words}", self.clock())
 

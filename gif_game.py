@@ -172,7 +172,7 @@ class GifGame:
             return
         kind = self.known(about)
         if about and not kind:
-            self.theme = self.make_theme(about, self.had[about.lower()]).start()
+            self.theme = self.make_theme(about, self.had[about.lower()], self.rounds).start()
             first = self.theme.next(FIND_WITHIN)
             if first is None:
                 if self.on:

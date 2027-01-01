@@ -1725,6 +1725,20 @@ def test_asked_for_a_gif_a_drawing_or_the_game_it_passes_that_on():
         assert call.owed_from is None  # that was the answer
 
 
+def test_something_funny_gets_a_gif_unasked_now_and_then_but_not_in_a_game():
+    for make in (call_claude_for_pictures, lambda results: chat_call(results)[:2]):
+        call, clock = make(['{"react": "laughing"}'] * 4)
+        sent = []
+        call.on_react = sent.append
+        for after, playing, count in ((30, False, 1), (30, False, 1), (mc.REACT_EVERY, True, 1), (30, False, 2)):
+            clock.now += after
+            call.playing = lambda: playing
+            call.hear([answer(clock, "Claude, my cat ordered a pizza again")])
+            call.step()
+            assert len(sent) == count
+        assert sent[0] == "laughing"
+
+
 def call_claude_for_pictures(results):
     clock = Clock()
     call = mc.CallClaude(say=lambda text: None, claude="claude", run=fake_claude(list(results), []), clock=clock,
@@ -1750,6 +1764,7 @@ def test_both_parts_are_told_what_they_can_send():
     for chat_only in (True, False):
         prompt = mc.call_prompt_for("Users", chat_only=chat_only)
         assert '{"game": "start"}' in prompt and '{"gif": "happy cat"}' in prompt and "{EXTRAS}" not in prompt
+        assert '{"react": "laughing"}' in prompt and "{REACTION}" not in prompt
 
 
 def test_only_typing_counts_in_the_game_only_when_someone_asked_for_it():

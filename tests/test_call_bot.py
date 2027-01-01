@@ -796,6 +796,8 @@ def test_a_gif_is_looked_for_and_sent(monkeypatch):
     monkeypatch.setattr("gifs.find", found.get)
     bot.send_gif("happy cat")
     assert voice.sent == ["https://media.giphy.com/a.gif"] and voice.posted == []
+    bot.send_gif("zzz", asked=False)  # nobody waits for it
+    assert voice.posted == []
     bot.send_gif("zzz")
     assert "couldn't find a GIF" in voice.posted[0]
 

@@ -271,6 +271,13 @@ def test_only_the_last_few_pictures_are_shown(monkeypatch):
     assert blocks[-1]["text"].endswith("Sam: (image)\nSam: (image)\nSam: (image 1)\nSam: (image 2)\nSam: (image)")
 
 
+def test_its_own_pictures_and_gifs_are_not_looked_at_again(monkeypatch):
+    direct, given = shown(monkeypatch)
+    direct.reply("Sam", [{"me": False, "text": "(image)", "image": "u1"}, {"me": True, "text": "(image)", "image": "g1"}, {"me": False, "text": "a cat?"}])
+    assert [b["url"] for b in content(given) if b["type"] == "image"] == ["u1"]
+    assert content(given)[-1]["text"].endswith("You: (your picture or GIF)\nSam: a cat?")
+
+
 def test_without_a_picture_nothing_changes(monkeypatch):
     direct, given = shown(monkeypatch)
     direct.reply("Sam", [{"me": False, "text": "hello"}])
@@ -391,6 +398,10 @@ def test_a_gif_they_ask_for_is_found_and_goes_with_the_reply():
     assert direct.reply("Sam", says("show me a gif of brad pitt")) == {
         "text": "Here he is!", "gif": {"url": "https://media.giphy.com/media/brad/200.gif", "ratio": 1.5}}
     assert looked == ["brad pitt"]
+    assert direct.reply("Sam", says("another"), chat="a") and direct.gifs == {"a": ["brad pitt"]}
+    assert '"brad pitt"' in direct.own("a", None)  # it doesn't look at its own again
+    direct, _ = make(message("") + "<gif>funny</gif>", raw=True, find_gif=lambda words: ("https://media.giphy.com/f.gif", 1.0))
+    assert direct.reply("Sam", says("send a funny gif")) == {"gif": {"url": "https://media.giphy.com/f.gif", "ratio": 1.0}}
     direct, _ = make(message("Here!") + "<gif>qqq</gif>", raw=True, find_gif=lambda words: None)
     assert direct.reply("Sam", says("a gif of qqq")) == {"text": "Sorry, I couldn't find a GIF for that."}
 

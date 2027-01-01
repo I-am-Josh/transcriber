@@ -10,11 +10,11 @@ from game_host import GameHost, steps_in
 class Talk:
     """A game with Claude's replies given: `replies` are dicts, or functions of (host) for what happens while it thinks."""
 
-    def __init__(self, replies, clear=lambda word, words: (f"gif of {word}", 1.0), draw=lambda of: f"<svg {of}>", quick=True):
+    def __init__(self, replies, titled=lambda word, words: (f"gif of {word}", 1.0), draw=lambda of: f"<svg {of}>", quick=True):
         self.replies, self.chat, self.told, self.passed = list(replies), [], [], []
         self.host = GameHost(self.put("write"), self.put("gif"), self.put("draw"), draw, people=lambda: {"Mia", "Sam"},
                              pass_on=self.passed.extend, run=lambda: self.run, claude="claude",
-                             find=lambda words: (f"any {words}", 1.0), clear=clear)
+                             find=lambda words: (f"any {words}", 1.0), titled=titled)
 
     def put(self, kind):
         return lambda what, *more: self.chat.append((kind, what)) or True
@@ -87,7 +87,7 @@ def test_the_gif_of_a_race_shows_its_answer_and_others_are_any(monkeypatch):
 
 def test_without_its_gif_no_round_is_on_and_claude_is_told(monkeypatch):
     quick(monkeypatch)
-    talk = Talk([{"steps": [{"write": "Round 1"}, {"gif": "x"}, {"write": "Go!"}], "answers": ["x"]}], clear=lambda *a: None)
+    talk = Talk([{"steps": [{"write": "Round 1"}, {"gif": "x"}, {"write": "Go!"}], "answers": ["x"]}], titled=lambda *a: None)
     chat = talk.play()
     assert chat == [("write", "Round 1"), ("write", "END")] and "No GIF was found" in talk.told[1]
 

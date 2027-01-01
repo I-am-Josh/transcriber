@@ -122,6 +122,7 @@ FIRST_HELLO = 1  # just in the call itself, with nobody talking: people wait for
 LULL_ALONE = 3  # with one person: nobody else will answer them
 ANSWERS_WITHIN = 10  # seconds after its question, or after their last piece, that it is still an answer
 ANSWERED = 3  # the one person answering it has stopped: it's its turn
+REACT_EVERY = 90  # seconds from one GIF sent unasked to the next, at least
 CHAT_WAITS = 5  # seconds something typed waits at most while someone talks
 SPEAKING_NOTE = re.compile(r"[^.]+ (?:is|are) speaking right now\.")
 # A reply is dropped when it is this many seconds behind what it answers AND
@@ -243,6 +244,12 @@ people using Convose. Write for Josh about how the call is going and what users 
 seem to want.
 """
 
+# In both prompts below.
+REACTION = """\
+{"react": "laughing"} sends a laughing GIF to the group's chat, {"react": "applause"} a clapping one: do that by yourself, unasked, when someone in the call says something \
+really funny, that others laugh at or that is clearly meant as a joke and works, or does something well: a right answer, good news, something they \
+managed or are proud of, a brave go at hard English. Other words work too, if they fit better ("mind blown", "high five", "happy dance"). Only when it's clear, \
+not for small talk or plain politeness, never about something sad or at someone's cost."""
 # The call ClaudeBot's own prompt. It knows nothing of the notes.
 # Someone says how the GIF game is to be answered.
 BY = re.compile(r"\b(?:typ(?:e|ed|ing)|writ(?:e|ing|ten)|speak|spoken|say|said|talk|voices?|aloud|loud|mics?)", re.IGNORECASE)
@@ -311,6 +318,8 @@ and in easy words, making sense to someone who missed the talk. They often ask l
 unasked, when someone still can't follow after you've said it a second time. Never say you can't write, and \
 never say it's in the chat without "write". Otherwise leave "write" out, also when you answer something typed: that answer is in the chat already.
 
+{REACTION} It goes alone or with your line.
+
 {EXTRAS} Add it to your line, once: {{"say": "Game on! Watch the chat.", "game": "start"}}. Without it nothing \
 happens, so never say one is coming and leave it out. You can do this, so never say you can't.
 
@@ -376,6 +385,7 @@ one short question in easy words, without names, that makes sense by itself. Not
 an example, a part of the same subject, hellos, where someone is from, sound trouble, or complaints to you.
 - {{"say": "..."}} only to answer the latest thing typed to you, or typed in answer to you. It's \
 put in the chat for you: one or two short, friendly sentences.
+- {REACTION}
 - "gif", "draw" or "game", asked for aloud or typed. {EXTRAS} When your voice has just said \
 one is coming, that is you who sends it, unless you have already.
 
@@ -612,13 +622,14 @@ class Look(NamedTuple):
     answer_by: str | None = None  # "typing" or "speaking", when only that is to count in it
     play: str | None = None  # another game than the GIF game: which, and how they want it
     rounds: int | None = None  # of the GIF game, when they asked for a number
+    react: str | None = None  # what to look for a GIF of, unasked, at something funny or well done
 
 
-KEYS = {"say", "takeaways", "brain_update", "could_do", "task", "topic", "write", "gif", "draw", "game"}
+KEYS = {"say", "takeaways", "brain_update", "could_do", "task", "topic", "write", "gif", "draw", "game", "react"}
 # How the tab's note of what was typed before it came begins (claude-runtime.ts).
 EARLIER_CHAT = "Typed in the group's chat before"
 FENCE = re.compile(r"^```[a-zA-Z]*\s*(.*?)\s*```$", re.DOTALL)
-KEY = re.compile(r'"(?:say|takeaways|brain_update|could_do|task|topic|write|gif|draw|game)"\s*:')
+KEY = re.compile(r'"(?:say|takeaways|brain_update|could_do|task|topic|write|gif|draw|game|react)"\s*:')
 SAY = re.compile(r'"say"\s*:\s*("(?:[^"\\\n]|\\.)*")')
 
 
@@ -685,8 +696,8 @@ def parse_look(result: str | None, addressed: bool) -> Look | None:
     gif, draw, game, theme, by, play = (
         _text(data.get(k)) for k in ("gif", "draw", "game", "theme", "answer_by", "play"))
     look = Look(say, takeaways, brain, could_do, task, topic, write, gif, draw, game, theme, by, play,
-                data["rounds"] if type(data.get("rounds")) is int else None)
-    return look if any(look[:-4]) else None
+                data["rounds"] if type(data.get("rounds")) is int else None, _text(data.get("react")))
+    return look if any(look[:-5]) or look.react else None
 
 
 def find_claude() -> str | None:
@@ -1151,8 +1162,10 @@ class CallClaude(MeetingClaude):
         self.on_topic = lambda topic: None  # a topic it has opened aloud, for the chat
         self.on_write = lambda text: None  # something it was asked to write in the chat
         self.on_gif = self.on_draw = lambda of: None  # what it was asked for a GIF or a drawing of
+        self.on_react = lambda words: None  # a GIF to send unasked, at something funny or well done
         self.on_game = lambda do, about, by, play, asked: None  # as CallBot.play: the game it was asked for
         self.playing = lambda: False  # that game is on
+        self.reacted_at = float("-inf")  # when it last sent a GIF unasked
         self.topics = []  # shuffled, still to be given to it
         self.answers = []  # what was said aloud since its last line was heard
         self.asked_before = []  # its questions people have heard, not to be asked again
@@ -1580,6 +1593,9 @@ class CallClaude(MeetingClaude):
             self.recent.append(f"{bot_name.called(YOU_WROTE)} {' '.join(look.write.split())}")  # so it isn't written again
         if look and look.gif:
             self.on_gif(look.gif)
+        elif look and look.react and not self.playing() and self.clock() - self.reacted_at >= REACT_EVERY:
+            self.reacted_at = self.clock()
+            self.on_react(look.react)
         if look and look.draw:
             self.on_draw(look.draw)
         if look and look.game:

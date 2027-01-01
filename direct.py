@@ -17,6 +17,7 @@ the web app (convose-web-next's features/convose-ai/covo-rows.ts), which only th
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import bot_name
@@ -39,7 +40,7 @@ MESSAGE = re.compile(r"<message>(.*?)(?:</message>|$)", re.DOTALL)
 DRAW = re.compile(r"<draw>(.*?)</draw>", re.DOTALL)
 GIF = re.compile(r"<gif>(.*?)</gif>", re.DOTALL)
 KEEP = re.compile(r"<keep>(.*?)</keep>", re.DOTALL)
-DRAWN = 5  # drawings of its own in a chat that it's told of again
+DRAWN = 5  # drawings and GIFs of its own in a chat that it's told of again
 GREETED = 60 * 60  # seconds that it's told how it greeted them
 
 # What the tab says will come of the link of their group.
@@ -93,8 +94,11 @@ Pictures: you can draw one very simple picture with a message, like an icon. Do 
 Your message is then a few words ("Here you go!"), which they get first, and after </message> you add <draw>all that should be in the picture, in English</draw>. \
 "Draw me something": pick something fun yourself. Not for anything sexual, hateful or gory, or of a real private person: say kindly you'd rather draw something else. \
 Photos and editing a picture of theirs you can't do.
-GIFs: you can send one the same way, with <gif>brad pitt</gif> after </message>: a few English words to find it by. Do it when they ask for one or a game needs it, \
-one at a time, and never say you can't.
+GIFs: you can send one the same way, with <gif>brad pitt</gif> after </message>, one at a time; never say you can't. It holds what you'd type in a GIF search, \
+in English: what they asked for and nothing you add, so "a funny gif" is <gif>funny</gif>. A GIF mostly says enough by itself: then leave the message empty, \
+<message></message><gif>funny</gif>. Do it when they ask for one or a game needs it, and now and then by yourself, as friends do, in place of a reply in words: \
+<gif>laughing</gif> when they wrote something really funny, <gif>applause</gif> when they did something well or have good news. Seldom, never twice in a row, \
+not when they asked something or are sad, and not in the middle of a game.
 Games: they can play any game with you that works by writing here, also one they make up or a mix with pictures or GIFs: word games, quizzes, riddles, twenty questions, stories, role plays. \
 Never say you can't play; if it can't work here, play the nearest thing that does.
 - Begin at once: the rules in one short sentence and the first move in the same message. They want "a game": pick one yourself, not the one you last played here. Messages may be longer than usual in \
@@ -223,11 +227,13 @@ def line(name: str, message: dict) -> str:
 
 
 def with_pictures(messages: list[dict]) -> tuple[list[dict], list[dict]]:
-    """The messages with the latest pictures numbered in their text, and those pictures."""
-    sent = [n for n, message in enumerate(messages) if message.get("image")][-PICTURES:]
-    messages, seen = list(messages), []
-    for n in sent:
-        picture = pictures.fetch(messages[n]["image"])
+    """The messages with the latest pictures they sent numbered in their text, and those pictures."""
+    # Not its own: looking at the GIFs it had sent made each reply 2 to 4 seconds slower (2027-01-01).
+    messages, seen = [{**m, "text": "(your picture or GIF)"} if m.get("image") and m.get("me") else m for m in messages], []
+    sent = [n for n, message in enumerate(messages) if message.get("image") and not message.get("me")][-PICTURES:]
+    with ThreadPoolExecutor(PICTURES) as pool:
+        fetched = list(pool.map(pictures.fetch, [messages[n]["image"] for n in sent]))
+    for n, picture in zip(sent, fetched):
         if picture:
             seen.append(picture)
         words = str(messages[n].get("text", "")).removeprefix("(image)").strip()
@@ -267,6 +273,7 @@ class DirectMessages:
         self.kept = {}  # chat -> what it must remember and they mustn't see
         self.past = {}  # chat -> what they wrote further back in it
         self.drawn = {}  # chat -> what its latest pictures there were to show
+        self.gifs = {}  # chat -> the words its latest GIFs there were found by
         self.greeted = {}  # person -> (when, the line)
         self.drawings = Drawings(None, None, run=run, claude=claude)
 
@@ -307,7 +314,7 @@ class DirectMessages:
     def reply(self, name: str, messages: list[dict], call: str | None = None, chat: str | None = None,
               invite: dict | None = None, group: bool = False, person: str | None = None, mistakes=(), flips: bool = False, said=()) -> dict | None:
         """What to write back: any of "corrections" (messages to send first), "text", "deck" (one more
-        message, their flashcards), "draw" (the tab is to ask for picture_of() that, and send it), "gif" ({"url", "ratio"}) and "judge" (the tab is to ask for level() now). None for nothing. `call`: the link of the group whose
+        message, their flashcards), "draw" (the tab is to ask for picture_of() that, and send it), "gif" ({"url", "ratio"}, also without "text") and "judge" (the tab is to ask for level() now). None for nothing. `call`: the link of the group whose
         call it's in. `chat`: the chat's id, without which their English is left alone. `invite`: what
         will come of the group's link they sent, as "state" (INVITES) and "group", its name. `group`:
         it's a group's chat; `name` is the group's, and each message has its sender's. `person`: their id,
@@ -364,10 +371,12 @@ class DirectMessages:
             out["deck"] = decks[0]
         if draws and text:
             out["draw"] = draws[0]
-        elif gif and text:
+        elif gif:
             sent = self.find_gif(gif[0])
             if sent:
                 out["gif"] = {"url": sent[0], "ratio": sent[1]}
+                if chat:
+                    self.gifs[chat] = [*self.gifs.get(chat, ()), gif[0]][-DRAWN:]
             else:
                 out["text"] = "Sorry, I couldn't find a GIF for that."
         if chat and self.english.missing(chat) == 0:
@@ -384,6 +393,9 @@ class DirectMessages:
         if chat in self.drawn:
             lines.append("What the pictures you drew here were to show, the latest last (tell them only if they aren't to guess it): "
                          + "; ".join(f'"{of}"' for of in self.drawn[chat]))
+        if chat in self.gifs:
+            lines.append("What you searched for to find the GIFs you sent here, the latest last (tell them only if they aren't to guess it): "
+                         + "; ".join(f'"{words}"' for words in self.gifs[chat]))
         if chat:
             lines.append(f"If you make up a scene or a secret of your own now, start from one or two of these, not from what comes to you first: {ideas()}.")
         if self.kept.get(chat):
