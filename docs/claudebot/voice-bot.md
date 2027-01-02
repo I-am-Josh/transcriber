@@ -474,3 +474,10 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   says "Josh, the founder of Convose", and who wants to reach Josh gets the profile link in the chat (`bot_name.py`, and ElevenLabs' own prompt). Asked who
   made Convose, it names both cofounders, Josh and Eapen. ElevenLabs skips its turn easily here: worded as "the link is coming in the chat" it
   skipped 10-30% of the time, as the plain answer "You can write to Josh on Convose, I'll put the link in the chat" 0 of 50. Try 25 times or more.
+- 2027-01-03 (Josh): it is to get people talking with each other, not with it. Of 680 people who came and stayed 15 s in its calls, it had
+  welcomed 182 by name, hardly anyone in a busy room. The tab (`newcomers.ts` there) now reminds ElevenLabs at a pause of who it missed, tells it to
+  pass a newcomer's answer on to someone else (as a note just before its turn 14 of 14 tries, in its prompt 2 of 8), and in a silence names someone
+  with the same interest, once. `call_help.py`: who doesn't follow the call gets it in easy words, for them alone (the web app's Help tile, or by
+  writing to it privately), and who left after 3 minutes and 30 words gets one private message a day at most: up to 3 of their mistakes and someone
+  to say hi to. That one is put together without Claude. Not yet seen in a real call.
+- 2027-01-03 (Josh): several messages for every answer were too much. In groups it's always one; privately mostly one, a second when there are two things to say.

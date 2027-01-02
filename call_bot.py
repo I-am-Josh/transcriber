@@ -21,6 +21,7 @@ import call_events
 import call_log
 import gifs
 
+from call_help import TALK, TALK_FOR, Recaps, help_with
 from corrections import Corrector
 from definitions import Definitions
 from direct import DirectMessages
@@ -173,10 +174,12 @@ class CallBot:
         self.cards = Flashcards()
         self.ids = {}  # name -> id of who is or was in the call, for their cards; not names two of them have
         self.corrector = Corrector(self.post, rate=self.voice.rate_english,
-                                   keep=lambda name, text: self.cards.add(self.ids.get(name), text))
+                                   keep=self.keep_correction)
+        self.recaps = Recaps(self.voice.message)
+        self.talk = collections.deque(maxlen=TALK)  # (when, who, what) of the latest said and typed
         self.definitions = Definitions(self.post)
         self.together = TalkingTogether()
-        self.direct = DirectMessages(hear=listen, cards=self.cards)
+        self.direct = DirectMessages(hear=listen, cards=self.cards, in_call=self.talk_with)
         self.moderator = Moderator(self.post, self.voice.remove)
         self.game = GifGame(self.post, self.voice.send_gif)
         self.drawings = Drawings(self.send_drawing, self.post)
@@ -301,6 +304,8 @@ class CallBot:
     def watch_gap(self):
         while not self.stopped.wait(GAP_EVERY):
             self.check_gap(self.clock())
+            if self.audience == "Users":
+                self.recaps.check(self.ids, getattr(self.claude, "interests", {}), self.corrector.unwanted)
 
     def check_gap(self, now):
         with self.lock:
@@ -340,11 +345,29 @@ class CallBot:
         if JOINED.search(text):
             self.warm_up(self.clock(), joined=True)
         self.claude.hear_room(text, at)
+        self.recaps.here(self.claude.people)
 
     # The voice server's threads
     def know(self, people):
         """`people`: {name: id} of those in the call now; "" for a name two of them have."""
         self.ids |= {str(name): str(id) for name, id in people.items()}
+
+    def keep_correction(self, name, text):
+        self.cards.add(self.ids.get(name), text)
+        self.recaps.corrected(name, text)
+
+    def talk_with(self, person):
+        """The latest said in the call, as (who, what), for someone who is in it now; None for anyone else."""
+        if not person or not any(self.ids.get(name) == person for name in self.claude.people):
+            return None
+        since = self.clock() - TALK_FOR
+        return [(who, what) for at, who, what in list(self.talk) if at >= since]
+
+    def help(self, person, name):
+        """Someone in the call doesn't follow it: {"text"} for them alone, or None."""
+        text = help_with(name, self.talk_with(person), self.cards.language(person))
+        call_events.add("help", name=name, text=text)
+        return {"text": text} if text else None
 
     def hear_chat(self, name, text, id=None, earlier=(), shows=None):
         """Someone typed in the group's chat: the same talk as the call's. `shows`: what
@@ -365,6 +388,7 @@ class CallBot:
             text = f"(image: {' '.join(shows.split())}) {text}".strip()
         call_log.write("call", f"Chat ({name})", text, now)
         call_events.add("chat", name=name, text=text)
+        self.talk.append((now, name, text))
         line = Line(CHAT, now, now, text, f"{name} (typed)")
         if self.claude.called(line):
             self.together.claude_in_it()
@@ -531,6 +555,8 @@ class CallBot:
             self.corrector.hear_wish(name, text)
             self.corrector.hear(surely, text, utterance.end - utterance.start)
             self.definitions.hear(name, text)
+            self.recaps.hear(surely, text)
+            self.talk.append((utterance.start, name or "Someone", text))
             if not only_filler(text):
                 words = [w for w in WORD.findall(text.lower()) if not only_filler(w)]
                 self.withdraw(utterance.start, utterance.end, len(words),
@@ -634,6 +660,7 @@ class CallBot:
         self.together.claude_in_it()
         self.claude.played(seconds, text)
         self.definitions.hear(bot_name.name, text)
+        self.talk.append((now, "You", text))
         call_log.write("call", CALL_BOT, text, now)
         self.on_said(Line(CALL_BOT, now, now, text))
 

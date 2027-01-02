@@ -146,7 +146,7 @@ def test_post_item_has_no_audio(voice_with_tab):
     voice_with_tab.post("Takeaways: x")
     item = json.loads(get_speech(voice_with_tab))
     assert item == {"id": ANY, "kind": "post", "text": "Takeaways: x", "pcm": None, "more": False, "to": None,
-                    "typed": None, "wipe": False, "pin": False, "ratio": None}
+                    "typed": None, "wipe": False, "pin": False, "ratio": None, "link": None}
 
 
 def test_a_gif_and_a_drawing_reach_the_tab(voice_with_tab):

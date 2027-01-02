@@ -1227,6 +1227,7 @@ class Dictation:
         self.voice.on_direct_level = self.direct_level
         self.voice.on_drawing = self.direct_drawing
         self.voice.on_greet = self.direct_greeting
+        self.voice.on_help = self.call_help
         self.voice.on_cards = CardVoice(self.written).answer
         self.voice.on_people = self.people_in_call
         self.voice.on_needs_click = lambda: self.ui(
@@ -1749,6 +1750,10 @@ class Dictation:
     def direct_drawing(self, of, chat=None):
         bot = self.call_bot
         return None if bot is None else bot.direct.picture_of(of, chat)
+
+    def call_help(self, asked):
+        bot = self.call_bot
+        return None if bot is None else bot.help(str(asked["person"]), " ".join(str(asked["name"]).split()))
 
     def direct_greeting(self, asked):
         bot = self.call_bot

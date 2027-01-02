@@ -121,6 +121,11 @@ class Flashcards:
     def testing(self, person: str | None) -> bool:
         return self.clock() - self.people.get(person or "", {}).get("tested", 0) < ON_FOR
 
+    def language(self, person: str) -> str | None:
+        """Their native language in English, once they've said it."""
+        with self.lock:
+            return self.people.get(person, {}).get("language")
+
     def about(self, person: str, deck: bool = False) -> str:
         """For whoever writes to them: their language, and the cards to take now. `deck`: they get decks."""
         with self.lock:

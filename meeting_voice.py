@@ -345,6 +345,7 @@ class Voice:
         self.on_people = None  # called with {name: id} of those in the call
         self.on_direct_level = None  # called with a private chat's id; returns DirectMessages.level()
         self.on_drawing = None  # called with what a private reply said it draws; returns DirectMessages.picture_of()
+        self.on_help = None  # called with who doesn't follow the call, {"person", "name"}; returns CallBot.help()
         self.on_greet = None  # called with who opens its private chat in the web app; returns DirectMessages.greet()
         # Called when the tab can't make a sound before someone clicks in it.
         self.on_needs_click = None
@@ -556,6 +557,8 @@ class Voice:
                         reply = None
                         if said.get("greet"):
                             reply = voice.on_greet(said["greet"]) if voice.on_greet is not None else None
+                        elif said.get("help"):
+                            reply = voice.on_help(said["help"]) if voice.on_help is not None else None
                         elif voice.on_cards is not None:
                             reply = voice.on_cards(said)
                         answer = json.dumps(reply).encode() if reply else None
@@ -643,7 +646,7 @@ class Voice:
                 print(f"[voice] line {item['id']} kept: the tab that asked has gone", flush=True)
                 break
             if self.fresh(item):
-                body = json.dumps({key: item[key] for key in ("id", "kind", "text", "pcm", "to", "typed", "wipe", "pin", "more", "ratio")}).encode()
+                body = json.dumps({key: item[key] for key in ("id", "kind", "text", "pcm", "to", "typed", "wipe", "pin", "more", "ratio", "link")}).encode()
                 if item["kind"] != "more":
                     print(f"[voice] line {item['id']} handed to the tab", flush=True)
                     call_events.add("handed", id=item["id"])
@@ -715,10 +718,10 @@ class Voice:
         print("[voice] group handed to the tab", flush=True)
         return json.dumps(group[1]).encode()
 
-    def message(self, to: str, text: str) -> bool:
-        """Send `text` privately to `to`, someone in the call. False if no tab
-        is there to send it. Not taken back by withdraw() or forget()."""
-        return self.add("message", text, to)
+    def message(self, person: str, text: str, link: str | None = None) -> bool:
+        """Send `text` privately to the one with the id `person`, and under it the address of `link`'s
+        profile, also an id. False if no tab is there to send it. Not taken back by withdraw() or forget()."""
+        return self.add("message", text, person, link=link)
 
     def remove(self, name: str, reason: str, typed: str | None, wipe: bool) -> bool:
         """Take someone out of the group: the sender of the message with id
@@ -732,7 +735,7 @@ class Voice:
         return self.add("level", str(points), name)
 
     def add(self, kind: str, text: str, to: str | None = None, typed: str | None = None,
-            wipe: bool = False, pin: bool = False, ratio: float | None = None) -> bool:
+            wipe: bool = False, pin: bool = False, ratio: float | None = None, link: str | None = None) -> bool:
         if self.server is None or not self.connected():
             return False
         number = self.last_id = next(self.ids)
@@ -753,6 +756,7 @@ class Voice:
                 "wipe": wipe,
                 "pin": pin,
                 "ratio": ratio,
+                "link": link,
                 "more": False,  # for a "say": only its first sentence; the rest follows as a "more"
                 "generation": self.generation if kind == "say" else None,
             }
