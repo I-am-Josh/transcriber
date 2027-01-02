@@ -477,7 +477,7 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
 - 2027-01-03 (Josh): it is to get people talking with each other, not with it. Of 680 people who came and stayed 15 s in its calls, it had
   welcomed 182 by name, hardly anyone in a busy room. The tab (`newcomers.ts` there) now reminds ElevenLabs at a pause of who it missed, tells it to
   pass a newcomer's answer on to someone else (as a note just before its turn 14 of 14 tries, in its prompt 2 of 8), and in a silence names someone
-  with the same interest, once. `call_help.py`: who doesn't follow the call gets it in easy words, for them alone (the web app's Help tile, or by
-  writing to it privately), and who left after 3 minutes and 30 words gets one private message a day at most: up to 3 of their mistakes and someone
+  with the same interest, once. `recaps.py`: who left after 3 minutes and 30 words gets one private message a day at most: up to 3 of their mistakes and someone
   to say hi to. That one is put together without Claude. Not yet seen in a real call.
 - 2027-01-03 (Josh): several messages for every answer were too much. In groups it's always one; privately mostly one, a second when there are two things to say.
+  A Help tile that explained the call to one person was built and taken out the same day: asking it in the group's chat is enough (Josh).

@@ -836,14 +836,3 @@ def test_mistakes_in_a_call_become_the_cards_of_who_made_them():
     for name in ("Ann", "Sam", "Someone"):
         bot.corrector.keep(name, f"{name}:\n❌ I goed\n✅ I went")
     assert list(bot.cards.people) == ["id-ann"]
-
-
-def test_only_who_is_in_the_call_gets_to_know_what_is_said_there():
-    bot, *_ = make()
-    bot.know({"Mia": "m1", "Ali": "a1", "Sam": ""})
-    bot.claude.people = {"Ali", "Sam"}
-    bot.hear_chat("Ali", "where do you live?")
-    assert bot.talk_with("a1") == [("Ali", "where do you live?")]
-    assert bot.talk_with("m1") is None  # left
-    assert bot.talk_with("") is None
-    assert bot.help("m1", "Mia") is None

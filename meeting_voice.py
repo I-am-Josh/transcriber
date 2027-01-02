@@ -345,7 +345,6 @@ class Voice:
         self.on_people = None  # called with {name: id} of those in the call
         self.on_direct_level = None  # called with a private chat's id; returns DirectMessages.level()
         self.on_drawing = None  # called with what a private reply said it draws; returns DirectMessages.picture_of()
-        self.on_help = None  # called with who doesn't follow the call, {"person", "name"}; returns CallBot.help()
         self.on_greet = None  # called with who opens its private chat in the web app; returns DirectMessages.greet()
         # Called when the tab can't make a sound before someone clicks in it.
         self.on_needs_click = None
@@ -557,8 +556,6 @@ class Voice:
                         reply = None
                         if said.get("greet"):
                             reply = voice.on_greet(said["greet"]) if voice.on_greet is not None else None
-                        elif said.get("help"):
-                            reply = voice.on_help(said["help"]) if voice.on_help is not None else None
                         elif voice.on_cards is not None:
                             reply = voice.on_cards(said)
                         answer = json.dumps(reply).encode() if reply else None

@@ -4,7 +4,7 @@ whose call it's in is read by the Claude in that call, meeting_claude.py.)
 
 The bot tab (convose-web-next's features/voice-bot/bot-direct.ts) sends the chat's
 latest messages and gets the reply as the answer. Its own Claude, asked afresh
-each time: it knows nothing of the calls they aren't in, the groups or other people's chats, so
+each time: it knows nothing of the calls, the groups or other people's chats, so
 it can't pass anything on. It's told the link of the group whose call it's in, if
 that's a public one, to invite them there, and what will come of it when they invite
 it to a call themselves (bot-invite.ts there does the joining). faq.md says how to
@@ -172,9 +172,7 @@ Write your next message to them.
 {STYLE}{IN_A_ROW}- Answer only what they last said, with the chat before it in mind. Say one thing: an answer or a \
 question, seldom both. Don't add explanations, apologies, extra offers or things from earlier \
 they didn't ask about. Be warm, and help when they ask something.
-{WHO}{INTO}- You can't see here what happened in calls or groups, or what others wrote, but for a call they're in with you right now: then the latest \
-said there is given to you. They write to you beside that talk, so help in one or two easy lines, with names instead of he or she, with what was said, what a word means or how to say something, \
-and leave them to the others there: start no talk with them here. Besides that you can't look anything up, and besides joining a group's call \
+{WHO}{INTO}- You can't see here what happened in calls or groups, or what others wrote, and besides joining a group's call \
 you can't change anything in the app, so never claim to; for that, or for complaints, they can write to the Convose team.
 - Their English is seen to apart from your reply: mistakes get their own messages with ❌ and ✅, \
 and their level (A1 to C2) comes by itself once they've said enough, also as the rating of English \
@@ -294,10 +292,8 @@ def as_text(name: str, messages, call: str | None = None, english: str | None = 
 
 
 class DirectMessages:
-    def __init__(self, run=stream, claude=None, hear=lambda url: None, cards=None, find_gif=gifs.find, in_call=lambda person: None):
-        """`hear(url)`: the words in a voice message, "" for none, None when it can't be listened to.
-        `in_call(person)`: the latest said in its call, as (who, what), while they're in it; else None."""
-        self.in_call = in_call
+    def __init__(self, run=stream, claude=None, hear=lambda url: None, cards=None, find_gif=gifs.find):
+        """`hear(url)`: the words in a voice message, "" for none, None when it can't be listened to."""
         self.run, self.claude, self.hear, self.find_gif = run, claude, hear, find_gif
         self.heard = {}  # address of a voice message -> its words
         self.turns = threading.Semaphore(AT_ONCE)
@@ -389,7 +385,7 @@ class DirectMessages:
                 self.extras(answer, chat, draws, gif)
 
             text = self.message(prompt(PROMPT.replace(HOW, DECKS) if flips else PROMPT), as_text(name, shown, call, self.english.about(chat) if chat else None, invite,
-                                                  self.cards.about(person, flips) if person else None, self.own(chat, person if not said_for_it else None, self.in_call(person))), seen, noted)
+                                                  self.cards.about(person, flips) if person else None, self.own(chat, person if not said_for_it else None)), seen, noted)
             if checking:
                 checking.join()
         call_events.add("direct", name=name, text=str(messages[-1].get("text", "")), reply=text, corrections=found,
@@ -443,12 +439,9 @@ class DirectMessages:
                 messages.insert(min(before[-1] + 1 if before else 0, len(messages) - 1), {"me": True, "text": text, "at": at * 1000})
         return True, messages
 
-    def own(self, chat: str | None, person: str | None, talk=None) -> str:
-        """What the chat doesn't show it, for it only. `talk`: the latest said in the call they're both in."""
+    def own(self, chat: str | None, person: str | None) -> str:
+        """What the chat doesn't show it, for it only."""
         lines = []
-        if talk is not None:
-            lines.append("They're in your call with you right now, so don't invite them to it. The latest said there, written down by a machine that may mishear: "
-                         + (" / ".join(f"{who}: {what}" for who, what in talk) or "nothing for a while") + ".")
         at, greeting = self.greeted.get(person, [(0, "")])[-1]
         if time.time() - at < GREETED:
             lines.append(f'In this chat the app said this for you {round((time.time() - at) / 60)} minutes ago, which the chat below doesn\'t show: '

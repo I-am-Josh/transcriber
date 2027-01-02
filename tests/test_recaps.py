@@ -1,7 +1,7 @@
 import json
 
-from call_help import COMMON, DAY, GONE, Recaps, help_with, likes, message
 from flashcards import parse
+from recaps import COMMON, DAY, GONE, Recaps, likes, message
 
 IDS = {"Mia": "m1", "Ali": "a1", "Sam": "s1"}
 LIKES = {"Mia": "English, Anime, Travel [Travelling, Trips]", "Ali": "anime [Japanese Animation], English", "Sam": "Chess"}
@@ -102,18 +102,3 @@ def test_what_they_like():
 
 def test_a_recap_isnt_taken_for_a_correction():
     assert parse(message("Mia", ("Ali", None), [("a b", "a c"), ("d", "e")])) is None
-
-
-def test_help_goes_by_the_latest_lines():
-    asked = []
-
-    def run(args, input, on_line, timeout, cwd):
-        asked.append(input)
-        result = "NOTHING" if "Spanish" in input else "Ali asks where you live.\nYou could say: \"I live in ...\""
-        return type("Done", (), {"stdout": json.dumps({"type": "result", "result": result}), "returncode": 0})()
-
-    text = help_with("Mia", [("Ali", "Where do you live?")], run=run, claude="claude")
-    assert text.startswith("Ali asks")
-    assert "Ali: Where do you live?" in asked[0]
-    assert help_with("Mia", [("Ali", "uh")], "Spanish", run, "claude") is None
-    assert help_with("Mia", [], run=run, claude="claude") is None
