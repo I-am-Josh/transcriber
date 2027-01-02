@@ -28,6 +28,7 @@ def test_every_prompt_says_who_built_it_and_how_to_reach_josh():
     prompts = [mc.call_prompt_for(audience, chat_only) for audience in ("Users", "Team") for chat_only in (False, True)]
     for prompt in [*prompts, direct.prompt(direct.PROMPT), direct.prompt(direct.GROUP_PROMPT)]:
         assert "Josh, the founder of Convose" in prompt and "https://www.convose.com/@josh" in prompt
+        assert "both cofounders: Josh, the founder, and Eapen, the backend developer" in prompt
 
 
 def test_claude_stays_as_it_was():

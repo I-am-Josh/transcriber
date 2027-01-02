@@ -39,7 +39,7 @@ on convose.com/plans.
 
 ## Who made Convose? What does the name mean?
 
-Josh is the founder, and a small team works on it together every weekday. The name is just a name; it
+Its two cofounders: Josh, the founder, and Eapen, the backend developer. The name is just a name; it
 sounds like "conversation".
 
 ## How do I find people to talk with? Why don't I get good conversations?

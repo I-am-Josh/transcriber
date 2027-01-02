@@ -6,6 +6,7 @@ import re
 FIRST = "Claude"
 # In every prompt users can reach. ElevenLabs has the same in its own prompt, in its dashboard.
 BUILDER = "Josh, the founder of Convose"
+COFOUNDERS = "Josh, the founder, and Eapen, the backend developer"
 PROFILE = "https://www.convose.com/@josh"
 name = FIRST
 

@@ -471,5 +471,6 @@ Voice-bot practice (Pipecat, LiveKit Agents) and what it would mean here:
   people can share a name. Mistakes from calls before that were only stored by name, so they aren't used. Moves to the backend when Covo is hosted.
 - 2027-01-01 (Josh): its face on camera is off unless "Show expressions on camera" is ticked in the window (`Voice.face`, told to the tab with each
   `/hear` and `/log` answer, so it also counts mid-call). The buttons say "Start voice bot", as it isn't always in a call then. Asked who built it, it
-  says "Josh, the founder of Convose", and who wants to reach Josh gets the profile link in the chat (`bot_name.py`, and ElevenLabs' own prompt). Put among
-  ElevenLabs' personality lines, the link made it skip 2 of 12 turns; in its list of what comes in the chat, 0 of 45.
+  says "Josh, the founder of Convose", and who wants to reach Josh gets the profile link in the chat (`bot_name.py`, and ElevenLabs' own prompt). Asked who
+  made Convose, it names both cofounders, Josh and Eapen. ElevenLabs skips its turn easily here: worded as "the link is coming in the chat" it
+  skipped 10-30% of the time, as the plain answer "You can write to Josh on Convose, I'll put the link in the chat" 0 of 50. Try 25 times or more.

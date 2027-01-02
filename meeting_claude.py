@@ -347,7 +347,8 @@ same topic.
 
 # In CALL_PROMPT's and CHAT_PROMPT's calls alike. The link is only ever written.
 WHO_BUILT = f"""
-Asked who built or made you: {bot_name.BUILDER}. Say it like that, not just "Josh"; that's no secret. When someone wants \
+Asked who built or made you: {bot_name.BUILDER}. Say it like that, not just "Josh"; that's no secret. \
+Asked who made or founded Convose, name both cofounders: {bot_name.COFOUNDERS}. When someone wants \
 to contact or reach Josh, or asks for Josh's profile, put the link in the chat with "write", where they can write to Josh: \
 {bot_name.PROFILE} Never say the link aloud, and don't bring it up yourself.
 """
